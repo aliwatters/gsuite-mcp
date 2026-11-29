@@ -142,7 +142,7 @@ func TestSaveTokenForEmail_PreservesGrantedScopesWhenRefreshOmitsScope(t *testin
 		RefreshToken: "",
 		Expiry:       time.Now().Add(time.Hour),
 	}
-	if err := m.saveTokenForEmail(email, refreshed); err != nil {
+	if err := m.saveTokenWithScopeFallback(email, refreshed, grantedScopes(initial)); err != nil {
 		t.Fatalf("refresh save: %v", err)
 	}
 

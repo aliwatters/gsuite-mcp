@@ -388,11 +388,16 @@ func (m *Manager) AuthenticateDynamic(ctx context.Context) (string, error) {
 	return m.waitForAuthResult(ctx, codeCh, errCh, &oauthCfg, resultCh)
 }
 
-// saveTokenForEmail saves an oauth2.Token using email as the identifier.
-// Google's token refresh response omits refresh_token (it is only returned on the
-// initial grant). If oauth2Token.RefreshToken is empty we preserve the existing
-// on-disk value so the token file never loses its refresh token.
+// saveTokenForEmail saves a new authorization grant. If the exchange response
+// omits scope, the granted scopes are the scopes requested for this exchange.
 func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) error {
+	return m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes)
+}
+
+// saveTokenWithScopeFallback saves an OAuth token and retains the existing
+// refresh token when the response omits it. Refresh callers provide the
+// recorded grant, which can be unknown for an older credential.
+func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.Token, fallbackScopes []string) error {
 	if err := config.ValidateAccount(email); err != nil {
 		return fmt.Errorf("invalid account %q: %w", email, err)
 	}
@@ -405,34 +410,18 @@ func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) err
 	// access_token but does NOT include a new refresh_token, leaving
 	// oauth2Token.RefreshToken empty. Overwriting the credential file with an
 	// empty RefreshToken would permanently destroy the user's offline access.
-	//
-	// Granted scopes are preserved the same way. A refresh response often omits
-	// scope; writing the newly requested scope list would hide a token that was
-	// granted before a scope (such as gmail.settings.sharing) was added.
-	granted := grantedScopes(oauth2Token)
 	refreshToken := oauth2Token.RefreshToken
 
 	var existing *Token
-	if refreshToken == "" || len(granted) == 0 {
+	if refreshToken == "" {
 		// Always read from the local file for preservation — the token-command
 		// hook is for loading, not for persisting OAuth state.
 		loaded, loadErr := loadTokenFromFile(email)
 		if loadErr != nil {
-			if refreshToken == "" {
-				// Loading the existing credential failed (corrupt JSON, permission issue, etc.).
-				// We MUST NOT silently overwrite the file with an empty refresh_token — that is
-				// exactly the failure mode we were trying to fix. Log the error and bail out so
-				// the caller knows re-authentication is required rather than silently breaking
-				// offline access.
-				log.Printf("[oauth] save: load existing creds for %s failed: %v — refusing to overwrite with empty refresh_token", email, loadErr)
-				return fmt.Errorf("loading existing credentials for %s before save: %w", email, loadErr)
-			}
-			if !errors.Is(loadErr, ErrNoCredentials) {
-				log.Printf("[oauth] save: load existing creds for %s failed: %v — recording requested scopes", email, loadErr)
-			}
-		} else {
-			existing = loaded
+			log.Printf("[oauth] save: load existing creds for %s failed: %v — refusing to overwrite with empty refresh_token", email, loadErr)
+			return fmt.Errorf("loading existing credentials for %s before save: %w", email, loadErr)
 		}
+		existing = loaded
 	}
 
 	if refreshToken == "" {
@@ -444,14 +433,9 @@ func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) err
 		log.Printf("[oauth] refresh token preserved for %s (response did not include a new one)", email)
 	}
 
-	scopes := granted
+	scopes := grantedScopes(oauth2Token)
 	if len(scopes) == 0 {
-		if existing != nil && len(existing.Scopes) > 0 {
-			scopes = existing.Scopes
-			log.Printf("[oauth] granted scopes preserved for %s (response did not include a new scope list)", email)
-		} else if m.oauthConfig != nil {
-			scopes = append([]string(nil), m.oauthConfig.Scopes...)
-		}
+		scopes = fallbackScopes
 	}
 
 	token := &Token{
@@ -547,7 +531,7 @@ func (m *Manager) GetClientForEmail(ctx context.Context, email string) (*http.Cl
 	if newToken.AccessToken != token.Token {
 		newExpiresIn := newToken.Expiry.Sub(now)
 		log.Printf("[oauth] refresh: account=%s result=success new_expires_in=%s", email, newExpiresIn.Round(time.Second))
-		if err := m.saveTokenForEmail(email, newToken); err != nil {
+		if err := m.saveTokenWithScopeFallback(email, newToken, token.Scopes); err != nil {
 			log.Printf("[oauth] warning: failed to save refreshed token for %s: %v", email, err)
 		}
 	}
@@ -660,7 +644,9 @@ func loadTokenViaCmd(email, cmd string) (*Token, error) {
 		token.TokenURI = existing.TokenURI
 		token.ClientID = existing.ClientID
 		token.ClientSecret = existing.ClientSecret
-		token.Scopes = existing.Scopes
+		if existing.RefreshToken == refreshToken {
+			token.Scopes = existing.Scopes
+		}
 	}
 
 	return token, nil
