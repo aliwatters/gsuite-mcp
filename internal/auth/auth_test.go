@@ -335,6 +335,27 @@ func TestSaveTokenForEmail_NewRefreshTokenOverridesOld(t *testing.T) {
 	}
 }
 
+func TestSaveTokenForEmail_ReplacesExistingAccessOnlyCredential(t *testing.T) {
+	m := newTestManager(t, t.TempDir())
+	const email = "access-only@example.com"
+	if err := config.EnsureConfigDir(); err != nil {
+		t.Fatalf("create credential directory: %v", err)
+	}
+	if err := os.WriteFile(config.CredentialPathForEmail(email), []byte(`{"token":"old-access"}`), 0600); err != nil {
+		t.Fatalf("write existing access-only credential: %v", err)
+	}
+	if err := m.saveTokenForEmail(email, &oauth2.Token{AccessToken: "new-access"}); err != nil {
+		t.Fatalf("save access-only credential: %v", err)
+	}
+	stored, err := loadTokenFromFile(email)
+	if err != nil {
+		t.Fatalf("load access-only credential: %v", err)
+	}
+	if stored.Token != "new-access" || stored.RefreshToken != "" {
+		t.Fatal("expected the new access token and no refresh token")
+	}
+}
+
 func TestIsAuthExpiredError(t *testing.T) {
 	cases := []struct {
 		name string

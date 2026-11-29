@@ -494,6 +494,22 @@ When running as an MCP server, gsuite-mcp starts a persistent HTTP server on the
 
 When a tool encounters missing credentials, the error message includes a clickable auth URL. If the port is unavailable, the MCP server continues without the auth endpoint.
 
+### Send-as aliases
+
+Google requires a [Workspace service account with domain-wide delegation](https://developers.google.com/workspace/gmail/api/auth/scopes) and `https://www.googleapis.com/auth/gmail.settings.sharing` to create, delete, or verify a send-as alias. gsuite-mcp signs in with interactive user OAuth and does not request that scope, so `gmail_create_send_as`, `gmail_delete_send_as`, and `gmail_verify_send_as` return an error explaining this instead of a raw 403. To add an alias, use Gmail on the web (Settings > Accounts > "Send mail as"). Delegated credential support is tracked in [#254](https://github.com/aliwatters/gsuite-mcp/issues/254). Listing, reading, and updating send-as settings use `gmail.settings.basic`, which gsuite-mcp already requests.
+
+### Re-authentication after a scope change
+
+If an operation is missing a scope supported by user OAuth, re-authenticate each affected account and accept the consent screen again:
+
+```bash
+gsuite-mcp auth
+```
+
+Stop the MCP server before running this command. Sign in as the same account, then restart the server to load the new credentials.
+
+Tool errors for missing user OAuth scopes include the scope and the account to sign in as. When a stored token records its granted scopes, startup and token load log any missing user OAuth scopes for that account. Token values are never logged.
+
 ## Development
 
 ```bash

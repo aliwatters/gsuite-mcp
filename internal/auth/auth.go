@@ -103,7 +103,8 @@ type successPageData struct {
 // |--------------|-----------------------------------------------------------|------------------------------------------|
 // | Identity     | openid, userinfo.email                                    | Determine the authenticated email        |
 // | Gmail        | gmail.modify, gmail.compose, gmail.labels                 | Read/write messages, manage labels       |
-// |              | gmail.settings.basic                                      | Manage filters, send-as, vacation        |
+// |              | gmail.settings.basic                                      | Filters, vacation, list/get/patch send-as |
+// |              | gmail.settings.sharing                                    | Send-as create/delete/verify with domain-wide delegation |
 // | Calendar     | calendar, calendar.events                                 | Full calendar and event access           |
 // | Drive        | drive                                                     | Read/write files and metadata            |
 // | Docs         | documents                                                 | Read/write Google Docs                   |
@@ -121,7 +122,8 @@ var ScopesByService = map[string][]string{
 		"https://www.googleapis.com/auth/gmail.modify",
 		"https://www.googleapis.com/auth/gmail.compose",
 		"https://www.googleapis.com/auth/gmail.labels",
-		"https://www.googleapis.com/auth/gmail.settings.basic",
+		ScopeGmailSettingsBasic,
+		ScopeGmailSettingsSharing,
 	},
 	"calendar": {
 		"https://www.googleapis.com/auth/calendar",
@@ -161,7 +163,7 @@ var DefaultScopes = []string{
 	"https://www.googleapis.com/auth/gmail.modify",
 	"https://www.googleapis.com/auth/gmail.compose",
 	"https://www.googleapis.com/auth/gmail.labels",
-	"https://www.googleapis.com/auth/gmail.settings.basic",
+	ScopeGmailSettingsBasic,
 	// Calendar scopes
 	"https://www.googleapis.com/auth/calendar",
 	"https://www.googleapis.com/auth/calendar.events",
@@ -386,11 +388,16 @@ func (m *Manager) AuthenticateDynamic(ctx context.Context) (string, error) {
 	return m.waitForAuthResult(ctx, codeCh, errCh, &oauthCfg, resultCh)
 }
 
-// saveTokenForEmail saves an oauth2.Token using email as the identifier.
-// Google's token refresh response omits refresh_token (it is only returned on the
-// initial grant). If oauth2Token.RefreshToken is empty we preserve the existing
-// on-disk value so the token file never loses its refresh token.
+// saveTokenForEmail saves a new authorization grant. If the exchange response
+// omits scope, the granted scopes are the scopes requested for this exchange.
 func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) error {
+	return m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes)
+}
+
+// saveTokenWithScopeFallback saves an OAuth token and retains the existing
+// refresh token when the response omits it. Refresh callers provide the
+// recorded grant, which can be unknown for an older credential.
+func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.Token, fallbackScopes []string) error {
 	if err := config.ValidateAccount(email); err != nil {
 		return fmt.Errorf("invalid account %q: %w", email, err)
 	}
@@ -404,23 +411,31 @@ func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) err
 	// oauth2Token.RefreshToken empty. Overwriting the credential file with an
 	// empty RefreshToken would permanently destroy the user's offline access.
 	refreshToken := oauth2Token.RefreshToken
+
+	var existing *Token
 	if refreshToken == "" {
-		// Always read from the local file for refresh-token preservation — the
-		// token-command hook is for loading, not for persisting OAuth state.
-		existing, loadErr := loadTokenFromFile(email)
+		// Always read from the local file for preservation — the token-command
+		// hook is for loading, not for persisting OAuth state.
+		loaded, loadErr := loadTokenFromFile(email)
 		if loadErr != nil {
-			// Loading the existing credential failed (corrupt JSON, permission issue, etc.).
-			// We MUST NOT silently overwrite the file with an empty refresh_token — that is
-			// exactly the failure mode we were trying to fix. Log the error and bail out so
-			// the caller knows re-authentication is required rather than silently breaking
-			// offline access.
 			log.Printf("[oauth] save: load existing creds for %s failed: %v — refusing to overwrite with empty refresh_token", email, loadErr)
 			return fmt.Errorf("loading existing credentials for %s before save: %w", email, loadErr)
 		}
-		if existing.RefreshToken != "" {
+		existing = loaded
+	}
+
+	if refreshToken == "" {
+		if existing == nil || existing.RefreshToken == "" {
+			log.Printf("[oauth] save: account=%s has no refresh_token to preserve — saving access token without offline refresh", email)
+		} else {
 			refreshToken = existing.RefreshToken
 			log.Printf("[oauth] refresh token preserved for %s (response did not include a new one)", email)
 		}
+	}
+
+	scopes := grantedScopes(oauth2Token)
+	if len(scopes) == 0 {
+		scopes = fallbackScopes
 	}
 
 	token := &Token{
@@ -429,7 +444,7 @@ func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) err
 		TokenURI:     m.oauthConfig.Endpoint.TokenURL,
 		ClientID:     m.oauthConfig.ClientID,
 		ClientSecret: m.oauthConfig.ClientSecret,
-		Scopes:       m.oauthConfig.Scopes,
+		Scopes:       scopes,
 		Expiry:       oauth2Token.Expiry,
 	}
 
@@ -516,7 +531,7 @@ func (m *Manager) GetClientForEmail(ctx context.Context, email string) (*http.Cl
 	if newToken.AccessToken != token.Token {
 		newExpiresIn := newToken.Expiry.Sub(now)
 		log.Printf("[oauth] refresh: account=%s result=success new_expires_in=%s", email, newExpiresIn.Round(time.Second))
-		if err := m.saveTokenForEmail(email, newToken); err != nil {
+		if err := m.saveTokenWithScopeFallback(email, newToken, token.Scopes); err != nil {
 			log.Printf("[oauth] warning: failed to save refreshed token for %s: %v", email, err)
 		}
 	}
@@ -629,7 +644,9 @@ func loadTokenViaCmd(email, cmd string) (*Token, error) {
 		token.TokenURI = existing.TokenURI
 		token.ClientID = existing.ClientID
 		token.ClientSecret = existing.ClientSecret
-		token.Scopes = existing.Scopes
+		if existing.RefreshToken == refreshToken {
+			token.Scopes = existing.Scopes
+		}
 	}
 
 	return token, nil
@@ -652,6 +669,7 @@ func loadTokenFromFile(email string) (*Token, error) {
 		return nil, fmt.Errorf("parsing credentials for %s: %w", email, err)
 	}
 
+	logMissingGrantedScopes(email, token.Scopes)
 	return &token, nil
 }
 
