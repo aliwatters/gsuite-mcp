@@ -146,7 +146,7 @@ func TestSaveTokenForEmail_PreservesGrantedScopesWhenRefreshOmitsScope(t *testin
 		t.Fatalf("refresh save: %v", err)
 	}
 
-	stored, err := loadTokenForEmail(email)
+	stored, err := loadTokenFromFile(email)
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestSaveTokenForEmail_UpdatesGrantedScopesFromResponse(t *testing.T) {
 		t.Fatalf("update save: %v", err)
 	}
 
-	stored, err := loadTokenForEmail(email)
+	stored, err := loadTokenFromFile(email)
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
