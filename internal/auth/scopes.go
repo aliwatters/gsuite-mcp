@@ -95,7 +95,7 @@ func logMissingGrantedScopes(account string, granted []string) {
 		return
 	}
 	loggedMissingScopes.Store(account, joined)
-	log.Printf("[oauth] account=%s missing_scopes=%s — run: gsuite-mcp auth %s", account, joined, account)
+	log.Printf("[oauth] account=%q missing_scopes=%s — run: %s", account, joined, reauthCommand(account))
 }
 
 // grantedScopes reads the space-delimited scope list from an OAuth token

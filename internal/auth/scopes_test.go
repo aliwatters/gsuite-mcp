@@ -247,7 +247,7 @@ func TestLoadTokenFromFile_LogsMissingScopesWithoutTokenValues(t *testing.T) {
 			t.Fatal("missing-scope log contained token material")
 		}
 	}
-	if !strings.Contains(logged, "account="+email) {
+	if !strings.Contains(logged, `account="`+email+`"`) {
 		t.Fatal("missing-scope log omitted the account label")
 	}
 	if !strings.Contains(logged, gmailModifyScope) {
@@ -261,6 +261,24 @@ func TestLoadTokenFromFile_LogsMissingScopesWithoutTokenValues(t *testing.T) {
 	}
 	if strings.Count(logged, "missing_scopes=") != 1 {
 		t.Fatalf("expected one missing-scope notice, got %d", strings.Count(logged, "missing_scopes="))
+	}
+}
+
+func TestLogMissingGrantedScopes_QuotesUnsafeAccountLabel(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	account := "backup (old)@example.com"
+	t.Cleanup(func() { loggedMissingScopes.Delete(account) })
+	logMissingGrantedScopes(account, []string{ScopeGmailSettingsBasic})
+
+	logged := buf.String()
+	if !strings.Contains(logged, `account="backup (old)@example.com"`) {
+		t.Errorf("account label not quoted: %s", logged)
+	}
+	if strings.Contains(logged, "gsuite-mcp auth backup") || !strings.Contains(logged, "run: gsuite-mcp auth\n") {
+		t.Errorf("unsafe label copied into the suggested command: %s", logged)
 	}
 }
 
