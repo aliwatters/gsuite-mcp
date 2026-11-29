@@ -426,11 +426,11 @@ func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.T
 
 	if refreshToken == "" {
 		if existing == nil || existing.RefreshToken == "" {
-			log.Printf("[oauth] save: account=%s has no refresh_token to preserve", email)
-			return fmt.Errorf("loading existing credentials for %s before save: refresh token missing", email)
+			log.Printf("[oauth] save: account=%s has no refresh_token to preserve — saving access token without offline refresh", email)
+		} else {
+			refreshToken = existing.RefreshToken
+			log.Printf("[oauth] refresh token preserved for %s (response did not include a new one)", email)
 		}
-		refreshToken = existing.RefreshToken
-		log.Printf("[oauth] refresh token preserved for %s (response did not include a new one)", email)
 	}
 
 	scopes := grantedScopes(oauth2Token)
