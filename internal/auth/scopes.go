@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -95,7 +96,7 @@ func logMissingGrantedScopes(account string, granted []string) {
 		return
 	}
 	loggedMissingScopes.Store(account, joined)
-	log.Printf("[oauth] account=%q missing_scopes=%s — run: %s", account, joined, reauthCommand(account))
+	log.Printf("[oauth] account=%q missing_scopes=%s — %s", account, joined, reauthInstructions(account))
 }
 
 // grantedScopes reads the space-delimited scope list from an OAuth token
@@ -151,7 +152,7 @@ func InsufficientScopeMessage(account, missingScope string, err error) (string, 
 	if sharing {
 		return msg + sendAsAdminGuidance, true
 	}
-	return msg + "Run: " + reauthCommand(account), true
+	return msg + reauthInstructions(account), true
 }
 
 // isDomainWideDelegationOnly reports whether err is Gmail's HTTP 403 for a
@@ -177,14 +178,21 @@ func displayAccount(account string) string {
 	return account
 }
 
-// reauthCommand is the CLI form verified in cmd/gsuite-mcp: `gsuite-mcp auth`,
-// optionally followed by the account to sign in as. runAuth ignores extra
-// arguments; the account is included so the message names which login to use.
-func reauthCommand(account string) string {
-	if account == "" || !safeAccountArg.MatchString(account) {
-		return "gsuite-mcp auth"
+// reauthInstructions explains how to replace the active grant. The CLI opens
+// Google's sign-in flow, where the operator chooses the account.
+func reauthInstructions(account string) string {
+	command := "gsuite-mcp auth"
+	signIn := "sign in as the affected account"
+	if account = displayAccount(account); account != "" {
+		command += " " + account
+		signIn = "sign in as " + account
 	}
-	return "gsuite-mcp auth " + account
+	local := "Stop the MCP server. Run: " + command + ". Then " + signIn + " and restart the server."
+	if os.Getenv(oauthTokenCmdEnv) != "" {
+		return "If the grant supplied by " + oauthTokenCmdEnv + " is missing this scope, update the refresh token at its source and restart the MCP server. " +
+			"To switch to local credentials, disable the hook for the server and follow these steps. " + local
+	}
+	return local
 }
 
 func isInsufficientScope(err error) bool {

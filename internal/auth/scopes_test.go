@@ -58,6 +58,7 @@ func TestMissingScopes(t *testing.T) {
 }
 
 func TestInsufficientScopeMessage(t *testing.T) {
+	t.Setenv(oauthTokenCmdEnv, "")
 	scopeErr := &googleapi.Error{
 		Code:    http.StatusForbidden,
 		Message: "Request had insufficient authentication scopes.",
@@ -77,6 +78,9 @@ func TestInsufficientScopeMessage(t *testing.T) {
 	}
 	if !strings.Contains(msg, "gsuite-mcp auth support@example.com") {
 		t.Errorf("message missing re-auth command: %s", msg)
+	}
+	if !strings.Contains(msg, "Stop the MCP server") || !strings.Contains(msg, "sign in as support@example.com and restart the server") {
+		t.Errorf("message missing the server and account selection steps: %s", msg)
 	}
 	if strings.Contains(msg, "Gmail API error") {
 		t.Errorf("actionable error still looks like a raw API error: %s", msg)
@@ -118,6 +122,13 @@ func TestInsufficientScopeMessage(t *testing.T) {
 	}
 	if strings.Contains(msg, "gsuite-mcp auth ") {
 		t.Fatalf("unsafe account was appended to the command: %s", msg)
+	}
+
+	t.Setenv(oauthTokenCmdEnv, "test-token-hook")
+	msg, ok = InsufficientScopeMessage("support@example.com", ScopeGmailSettingsBasic, scopeErr)
+	if !ok || !strings.Contains(msg, oauthTokenCmdEnv) || !strings.Contains(msg, "update the refresh token at its source") ||
+		!strings.Contains(msg, "disable the hook") || !strings.Contains(msg, "gsuite-mcp auth support@example.com") {
+		t.Errorf("message missing the hook and local credential recovery steps: %s", msg)
 	}
 }
 
@@ -277,7 +288,7 @@ func TestLogMissingGrantedScopes_QuotesUnsafeAccountLabel(t *testing.T) {
 	if !strings.Contains(logged, `account="backup (old)@example.com"`) {
 		t.Errorf("account label not quoted: %s", logged)
 	}
-	if strings.Contains(logged, "gsuite-mcp auth backup") || !strings.Contains(logged, "run: gsuite-mcp auth\n") {
+	if strings.Contains(logged, "gsuite-mcp auth backup") || !strings.Contains(logged, "Run: gsuite-mcp auth. Then sign in as the affected account") {
 		t.Errorf("unsafe label copied into the suggested command: %s", logged)
 	}
 }
