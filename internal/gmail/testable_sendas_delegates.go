@@ -144,7 +144,7 @@ func TestableGmailUpdateSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	updated, err := svc.UpdateSendAs(ctx, email, sendAs)
 	if err != nil {
-		return gmailToolError(request, deps, auth.ScopeGmailSettingsSharing, err), nil
+		return gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, err), nil
 	}
 
 	result := formatSendAs(updated)
@@ -202,8 +202,8 @@ func TestableGmailVerifySendAs(ctx context.Context, request mcp.CallToolRequest,
 }
 
 // gmailToolError turns a Gmail API error into a tool result.
-// HTTP 403 ACCESS_TOKEN_SCOPE_INSUFFICIENT names requiredScope and the
-// re-auth command. Other errors keep the raw Gmail API text.
+// HTTP 403 ACCESS_TOKEN_SCOPE_INSUFFICIENT names requiredScope and gives
+// guidance for the credential type it requires. Other errors keep the raw text.
 func gmailToolError(request mcp.CallToolRequest, deps *GmailHandlerDeps, requiredScope string, err error) *mcp.CallToolResult {
 	account := common.ParseStringArg(request.GetArguments(), "account", "")
 	if account == "" {

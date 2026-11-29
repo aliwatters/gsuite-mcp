@@ -219,7 +219,7 @@ func TestSendAsInsufficientScopeError(t *testing.T) {
 		},
 		{
 			name:  "update",
-			scope: auth.ScopeGmailSettingsSharing,
+			scope: auth.ScopeGmailSettingsBasic,
 			args:  map[string]any{"account": account, "send_as_email": "alias@example.com", "display_name": "Alias"},
 			call:  TestableGmailUpdateSendAs,
 		},
@@ -259,7 +259,11 @@ func TestSendAsInsufficientScopeError(t *testing.T) {
 			if !strings.Contains(text, tc.scope) {
 				t.Errorf("error missing scope %s: %s", tc.scope, text)
 			}
-			if !strings.Contains(text, "gsuite-mcp auth "+account) {
+			if tc.scope == auth.ScopeGmailSettingsSharing {
+				if !strings.Contains(text, "domain-wide delegation") || strings.Contains(text, "Run: gsuite-mcp auth") {
+					t.Errorf("error did not explain the delegated credential requirement: %s", text)
+				}
+			} else if !strings.Contains(text, "gsuite-mcp auth "+account) {
 				t.Errorf("error missing re-auth command: %s", text)
 			}
 			if strings.Contains(text, "Gmail API error:") {

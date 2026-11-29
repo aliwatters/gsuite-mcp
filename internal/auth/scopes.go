@@ -17,7 +17,8 @@ import (
 const (
 	// ScopeGmailSettingsBasic covers filters, vacation settings, and reading send-as aliases.
 	ScopeGmailSettingsBasic = "https://www.googleapis.com/auth/gmail.settings.basic"
-	// ScopeGmailSettingsSharing is required to create, update, delete, or verify send-as aliases.
+	// ScopeGmailSettingsSharing is required to create, delete, or verify send-as aliases
+	// using a Google Workspace service account with domain-wide delegation.
 	ScopeGmailSettingsSharing = "https://www.googleapis.com/auth/gmail.settings.sharing"
 
 	insufficientScopeReason = "ACCESS_TOKEN_SCOPE_INSUFFICIENT"
@@ -123,18 +124,21 @@ func grantedScopes(tok *oauth2.Token) []string {
 
 // InsufficientScopeMessage returns an actionable re-auth message when err is
 // an HTTP 403 with reason ACCESS_TOKEN_SCOPE_INSUFFICIENT. The message names
-// account, missingScope, and the re-auth command. ok is false for every other
-// error.
+// the account and the missing scope, and explains how that scope can be granted.
 func InsufficientScopeMessage(account, missingScope string, err error) (string, bool) {
 	if missingScope == "" || !isInsufficientScope(err) {
 		return "", false
 	}
 	account = displayAccount(account)
-	cmd := reauthCommand(account)
-	if account == "" {
-		return "account lacks scope " + missingScope + "; run: " + cmd, true
+	label := "account"
+	if account != "" {
+		label += " " + account
 	}
-	return "account " + account + " lacks scope " + missingScope + "; run: " + cmd, true
+	msg := label + " lacks scope " + missingScope + ". "
+	if missingScope == ScopeGmailSettingsSharing {
+		return msg + "This operation requires a Google Workspace service account with domain-wide delegation. gsuite-mcp's auth command uses interactive user OAuth.", true
+	}
+	return msg + "Run: " + reauthCommand(account), true
 }
 
 // displayAccount returns account when it is safe to echo in an error message.

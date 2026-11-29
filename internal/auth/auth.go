@@ -103,8 +103,8 @@ type successPageData struct {
 // |--------------|-----------------------------------------------------------|------------------------------------------|
 // | Identity     | openid, userinfo.email                                    | Determine the authenticated email        |
 // | Gmail        | gmail.modify, gmail.compose, gmail.labels                 | Read/write messages, manage labels       |
-// |              | gmail.settings.basic                                      | Filters, vacation, list/get send-as      |
-// |              | gmail.settings.sharing                                    | Send-as create, update, delete, verify   |
+// |              | gmail.settings.basic                                      | Filters, vacation, list/get/patch send-as |
+// |              | gmail.settings.sharing                                    | Send-as create/delete/verify with domain-wide delegation |
 // | Calendar     | calendar, calendar.events                                 | Full calendar and event access           |
 // | Drive        | drive                                                     | Read/write files and metadata            |
 // | Docs         | documents                                                 | Read/write Google Docs                   |
@@ -164,7 +164,6 @@ var DefaultScopes = []string{
 	"https://www.googleapis.com/auth/gmail.compose",
 	"https://www.googleapis.com/auth/gmail.labels",
 	ScopeGmailSettingsBasic,
-	ScopeGmailSettingsSharing,
 	// Calendar scopes
 	"https://www.googleapis.com/auth/calendar",
 	"https://www.googleapis.com/auth/calendar.events",

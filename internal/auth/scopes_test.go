@@ -17,9 +17,11 @@ import (
 	"google.golang.org/api/googleapi"
 )
 
-func TestRequestedScopesIncludeGmailSettingsSharing(t *testing.T) {
-	if !slices.Contains(DefaultScopes, ScopeGmailSettingsSharing) {
-		t.Error("DefaultScopes missing gmail.settings.sharing")
+const gmailModifyScope = "https://www.googleapis.com/auth/gmail.modify"
+
+func TestInteractiveOAuthScopesExcludeGmailSettingsSharing(t *testing.T) {
+	if slices.Contains(DefaultScopes, ScopeGmailSettingsSharing) {
+		t.Error("interactive OAuth requested a delegated Gmail scope")
 	}
 	gmailScopes := ScopesByService["gmail"]
 	if !slices.Contains(gmailScopes, ScopeGmailSettingsSharing) {
@@ -40,8 +42,8 @@ func TestMissingScopes(t *testing.T) {
 
 	granted := []string{"openid", ScopeGmailSettingsBasic}
 	missing := MissingScopes(granted)
-	if !slices.Contains(missing, ScopeGmailSettingsSharing) {
-		t.Errorf("missing list %#v does not include settings.sharing", missing)
+	if !slices.Contains(missing, gmailModifyScope) {
+		t.Errorf("missing list %#v does not include gmail.modify", missing)
 	}
 	if slices.Contains(missing, ScopeGmailSettingsBasic) {
 		t.Errorf("granted settings.basic was reported missing: %#v", missing)
@@ -66,11 +68,11 @@ func TestInsufficientScopeMessage(t *testing.T) {
 	}
 	wrapped := fmt.Errorf("listing send-as addresses: %w", scopeErr)
 
-	msg, ok := InsufficientScopeMessage("support@example.com", ScopeGmailSettingsSharing, wrapped)
+	msg, ok := InsufficientScopeMessage("support@example.com", ScopeGmailSettingsBasic, wrapped)
 	if !ok {
 		t.Fatal("expected insufficient-scope error")
 	}
-	if !strings.Contains(msg, ScopeGmailSettingsSharing) {
+	if !strings.Contains(msg, ScopeGmailSettingsBasic) {
 		t.Errorf("message missing scope: %s", msg)
 	}
 	if !strings.Contains(msg, "gsuite-mcp auth support@example.com") {
@@ -96,7 +98,7 @@ func TestInsufficientScopeMessage(t *testing.T) {
 	}
 
 	stringErr := fmt.Errorf("googleapi: Error 403: Request had insufficient authentication scopes., ACCESS_TOKEN_SCOPE_INSUFFICIENT")
-	msg, ok = InsufficientScopeMessage("support@example.com", ScopeGmailSettingsSharing, stringErr)
+	msg, ok = InsufficientScopeMessage("support@example.com", ScopeGmailSettingsBasic, stringErr)
 	if !ok {
 		t.Fatal("expected string form of the Google 403 to match")
 	}
@@ -104,14 +106,14 @@ func TestInsufficientScopeMessage(t *testing.T) {
 		t.Errorf("string-form message missing command: %s", msg)
 	}
 
-	msg, ok = InsufficientScopeMessage("bad;rm -rf", ScopeGmailSettingsSharing, scopeErr)
+	msg, ok = InsufficientScopeMessage("bad;rm -rf", ScopeGmailSettingsBasic, scopeErr)
 	if !ok {
 		t.Fatal("expected insufficient-scope match for unsafe account text")
 	}
 	if strings.Contains(msg, "bad;rm") || strings.Contains(msg, "rm -rf") {
 		t.Fatalf("unsafe account text leaked into the error: %s", msg)
 	}
-	if !strings.Contains(msg, "run: gsuite-mcp auth") {
+	if !strings.Contains(msg, "Run: gsuite-mcp auth") {
 		t.Fatalf("expected bare re-auth command: %s", msg)
 	}
 	if strings.Contains(msg, "gsuite-mcp auth ") {
@@ -248,8 +250,8 @@ func TestLoadTokenFromFile_LogsMissingScopesWithoutTokenValues(t *testing.T) {
 	if !strings.Contains(logged, "account="+email) {
 		t.Fatal("missing-scope log omitted the account label")
 	}
-	if !strings.Contains(logged, ScopeGmailSettingsSharing) {
-		t.Fatal("missing-scope log omitted gmail.settings.sharing")
+	if !strings.Contains(logged, gmailModifyScope) {
+		t.Fatal("missing-scope log omitted gmail.modify")
 	}
 	if strings.Contains(logged, ScopeGmailSettingsBasic) {
 		t.Fatal("missing-scope log included a scope the token already has")

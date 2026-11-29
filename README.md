@@ -496,9 +496,9 @@ When a tool encounters missing credentials, the error message includes a clickab
 
 ### Re-authentication after a scope change
 
-Send-as alias create, update, delete, and verify require `https://www.googleapis.com/auth/gmail.settings.sharing`. gsuite-mcp requests that scope with the other Gmail scopes. A token saved before the scope was added does not include it, and a silent refresh cannot add it.
+Google requires a [Workspace service account with domain-wide delegation](https://developers.google.com/workspace/gmail/api/auth/scopes) and `https://www.googleapis.com/auth/gmail.settings.sharing` to create, delete, or verify a send-as alias. Those tools are unavailable with the interactive user OAuth credentials that gsuite-mcp supports. Listing, reading, and patching send-as settings can use `gmail.settings.basic`.
 
-Re-authenticate each affected account and accept the consent screen again:
+If an operation is missing a scope supported by user OAuth, re-authenticate each affected account and accept the consent screen again:
 
 ```bash
 gsuite-mcp auth
@@ -506,7 +506,7 @@ gsuite-mcp auth
 
 Sign in as the same account. No MCP server restart is required afterward.
 
-`gsuite-mcp auth` does not take a flag. Tool errors name the account to sign in as: `gsuite-mcp auth <account>`. Until you re-authenticate, send-as tools return that command and the missing scope instead of a raw `403 ACCESS_TOKEN_SCOPE_INSUFFICIENT`. When a stored token records its granted scopes, startup and token load log any missing scopes for that account. Token values are never logged.
+Tool errors for missing user OAuth scopes include the scope and the account to sign in as. When a stored token records its granted scopes, startup and token load log any missing user OAuth scopes for that account. Token values are never logged.
 
 ## Development
 
