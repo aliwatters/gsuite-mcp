@@ -99,7 +99,9 @@ func buildMessageFromArgs(args map[string]any) (*gmail.Message, error) {
 		Subject: common.ParseStringArg(args, "subject", ""),
 		Body:    common.ParseStringArg(args, "body", ""),
 	})
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return &gmail.Message{Raw: raw}, nil
 }
 
@@ -146,7 +148,9 @@ type emailAttachment struct {
 // as a base64 URL-encoded string suitable for the Gmail API Raw field.
 // Fields that are empty strings are omitted from the headers.
 func buildEmailMessage(msg EmailMessage) (string, error) {
-	if err := validateEmailHeaders(msg); err != nil { return "", err }
+	if err := validateEmailHeaders(msg); err != nil {
+		return "", err
+	}
 	var b strings.Builder
 
 	writeEmailHeaders(&b, msg)
@@ -158,17 +162,33 @@ func buildEmailMessage(msg EmailMessage) (string, error) {
 }
 
 func validateEmailHeaders(msg EmailMessage) error {
-	values := []struct{name, value string}{{"to",msg.To},{"cc",msg.Cc},{"bcc",msg.Bcc},{"subject",msg.Subject}}
-	for _, h := range values { if err := validateHeaderValue(h.name,h.value); err != nil { return err } }
+	values := []struct{ name, value string }{{"to", msg.To}, {"cc", msg.Cc}, {"bcc", msg.Bcc}, {"subject", msg.Subject}}
+	for _, h := range values {
+		if err := validateHeaderValue(h.name, h.value); err != nil {
+			return err
+		}
+	}
 	for name, value := range msg.ExtraHeaders {
-		for _, r := range name { if r < 33 || r > 126 || r == ':' { return fmt.Errorf("invalid header name %q", name) } }
-		if name == "" { return fmt.Errorf("invalid header name %q", name) }
-		if err := validateHeaderValue(name,value); err != nil { return err }
+		for _, r := range name {
+			if r < 33 || r > 126 || r == ':' {
+				return fmt.Errorf("invalid header name %q", name)
+			}
+		}
+		if name == "" {
+			return fmt.Errorf("invalid header name %q", name)
+		}
+		if err := validateHeaderValue(name, value); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 func validateHeaderValue(field, value string) error {
-	for _, r := range value { if r < 32 && r != '\t' || r == 127 { return fmt.Errorf("invalid %s: header values must not contain line breaks or control characters", field) } }
+	for _, r := range value {
+		if r < 32 && r != '\t' || r == 127 {
+			return fmt.Errorf("invalid %s: header values must not contain line breaks or control characters", field)
+		}
+	}
 	return nil
 }
 
@@ -189,7 +209,9 @@ func buildEmailMessageWithAttachments(msg EmailMessage, attachments []emailAttac
 }
 
 func buildMultipartEmailBytes(msg EmailMessage, attachments []emailAttachment) ([]byte, error) {
-	if err := validateEmailHeaders(msg); err != nil { return nil, err }
+	if err := validateEmailHeaders(msg); err != nil {
+		return nil, err
+	}
 	var b bytes.Buffer
 	writeEmailHeaders(&b, msg)
 	b.WriteString("MIME-Version: 1.0\r\n")

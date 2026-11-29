@@ -102,9 +102,11 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 		return errResult, nil
 	}
 
-	draft := &gmail.Draft{
-		Message: buildMessageFromArgs(request.GetArguments()),
+	message, err := buildMessageFromArgs(request.GetArguments())
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
 	}
+	draft := &gmail.Draft{Message: message}
 
 	updated, err := svc.UpdateDraft(ctx, draftID, draft)
 	if err != nil {
