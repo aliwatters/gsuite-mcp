@@ -153,7 +153,7 @@ func TestSaveTokenForEmail_PreservesGrantedScopesWhenRefreshOmitsScope(t *testin
 		RefreshToken: "",
 		Expiry:       time.Now().Add(time.Hour),
 	}
-	if err := m.saveTokenWithScopeFallback(email, refreshed, grantedScopes(initial)); err != nil {
+	if err := m.saveTokenWithScopeFallback(email, refreshed, grantedScopes(initial), true); err != nil {
 		t.Fatalf("refresh save: %v", err)
 	}
 
@@ -163,6 +163,9 @@ func TestSaveTokenForEmail_PreservesGrantedScopesWhenRefreshOmitsScope(t *testin
 	}
 	if !slices.Contains(stored.Scopes, ScopeGmailSettingsBasic) {
 		t.Fatalf("expected preserved settings.basic, got %#v", stored.Scopes)
+	}
+	if !stored.ScopesRecorded {
+		t.Fatal("expected the preserved scope list to remain recorded")
 	}
 	if slices.Contains(stored.Scopes, ScopeGmailSettingsSharing) {
 		t.Fatalf("refresh invented settings.sharing: %#v", stored.Scopes)
@@ -225,13 +228,14 @@ func TestLoadTokenFromFile_LogsMissingScopesWithoutTokenValues(t *testing.T) {
 	loggedMissingScopes.Delete(email)
 
 	body, err := json.Marshal(map[string]any{
-		"token":         accessSecret,
-		"refresh_token": refreshSecret,
-		"token_uri":     "https://oauth2.googleapis.com/token",
-		"client_id":     "client-id",
-		"client_secret": clientSecret,
-		"scopes":        []string{"openid", ScopeGmailSettingsBasic},
-		"expiry":        time.Now().Add(time.Hour),
+		"token":           accessSecret,
+		"refresh_token":   refreshSecret,
+		"token_uri":       "https://oauth2.googleapis.com/token",
+		"client_id":       "client-id",
+		"client_secret":   clientSecret,
+		"scopes":          []string{"openid", ScopeGmailSettingsBasic},
+		"scopes_recorded": true,
+		"expiry":          time.Now().Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)

@@ -186,13 +186,14 @@ var DefaultScopes = []string{
 
 // Token represents a stored OAuth token with metadata.
 type Token struct {
-	Token        string    `json:"token"`
-	RefreshToken string    `json:"refresh_token"`
-	TokenURI     string    `json:"token_uri"`
-	ClientID     string    `json:"client_id"`
-	ClientSecret string    `json:"client_secret"`
-	Scopes       []string  `json:"scopes"`
-	Expiry       time.Time `json:"expiry"`
+	Token          string    `json:"token"`
+	RefreshToken   string    `json:"refresh_token"`
+	TokenURI       string    `json:"token_uri"`
+	ClientID       string    `json:"client_id"`
+	ClientSecret   string    `json:"client_secret"`
+	Scopes         []string  `json:"scopes"`
+	ScopesRecorded bool      `json:"scopes_recorded,omitempty"` // Older files stored the request's scope list.
+	Expiry         time.Time `json:"expiry"`
 }
 
 // cachedTokenSource wraps an oauth2.TokenSource with a per-email mutex so that
@@ -391,13 +392,13 @@ func (m *Manager) AuthenticateDynamic(ctx context.Context) (string, error) {
 // saveTokenForEmail saves a new authorization grant. If the exchange response
 // omits scope, the granted scopes are the scopes requested for this exchange.
 func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) error {
-	return m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes)
+	return m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes, true)
 }
 
 // saveTokenWithScopeFallback saves an OAuth token and retains the existing
 // refresh token when the response omits it. Refresh callers provide the
 // recorded grant, which can be unknown for an older credential.
-func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.Token, fallbackScopes []string) error {
+func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.Token, fallbackScopes []string, fallbackRecorded bool) error {
 	if err := config.ValidateAccount(email); err != nil {
 		return fmt.Errorf("invalid account %q: %w", email, err)
 	}
@@ -434,18 +435,21 @@ func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.T
 	}
 
 	scopes := grantedScopes(oauth2Token)
-	if len(scopes) == 0 {
+	scopesRecorded := len(scopes) > 0
+	if !scopesRecorded {
 		scopes = fallbackScopes
+		scopesRecorded = fallbackRecorded && len(scopes) > 0
 	}
 
 	token := &Token{
-		Token:        oauth2Token.AccessToken,
-		RefreshToken: refreshToken,
-		TokenURI:     m.oauthConfig.Endpoint.TokenURL,
-		ClientID:     m.oauthConfig.ClientID,
-		ClientSecret: m.oauthConfig.ClientSecret,
-		Scopes:       scopes,
-		Expiry:       oauth2Token.Expiry,
+		Token:          oauth2Token.AccessToken,
+		RefreshToken:   refreshToken,
+		TokenURI:       m.oauthConfig.Endpoint.TokenURL,
+		ClientID:       m.oauthConfig.ClientID,
+		ClientSecret:   m.oauthConfig.ClientSecret,
+		Scopes:         scopes,
+		ScopesRecorded: scopesRecorded,
+		Expiry:         oauth2Token.Expiry,
 	}
 
 	data, err := json.MarshalIndent(token, "", "  ")
@@ -531,7 +535,7 @@ func (m *Manager) GetClientForEmail(ctx context.Context, email string) (*http.Cl
 	if newToken.AccessToken != token.Token {
 		newExpiresIn := newToken.Expiry.Sub(now)
 		log.Printf("[oauth] refresh: account=%s result=success new_expires_in=%s", email, newExpiresIn.Round(time.Second))
-		if err := m.saveTokenWithScopeFallback(email, newToken, token.Scopes); err != nil {
+		if err := m.saveTokenWithScopeFallback(email, newToken, token.Scopes, token.ScopesRecorded); err != nil {
 			log.Printf("[oauth] warning: failed to save refreshed token for %s: %v", email, err)
 		}
 	}
@@ -636,8 +640,7 @@ func loadTokenViaCmd(email, cmd string) (*Token, error) {
 
 	log.Printf("[oauth] token-cmd: account=%s result=ok", email)
 
-	// Best-effort: seed ClientID/ClientSecret/TokenURI/Scopes from the local file
-	// so they are preserved if saveTokenForEmail writes the credential to disk later.
+	// Best-effort: seed credential metadata from the local file for later saves.
 	// These fields are NOT used for token exchange — the Manager's oauthConfig is.
 	token := &Token{RefreshToken: refreshToken}
 	if existing, loadErr := loadTokenFromFile(email); loadErr == nil {
@@ -646,6 +649,7 @@ func loadTokenViaCmd(email, cmd string) (*Token, error) {
 		token.ClientSecret = existing.ClientSecret
 		if existing.RefreshToken == refreshToken {
 			token.Scopes = existing.Scopes
+			token.ScopesRecorded = existing.ScopesRecorded
 		}
 	}
 
@@ -669,7 +673,11 @@ func loadTokenFromFile(email string) (*Token, error) {
 		return nil, fmt.Errorf("parsing credentials for %s: %w", email, err)
 	}
 
-	logMissingGrantedScopes(email, token.Scopes)
+	var recordedScopes []string
+	if token.ScopesRecorded {
+		recordedScopes = token.Scopes
+	}
+	logMissingGrantedScopes(email, recordedScopes)
 	return &token, nil
 }
 
