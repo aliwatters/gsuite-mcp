@@ -122,11 +122,24 @@ func grantedScopes(tok *oauth2.Token) []string {
 	}
 }
 
-// InsufficientScopeMessage returns an actionable re-auth message when err is
-// an HTTP 403 with reason ACCESS_TOKEN_SCOPE_INSUFFICIENT. The message names
-// the account and the missing scope, and explains how that scope can be granted.
+// sendAsAdminGuidance tells the user how to add a send-as alias without the
+// domain-wide delegated credential that Gmail requires for these calls.
+const sendAsAdminGuidance = "Gmail allows send-as create, delete, and verify only for a Google Workspace service account with domain-wide delegation; " +
+	"gsuite-mcp signs in with interactive user OAuth and does not request this scope. " +
+	"Add the alias in Gmail on the web (Settings > Accounts > \"Send mail as\"), " +
+	"or use a delegated credential (see https://github.com/aliwatters/gsuite-mcp/issues/254)."
+
+// InsufficientScopeMessage returns an actionable message when err is an HTTP
+// 403 with reason ACCESS_TOKEN_SCOPE_INSUFFICIENT, or, for
+// gmail.settings.sharing, Gmail's 403 for calls restricted to domain-wide
+// delegated service accounts. The message names the account and the missing
+// scope, and explains how that scope can be granted.
 func InsufficientScopeMessage(account, missingScope string, err error) (string, bool) {
-	if missingScope == "" || !isInsufficientScope(err) {
+	if missingScope == "" {
+		return "", false
+	}
+	sharing := missingScope == ScopeGmailSettingsSharing
+	if !isInsufficientScope(err) && (!sharing || !isDomainWideDelegationOnly(err)) {
 		return "", false
 	}
 	account = displayAccount(account)
@@ -135,10 +148,24 @@ func InsufficientScopeMessage(account, missingScope string, err error) (string, 
 		label += " " + account
 	}
 	msg := label + " lacks scope " + missingScope + ". "
-	if missingScope == ScopeGmailSettingsSharing {
-		return msg + "This operation requires a Google Workspace service account with domain-wide delegation. gsuite-mcp's auth command uses interactive user OAuth.", true
+	if sharing {
+		return msg + sendAsAdminGuidance, true
 	}
 	return msg + "Run: " + reauthCommand(account), true
+}
+
+// isDomainWideDelegationOnly reports whether err is Gmail's HTTP 403 for a
+// method that only domain-wide delegated service accounts may call.
+func isDomainWideDelegationOnly(err error) bool {
+	if err == nil {
+		return false
+	}
+	var gerr *googleapi.Error
+	if errors.As(err, &gerr) && gerr.Code != http.StatusForbidden {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "403") && strings.Contains(msg, "domain-wide authority")
 }
 
 // displayAccount returns account when it is safe to echo in an error message.

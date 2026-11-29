@@ -263,6 +263,9 @@ func TestSendAsInsufficientScopeError(t *testing.T) {
 				if !strings.Contains(text, "domain-wide delegation") || strings.Contains(text, "Run: gsuite-mcp auth") {
 					t.Errorf("error did not explain the delegated credential requirement: %s", text)
 				}
+				if !strings.Contains(text, `Settings > Accounts > "Send mail as"`) || !strings.Contains(text, "issues/254") {
+					t.Errorf("error missing Gmail web settings or #254 guidance: %s", text)
+				}
 			} else if !strings.Contains(text, "gsuite-mcp auth "+account) {
 				t.Errorf("error missing re-auth command: %s", text)
 			}
@@ -271,6 +274,27 @@ func TestSendAsInsufficientScopeError(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("domain-wide delegation only error", func(t *testing.T) {
+		fix.MockService.Error = &googleapi.Error{
+			Code:    http.StatusForbidden,
+			Message: "Access restricted to service accounts that have been delegated domain-wide authority",
+			Errors:  []googleapi.ErrorItem{{Reason: "forbidden"}},
+		}
+		t.Cleanup(func() { fix.MockService.Error = nil })
+
+		result, err := TestableGmailCreateSendAs(t.Context(), common.CreateMCPRequest(map[string]any{
+			"account":       account,
+			"send_as_email": "alias@example.com",
+		}), fix.Deps)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		text := getTextResult(result)
+		if result == nil || !result.IsError || !strings.Contains(text, "issues/254") || strings.Contains(text, "Gmail API error:") {
+			t.Errorf("expected send-as guidance for domain-wide-only 403, got: %s", text)
+		}
+	})
 
 	t.Run("unrelated error stays raw", func(t *testing.T) {
 		fix.MockService.Error = &googleapi.Error{
