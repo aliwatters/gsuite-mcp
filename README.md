@@ -504,7 +504,7 @@ If an operation is missing a scope supported by user OAuth, re-authenticate each
 gsuite-mcp auth
 ```
 
-Sign in as the same account. No MCP server restart is required afterward.
+Stop the MCP server before running this command. Sign in as the same account, then restart the server to load the new credentials.
 
 Tool errors for missing user OAuth scopes include the scope and the account to sign in as. When a stored token records its granted scopes, startup and token load log any missing user OAuth scopes for that account. Token values are never logged.
 
