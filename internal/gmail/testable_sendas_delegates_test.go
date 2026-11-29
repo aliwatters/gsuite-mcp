@@ -275,6 +275,27 @@ func TestSendAsInsufficientScopeError(t *testing.T) {
 		})
 	}
 
+	t.Run("default changes during request", func(t *testing.T) {
+		fix := NewGmailTestFixtures()
+		fix.MockService.Error = scopeErr
+		resolutions := 0
+		fix.Deps.EmailResolver = func(mcp.CallToolRequest) (string, error) {
+			resolutions++
+			if resolutions == 1 {
+				return account, nil
+			}
+			return "new-default@example.com", nil
+		}
+
+		result, err := TestableGmailListSendAs(t.Context(), common.CreateMCPRequest(nil), fix.Deps)
+		if err != nil || result == nil || !result.IsError {
+			t.Fatalf("expected an insufficient-scope tool error, got %v, %v", result, err)
+		}
+		if message := getTextResult(result); resolutions != 1 || !strings.Contains(message, "gsuite-mcp auth "+account) {
+			t.Fatalf("expected guidance for the original account after one resolution, got %d resolutions and %q", resolutions, message)
+		}
+	})
+
 	t.Run("domain-wide delegation only error", func(t *testing.T) {
 		fix.MockService.Error = &googleapi.Error{
 			Code:    http.StatusForbidden,

@@ -14,14 +14,14 @@ import (
 
 // TestableGmailListSendAs lists all send-as aliases for the account.
 func TestableGmailListSendAs(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
+	svc, account, errResult, ok := deps.ResolveServiceWithAccountOrError(ctx, request, DefaultGmailHandlerDeps)
 	if !ok {
 		return errResult, nil
 	}
 
 	aliases, err := svc.ListSendAs(ctx)
 	if err != nil {
-		return gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, err), nil
+		return gmailToolError(account, auth.ScopeGmailSettingsBasic, err), nil
 	}
 
 	results := make([]map[string]any, 0, len(aliases))
@@ -37,7 +37,7 @@ func TestableGmailListSendAs(ctx context.Context, request mcp.CallToolRequest, d
 
 // TestableGmailGetSendAs gets a specific send-as alias.
 func TestableGmailGetSendAs(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
+	svc, account, errResult, ok := deps.ResolveServiceWithAccountOrError(ctx, request, DefaultGmailHandlerDeps)
 	if !ok {
 		return errResult, nil
 	}
@@ -49,7 +49,7 @@ func TestableGmailGetSendAs(ctx context.Context, request mcp.CallToolRequest, de
 
 	sa, err := svc.GetSendAs(ctx, email)
 	if err != nil {
-		return gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, err), nil
+		return gmailToolError(account, auth.ScopeGmailSettingsBasic, err), nil
 	}
 
 	return common.MarshalToolResult(formatSendAs(sa))
@@ -57,7 +57,7 @@ func TestableGmailGetSendAs(ctx context.Context, request mcp.CallToolRequest, de
 
 // TestableGmailCreateSendAs creates a new send-as alias.
 func TestableGmailCreateSendAs(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
+	svc, account, errResult, ok := deps.ResolveServiceWithAccountOrError(ctx, request, DefaultGmailHandlerDeps)
 	if !ok {
 		return errResult, nil
 	}
@@ -106,7 +106,7 @@ func TestableGmailCreateSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	created, err := svc.CreateSendAs(ctx, sendAs)
 	if err != nil {
-		return gmailToolError(request, deps, auth.ScopeGmailSettingsSharing, err), nil
+		return gmailToolError(account, auth.ScopeGmailSettingsSharing, err), nil
 	}
 
 	result := formatSendAs(created)
@@ -117,7 +117,7 @@ func TestableGmailCreateSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 // TestableGmailUpdateSendAs updates an existing send-as alias.
 func TestableGmailUpdateSendAs(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
+	svc, account, errResult, ok := deps.ResolveServiceWithAccountOrError(ctx, request, DefaultGmailHandlerDeps)
 	if !ok {
 		return errResult, nil
 	}
@@ -144,7 +144,7 @@ func TestableGmailUpdateSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	updated, err := svc.UpdateSendAs(ctx, email, sendAs)
 	if err != nil {
-		return gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, err), nil
+		return gmailToolError(account, auth.ScopeGmailSettingsBasic, err), nil
 	}
 
 	result := formatSendAs(updated)
@@ -155,7 +155,7 @@ func TestableGmailUpdateSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 // TestableGmailDeleteSendAs deletes a send-as alias.
 func TestableGmailDeleteSendAs(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
+	svc, account, errResult, ok := deps.ResolveServiceWithAccountOrError(ctx, request, DefaultGmailHandlerDeps)
 	if !ok {
 		return errResult, nil
 	}
@@ -167,7 +167,7 @@ func TestableGmailDeleteSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	err := svc.DeleteSendAs(ctx, email)
 	if err != nil {
-		return gmailToolError(request, deps, auth.ScopeGmailSettingsSharing, err), nil
+		return gmailToolError(account, auth.ScopeGmailSettingsSharing, err), nil
 	}
 
 	return common.MarshalToolResult(map[string]any{
@@ -179,7 +179,7 @@ func TestableGmailDeleteSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 // TestableGmailVerifySendAs initiates verification for a send-as alias.
 func TestableGmailVerifySendAs(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
+	svc, account, errResult, ok := deps.ResolveServiceWithAccountOrError(ctx, request, DefaultGmailHandlerDeps)
 	if !ok {
 		return errResult, nil
 	}
@@ -191,7 +191,7 @@ func TestableGmailVerifySendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	err := svc.VerifySendAs(ctx, email)
 	if err != nil {
-		return gmailToolError(request, deps, auth.ScopeGmailSettingsSharing, err), nil
+		return gmailToolError(account, auth.ScopeGmailSettingsSharing, err), nil
 	}
 
 	return common.MarshalToolResult(map[string]any{
@@ -204,32 +204,11 @@ func TestableGmailVerifySendAs(ctx context.Context, request mcp.CallToolRequest,
 // gmailToolError turns a Gmail API error into a tool result.
 // HTTP 403 ACCESS_TOKEN_SCOPE_INSUFFICIENT names requiredScope and gives
 // guidance for the credential type it requires. Other errors keep the raw text.
-func gmailToolError(request mcp.CallToolRequest, deps *GmailHandlerDeps, requiredScope string, err error) *mcp.CallToolResult {
-	account := common.ParseStringArg(request.GetArguments(), "account", "")
-	if account == "" {
-		account = resolvedAccountLabel(request, deps)
-	}
+func gmailToolError(account, requiredScope string, err error) *mcp.CallToolResult {
 	if msg, ok := auth.InsufficientScopeMessage(account, requiredScope, err); ok {
 		return mcp.NewToolResultError(msg)
 	}
 	return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err))
-}
-
-// resolvedAccountLabel returns the account the handler already resolved when
-// the request did not include an account argument.
-func resolvedAccountLabel(request mcp.CallToolRequest, deps *GmailHandlerDeps) string {
-	source := deps
-	if source == nil {
-		source = DefaultGmailHandlerDeps
-	}
-	if source == nil || source.EmailResolver == nil {
-		return ""
-	}
-	email, err := source.EmailResolver(request)
-	if err != nil || email == "" {
-		return ""
-	}
-	return email
 }
 
 // === Delegate Testable Functions ===

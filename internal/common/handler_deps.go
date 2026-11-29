@@ -22,7 +22,7 @@ type HandlerDeps[S any] struct {
 }
 
 // getServiceWithDeps resolves the email from the request and creates a service.
-func getServiceWithDeps[S any](ctx context.Context, request mcp.CallToolRequest, deps *HandlerDeps[S], defaultDeps *HandlerDeps[S]) (S, error) {
+func getServiceWithDeps[S any](ctx context.Context, request mcp.CallToolRequest, deps *HandlerDeps[S], defaultDeps *HandlerDeps[S]) (S, string, error) {
 	if deps == nil {
 		deps = defaultDeps
 	}
@@ -30,10 +30,11 @@ func getServiceWithDeps[S any](ctx context.Context, request mcp.CallToolRequest,
 	email, err := deps.EmailResolver(request)
 	if err != nil {
 		var zero S
-		return zero, err
+		return zero, "", err
 	}
 
-	return deps.ServiceFactory.CreateService(ctx, email)
+	svc, err := deps.ServiceFactory.CreateService(ctx, email)
+	return svc, email, err
 }
 
 // MarshalToolResult marshals the result to JSON and returns an MCP tool result.
@@ -94,12 +95,19 @@ func (f *explicitServiceFactory[S]) CreateService(ctx context.Context, email str
 // an MCP error result if resolution fails. Returns (service, nil, true) on success
 // or (zero, errorResult, false) on failure.
 func ResolveServiceOrError[S any](ctx context.Context, request mcp.CallToolRequest, deps *HandlerDeps[S], defaultDeps *HandlerDeps[S]) (S, *mcp.CallToolResult, bool) {
-	svc, err := getServiceWithDeps(ctx, request, deps, defaultDeps)
+	svc, _, errResult, ok := deps.ResolveServiceWithAccountOrError(ctx, request, defaultDeps)
+	return svc, errResult, ok
+}
+
+// ResolveServiceWithAccountOrError also returns the account used to create the
+// service, so a later API error can refer to the same account.
+func (deps *HandlerDeps[S]) ResolveServiceWithAccountOrError(ctx context.Context, request mcp.CallToolRequest, defaultDeps *HandlerDeps[S]) (S, string, *mcp.CallToolResult, bool) {
+	svc, email, err := getServiceWithDeps(ctx, request, deps, defaultDeps)
 	if err != nil {
 		var zero S
-		return zero, mcp.NewToolResultError(err.Error()), false
+		return zero, "", mcp.NewToolResultError(err.Error()), false
 	}
-	return svc, nil, true
+	return svc, email, nil, true
 }
 
 // MockServiceFactory creates mock services for testing.
