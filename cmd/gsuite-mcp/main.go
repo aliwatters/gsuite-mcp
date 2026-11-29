@@ -168,6 +168,10 @@ func initializeApp() error {
 	slides.InitDefaultSlidesHandlerDeps(appDeps)
 	tasks.InitDefaultTasksHandlerDeps(appDeps)
 
+	// Compare stored granted scopes with the scopes this binary requests.
+	// Reads local token files only; it does not call the network.
+	auth.LogMissingScopesForStoredAccounts()
+
 	return nil
 }
 

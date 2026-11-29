@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/mark3labs/mcp-go/mcp"
 	"google.golang.org/api/gmail/v1"
@@ -20,7 +21,7 @@ func TestableGmailListSendAs(ctx context.Context, request mcp.CallToolRequest, d
 
 	aliases, err := svc.ListSendAs(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, err), nil
 	}
 
 	results := make([]map[string]any, 0, len(aliases))
@@ -48,7 +49,7 @@ func TestableGmailGetSendAs(ctx context.Context, request mcp.CallToolRequest, de
 
 	sa, err := svc.GetSendAs(ctx, email)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, err), nil
 	}
 
 	return common.MarshalToolResult(formatSendAs(sa))
@@ -105,7 +106,7 @@ func TestableGmailCreateSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	created, err := svc.CreateSendAs(ctx, sendAs)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return gmailToolError(request, deps, auth.ScopeGmailSettingsSharing, err), nil
 	}
 
 	result := formatSendAs(created)
@@ -143,7 +144,7 @@ func TestableGmailUpdateSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	updated, err := svc.UpdateSendAs(ctx, email, sendAs)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, err), nil
 	}
 
 	result := formatSendAs(updated)
@@ -166,7 +167,7 @@ func TestableGmailDeleteSendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	err := svc.DeleteSendAs(ctx, email)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return gmailToolError(request, deps, auth.ScopeGmailSettingsSharing, err), nil
 	}
 
 	return common.MarshalToolResult(map[string]any{
@@ -190,7 +191,7 @@ func TestableGmailVerifySendAs(ctx context.Context, request mcp.CallToolRequest,
 
 	err := svc.VerifySendAs(ctx, email)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return gmailToolError(request, deps, auth.ScopeGmailSettingsSharing, err), nil
 	}
 
 	return common.MarshalToolResult(map[string]any{
@@ -198,6 +199,37 @@ func TestableGmailVerifySendAs(ctx context.Context, request mcp.CallToolRequest,
 		"send_as_email": email,
 		"action":        "verification_sent",
 	})
+}
+
+// gmailToolError turns a Gmail API error into a tool result.
+// HTTP 403 ACCESS_TOKEN_SCOPE_INSUFFICIENT names requiredScope and gives
+// guidance for the credential type it requires. Other errors keep the raw text.
+func gmailToolError(request mcp.CallToolRequest, deps *GmailHandlerDeps, requiredScope string, err error) *mcp.CallToolResult {
+	account := common.ParseStringArg(request.GetArguments(), "account", "")
+	if account == "" {
+		account = resolvedAccountLabel(request, deps)
+	}
+	if msg, ok := auth.InsufficientScopeMessage(account, requiredScope, err); ok {
+		return mcp.NewToolResultError(msg)
+	}
+	return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err))
+}
+
+// resolvedAccountLabel returns the account the handler already resolved when
+// the request did not include an account argument.
+func resolvedAccountLabel(request mcp.CallToolRequest, deps *GmailHandlerDeps) string {
+	source := deps
+	if source == nil {
+		source = DefaultGmailHandlerDeps
+	}
+	if source == nil || source.EmailResolver == nil {
+		return ""
+	}
+	email, err := source.EmailResolver(request)
+	if err != nil || email == "" {
+		return ""
+	}
+	return email
 }
 
 // === Delegate Testable Functions ===
