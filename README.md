@@ -494,6 +494,20 @@ When running as an MCP server, gsuite-mcp starts a persistent HTTP server on the
 
 When a tool encounters missing credentials, the error message includes a clickable auth URL. If the port is unavailable, the MCP server continues without the auth endpoint.
 
+### Re-authentication after a scope change
+
+Send-as alias create, update, delete, and verify require `https://www.googleapis.com/auth/gmail.settings.sharing`. gsuite-mcp requests that scope with the other Gmail scopes. A token saved before the scope was added does not include it, and a silent refresh cannot add it.
+
+Re-authenticate each affected account and accept the consent screen again:
+
+```bash
+gsuite-mcp auth
+```
+
+Sign in as the same account. No MCP server restart is required afterward.
+
+`gsuite-mcp auth` does not take a flag. Tool errors name the account to sign in as: `gsuite-mcp auth <account>`. Until you re-authenticate, send-as tools return that command and the missing scope instead of a raw `403 ACCESS_TOKEN_SCOPE_INSUFFICIENT`. When a stored token records its granted scopes, startup and token load log any missing scopes for that account. Token values are never logged.
+
 ## Development
 
 ```bash

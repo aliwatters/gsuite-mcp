@@ -2,11 +2,15 @@ package gmail
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/mark3labs/mcp-go/mcp"
 	"google.golang.org/api/gmail/v1"
+	"google.golang.org/api/googleapi"
 )
 
 // getTextResult extracts the text from a tool result for error messages.
@@ -185,6 +189,109 @@ func TestTestableGmailSendAs(t *testing.T) {
 		}
 		if !result.IsError {
 			t.Error("expected error result for API failure")
+		}
+	})
+}
+
+func TestSendAsInsufficientScopeError(t *testing.T) {
+	fix := NewGmailTestFixtures()
+	account := "support@example.com"
+	scopeErr := &googleapi.Error{
+		Code:    http.StatusForbidden,
+		Message: "Request had insufficient authentication scopes.",
+		Errors: []googleapi.ErrorItem{{
+			Reason:  "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+			Message: "Request had insufficient authentication scopes.",
+		}},
+	}
+
+	cases := []struct {
+		name  string
+		scope string
+		args  map[string]any
+		call  func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+	}{
+		{
+			name:  "create",
+			scope: auth.ScopeGmailSettingsSharing,
+			args:  map[string]any{"account": account, "send_as_email": "alias@example.com", "display_name": "Alias"},
+			call:  TestableGmailCreateSendAs,
+		},
+		{
+			name:  "update",
+			scope: auth.ScopeGmailSettingsSharing,
+			args:  map[string]any{"account": account, "send_as_email": "alias@example.com", "display_name": "Alias"},
+			call:  TestableGmailUpdateSendAs,
+		},
+		{
+			name:  "delete",
+			scope: auth.ScopeGmailSettingsSharing,
+			args:  map[string]any{"account": account, "send_as_email": "alias@example.com"},
+			call:  TestableGmailDeleteSendAs,
+		},
+		{
+			name:  "verify",
+			scope: auth.ScopeGmailSettingsSharing,
+			args:  map[string]any{"account": account, "send_as_email": "alias@example.com"},
+			call:  TestableGmailVerifySendAs,
+		},
+		{
+			name:  "list",
+			scope: auth.ScopeGmailSettingsBasic,
+			args:  map[string]any{"account": account},
+			call:  TestableGmailListSendAs,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fix.MockService.Error = scopeErr
+			t.Cleanup(func() { fix.MockService.Error = nil })
+
+			result, err := tc.call(t.Context(), common.CreateMCPRequest(tc.args), fix.Deps)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if result == nil || !result.IsError {
+				t.Fatal("expected tool error for insufficient scope")
+			}
+			text := getTextResult(result)
+			if !strings.Contains(text, tc.scope) {
+				t.Errorf("error missing scope %s: %s", tc.scope, text)
+			}
+			if !strings.Contains(text, "gsuite-mcp auth "+account) {
+				t.Errorf("error missing re-auth command: %s", text)
+			}
+			if strings.Contains(text, "Gmail API error:") {
+				t.Errorf("raw API error was returned: %s", text)
+			}
+		})
+	}
+
+	t.Run("unrelated error stays raw", func(t *testing.T) {
+		fix.MockService.Error = &googleapi.Error{
+			Code:    http.StatusForbidden,
+			Message: "Permission denied",
+			Errors:  []googleapi.ErrorItem{{Reason: "forbidden"}},
+		}
+		t.Cleanup(func() { fix.MockService.Error = nil })
+
+		result, err := TestableGmailCreateSendAs(t.Context(), common.CreateMCPRequest(map[string]any{
+			"account":       account,
+			"send_as_email": "alias@example.com",
+		}), fix.Deps)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if result == nil || !result.IsError {
+			t.Fatal("expected tool error")
+		}
+		text := getTextResult(result)
+		if !strings.Contains(text, "Gmail API error:") {
+			t.Errorf("expected raw Gmail API error, got: %s", text)
+		}
+		if strings.Contains(text, auth.ScopeGmailSettingsSharing) {
+			t.Errorf("unrelated 403 was rewritten as a missing scope: %s", text)
 		}
 	})
 }

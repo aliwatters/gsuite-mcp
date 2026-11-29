@@ -103,7 +103,8 @@ type successPageData struct {
 // |--------------|-----------------------------------------------------------|------------------------------------------|
 // | Identity     | openid, userinfo.email                                    | Determine the authenticated email        |
 // | Gmail        | gmail.modify, gmail.compose, gmail.labels                 | Read/write messages, manage labels       |
-// |              | gmail.settings.basic                                      | Manage filters, send-as, vacation        |
+// |              | gmail.settings.basic                                      | Filters, vacation, list/get send-as      |
+// |              | gmail.settings.sharing                                    | Send-as create, update, delete, verify   |
 // | Calendar     | calendar, calendar.events                                 | Full calendar and event access           |
 // | Drive        | drive                                                     | Read/write files and metadata            |
 // | Docs         | documents                                                 | Read/write Google Docs                   |
@@ -121,7 +122,8 @@ var ScopesByService = map[string][]string{
 		"https://www.googleapis.com/auth/gmail.modify",
 		"https://www.googleapis.com/auth/gmail.compose",
 		"https://www.googleapis.com/auth/gmail.labels",
-		"https://www.googleapis.com/auth/gmail.settings.basic",
+		ScopeGmailSettingsBasic,
+		ScopeGmailSettingsSharing,
 	},
 	"calendar": {
 		"https://www.googleapis.com/auth/calendar",
@@ -161,7 +163,8 @@ var DefaultScopes = []string{
 	"https://www.googleapis.com/auth/gmail.modify",
 	"https://www.googleapis.com/auth/gmail.compose",
 	"https://www.googleapis.com/auth/gmail.labels",
-	"https://www.googleapis.com/auth/gmail.settings.basic",
+	ScopeGmailSettingsBasic,
+	ScopeGmailSettingsSharing,
 	// Calendar scopes
 	"https://www.googleapis.com/auth/calendar",
 	"https://www.googleapis.com/auth/calendar.events",
@@ -403,23 +406,52 @@ func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) err
 	// access_token but does NOT include a new refresh_token, leaving
 	// oauth2Token.RefreshToken empty. Overwriting the credential file with an
 	// empty RefreshToken would permanently destroy the user's offline access.
+	//
+	// Granted scopes are preserved the same way. A refresh response often omits
+	// scope; writing the newly requested scope list would hide a token that was
+	// granted before a scope (such as gmail.settings.sharing) was added.
+	granted := grantedScopes(oauth2Token)
 	refreshToken := oauth2Token.RefreshToken
-	if refreshToken == "" {
-		// Always read from the local file for refresh-token preservation — the
-		// token-command hook is for loading, not for persisting OAuth state.
-		existing, loadErr := loadTokenFromFile(email)
+
+	var existing *Token
+	if refreshToken == "" || len(granted) == 0 {
+		// Always read from the local file for preservation — the token-command
+		// hook is for loading, not for persisting OAuth state.
+		loaded, loadErr := loadTokenFromFile(email)
 		if loadErr != nil {
-			// Loading the existing credential failed (corrupt JSON, permission issue, etc.).
-			// We MUST NOT silently overwrite the file with an empty refresh_token — that is
-			// exactly the failure mode we were trying to fix. Log the error and bail out so
-			// the caller knows re-authentication is required rather than silently breaking
-			// offline access.
-			log.Printf("[oauth] save: load existing creds for %s failed: %v — refusing to overwrite with empty refresh_token", email, loadErr)
-			return fmt.Errorf("loading existing credentials for %s before save: %w", email, loadErr)
+			if refreshToken == "" {
+				// Loading the existing credential failed (corrupt JSON, permission issue, etc.).
+				// We MUST NOT silently overwrite the file with an empty refresh_token — that is
+				// exactly the failure mode we were trying to fix. Log the error and bail out so
+				// the caller knows re-authentication is required rather than silently breaking
+				// offline access.
+				log.Printf("[oauth] save: load existing creds for %s failed: %v — refusing to overwrite with empty refresh_token", email, loadErr)
+				return fmt.Errorf("loading existing credentials for %s before save: %w", email, loadErr)
+			}
+			if !errors.Is(loadErr, ErrNoCredentials) {
+				log.Printf("[oauth] save: load existing creds for %s failed: %v — recording requested scopes", email, loadErr)
+			}
+		} else {
+			existing = loaded
 		}
-		if existing.RefreshToken != "" {
-			refreshToken = existing.RefreshToken
-			log.Printf("[oauth] refresh token preserved for %s (response did not include a new one)", email)
+	}
+
+	if refreshToken == "" {
+		if existing == nil || existing.RefreshToken == "" {
+			log.Printf("[oauth] save: account=%s has no refresh_token to preserve", email)
+			return fmt.Errorf("loading existing credentials for %s before save: refresh token missing", email)
+		}
+		refreshToken = existing.RefreshToken
+		log.Printf("[oauth] refresh token preserved for %s (response did not include a new one)", email)
+	}
+
+	scopes := granted
+	if len(scopes) == 0 {
+		if existing != nil && len(existing.Scopes) > 0 {
+			scopes = existing.Scopes
+			log.Printf("[oauth] granted scopes preserved for %s (response did not include a new scope list)", email)
+		} else if m.oauthConfig != nil {
+			scopes = append([]string(nil), m.oauthConfig.Scopes...)
 		}
 	}
 
@@ -429,7 +461,7 @@ func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) err
 		TokenURI:     m.oauthConfig.Endpoint.TokenURL,
 		ClientID:     m.oauthConfig.ClientID,
 		ClientSecret: m.oauthConfig.ClientSecret,
-		Scopes:       m.oauthConfig.Scopes,
+		Scopes:       scopes,
 		Expiry:       oauth2Token.Expiry,
 	}
 
@@ -652,6 +684,7 @@ func loadTokenFromFile(email string) (*Token, error) {
 		return nil, fmt.Errorf("parsing credentials for %s: %w", email, err)
 	}
 
+	logMissingGrantedScopes(email, token.Scopes)
 	return &token, nil
 }
 
