@@ -132,6 +132,21 @@ func registerCoreTools(s *server.MCPServer) {
 		mcp.WithString("account", mcp.Description(gmailAccountParamDescription)),
 	), HandleGmailReply)
 
+	// gmail_forward - Forward an existing email
+	s.AddTool(mcp.NewTool("gmail_forward",
+		mcp.WithDescription("Forward an existing email as a new message in a new thread. Inline mode (default) prepends a forwarded-message header (and optional note) to the original text and HTML bodies and keeps inline images and attachments. as_attachment: true attaches the original verbatim as message/rfc822 instead. Malformed, oversized (25 MiB), deeply nested or unsupported-charset messages are refused before sending; retry those with as_attachment: true. Optional from selects a verified send-as alias; account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. add_labels and archive_original update the original message only after the forward is sent; if that update fails, the result is still a success with a warning, and the forward must not be resent."),
+		mcp.WithString("message_id", mcp.Required(), mcp.Description("ID of the message to forward")),
+		mcp.WithString("to", mcp.Required(), mcp.Description("Recipient email address(es), comma-separated")),
+		mcp.WithString("cc", mcp.Description("CC recipients, comma-separated")),
+		mcp.WithString("bcc", mcp.Description("BCC recipients, comma-separated")),
+		mcp.WithString("note", mcp.Description("Optional note placed above the forwarded message (inline mode) or used as the message body (as_attachment mode)")),
+		mcp.WithBoolean("as_attachment", mcp.Description("Attach the original message verbatim as message/rfc822 (forwarded-message.eml) instead of forwarding inline (default: false)")),
+		mcp.WithString("from", mcp.Description(gmailFromParamDescription)),
+		mcp.WithArray("add_labels", mcp.Description("Label IDs or exact label names to add to the original message after the forward is sent. Every label is validated before sending; an unknown or ambiguous name refuses the forward."), mcp.WithStringItems()),
+		mcp.WithBoolean("archive_original", mcp.Description("Remove INBOX from the original message after the forward is sent (default: false)")),
+		mcp.WithString("account", mcp.Description(gmailAccountParamDescription)),
+	), HandleGmailForward)
+
 	// gmail_draft - Create draft
 	s.AddTool(mcp.NewTool("gmail_draft",
 		mcp.WithDescription("Create a draft email. Optional from selects a verified send-as alias for the draft From header. account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. Does not change the account default."),

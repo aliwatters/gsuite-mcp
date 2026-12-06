@@ -43,6 +43,12 @@ type MockGmailService struct {
 	// ListSendAsError fails only ListSendAs. Other methods keep using Error.
 	ListSendAsError error
 
+	// ListLabelsError fails only ListLabels. Other methods keep using Error.
+	ListLabelsError error
+
+	// ModifyMessageError fails only ModifyMessage. Other methods keep using Error.
+	ModifyMessageError error
+
 	// GetMessageErrors fails GetMessage for specific message IDs.
 	GetMessageErrors map[string]error
 
@@ -108,6 +114,8 @@ func (m *MockGmailService) Reset() {
 	m.MethodCalls = nil
 	m.Error = nil
 	m.ListSendAsError = nil
+	m.ListLabelsError = nil
+	m.ModifyMessageError = nil
 	m.GetMessageErrors = nil
 	m.GetDraftErrors = nil
 	m.StoredFromOverride = ""
@@ -247,6 +255,9 @@ func (m *MockGmailService) SendMessage(ctx context.Context, message *gmail.Messa
 
 func (m *MockGmailService) ModifyMessage(ctx context.Context, messageID string, req *gmail.ModifyMessageRequest) (*gmail.Message, error) {
 	m.recordCall("ModifyMessage", messageID, req)
+	if m.ModifyMessageError != nil {
+		return nil, m.ModifyMessageError
+	}
 	if m.Error != nil {
 		return nil, m.Error
 	}
@@ -403,6 +414,9 @@ func (m *MockGmailService) UntrashThread(ctx context.Context, threadID string) (
 
 func (m *MockGmailService) ListLabels(ctx context.Context) (*gmail.ListLabelsResponse, error) {
 	m.recordCall("ListLabels")
+	if m.ListLabelsError != nil {
+		return nil, m.ListLabelsError
+	}
 	if m.Error != nil {
 		return nil, m.Error
 	}

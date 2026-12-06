@@ -17,6 +17,7 @@ var (
 	HandleGmailGetThread   = common.WrapHandler[GmailService](TestableGmailGetThread)
 	HandleGmailSend        = common.WrapHandler[GmailService](TestableGmailSend)
 	HandleGmailReply       = common.WrapHandler[GmailService](TestableGmailReply)
+	HandleGmailForward     = common.WrapHandler[GmailService](TestableGmailForward)
 	HandleGmailDraft       = common.WrapHandler[GmailService](TestableGmailDraft)
 	HandleGmailListLabels  = common.WrapHandler[GmailService](TestableGmailListLabels)
 )
