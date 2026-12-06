@@ -102,17 +102,17 @@ Google Chat management: list/get/create spaces, list/get/send messages, thread r
 #### Gmail Management
 | Tool | Description |
 |------|-------------|
-| `gmail_modify_message` | Add/remove labels |
+| `gmail_modify_message` | Add/remove labels (a call that removes `SPAM` and adds `TRASH` is refused: call `gmail_not_spam` first, then trash separately) |
 | `gmail_archive` | Remove from inbox |
 | `gmail_trash` / `gmail_untrash` | Move to/from trash |
 | `gmail_mark_read` / `gmail_mark_unread` | Mark read status |
 | `gmail_star` / `gmail_unstar` | Star/unstar |
-| `gmail_spam` / `gmail_not_spam` | Spam management |
+| `gmail_spam` / `gmail_not_spam` | Spam management for one message (`message_id`), a batch of messages (`message_ids`, max 1000) or a batch of threads (`thread_ids`, max 100). Provide exactly one selector; combining them is rejected. `gmail_spam` adds `SPAM` and removes `INBOX`; `gmail_not_spam` removes `SPAM` and adds `INBOX`. IDs are validated (no empty arrays, non-strings or blank IDs) and de-duplicated; thread failures are reported per thread. These are label changes only, with no claim about Gmail filter training |
 
 #### Gmail Batch
 | Tool | Description |
 |------|-------------|
-| `gmail_batch_modify` | Batch label changes |
+| `gmail_batch_modify` | Batch label changes (same `SPAM`→`TRASH` guard as `gmail_modify_message`) |
 | `gmail_batch_archive` | Archive multiple |
 | `gmail_batch_trash` | Trash multiple |
 
@@ -141,7 +141,7 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 | `gmail_list_filters` / `gmail_create_filter` / `gmail_delete_filter` | Filter management |
 | `gmail_create_label` / `gmail_update_label` / `gmail_delete_label` | Label management |
 | `gmail_list_drafts` / `gmail_get_draft` / `gmail_update_draft` / `gmail_delete_draft` / `gmail_send_draft` | Draft management |
-| `gmail_thread_archive` / `gmail_thread_trash` / `gmail_thread_untrash` / `gmail_modify_thread` | Thread operations |
+| `gmail_thread_archive` / `gmail_thread_trash` / `gmail_thread_untrash` / `gmail_modify_thread` | Thread operations (`gmail_modify_thread` has the same `SPAM`→`TRASH` guard) |
 | `gmail_get_profile` | Account info |
 | `gmail_get_vacation` / `gmail_set_vacation` | Vacation responder |
 | `gmail_list_send_as` / `gmail_get_send_as` | List/get send-as aliases |

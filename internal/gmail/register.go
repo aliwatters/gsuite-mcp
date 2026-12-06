@@ -30,6 +30,17 @@ func registerSimpleMessageTools(s *server.MCPServer, tools []simpleMessageTool) 
 	}
 }
 
+// newSpamTool creates the gmail_spam / gmail_not_spam tool definition.
+func newSpamTool(name, desc string) mcp.Tool {
+	return mcp.NewTool(name,
+		mcp.WithDescription(desc),
+		mcp.WithString("message_id", mcp.Description("Single Gmail message ID (mutually exclusive with message_ids and thread_ids)")),
+		mcp.WithArray("message_ids", mcp.Description("Gmail message IDs, applied with one batch call (max 1000; mutually exclusive with message_id and thread_ids)"), mcp.WithStringItems()),
+		mcp.WithArray("thread_ids", mcp.Description("Gmail thread IDs, each modified in turn with per-thread results (max 100; mutually exclusive with message_id and message_ids)"), mcp.WithStringItems()),
+		common.WithAccountParam(),
+	)
+}
+
 // newGetMessageTool creates the gmail_get / gmail_get_message tool definition.
 func newGetMessageTool(name, desc string) mcp.Tool {
 	return mcp.NewTool(name,
@@ -137,7 +148,7 @@ func registerCoreTools(s *server.MCPServer) {
 func registerManagementTools(s *server.MCPServer) {
 	// gmail_modify_message - Add/remove labels from a message
 	s.AddTool(mcp.NewTool("gmail_modify_message",
-		mcp.WithDescription("Modify Gmail message labels (archive, mark read/unread, star, trash)"),
+		mcp.WithDescription("Modify Gmail message labels (archive, mark read/unread, star, trash). Refuses remove_labels SPAM combined with add_labels TRASH in one call: use gmail_not_spam first, then trash separately."),
 		mcp.WithString("message_id", mcp.Required(), mcp.Description("Gmail message ID")),
 		common.WithAccountParam(),
 		mcp.WithArray("add_labels", mcp.Description("Labels to add (e.g., STARRED, TRASH)")),
@@ -146,7 +157,7 @@ func registerManagementTools(s *server.MCPServer) {
 
 	// gmail_batch_modify - Batch modify multiple messages
 	s.AddTool(mcp.NewTool("gmail_batch_modify",
-		mcp.WithDescription("Batch modify labels on multiple Gmail messages"),
+		mcp.WithDescription("Batch modify labels on multiple Gmail messages. Refuses remove_labels SPAM combined with add_labels TRASH in one call: use gmail_not_spam first, then trash separately."),
 		common.WithAccountParam(),
 		mcp.WithArray("message_ids", mcp.Required(), mcp.Description("List of Gmail message IDs")),
 		mcp.WithArray("add_labels", mcp.Description("Labels to add to all messages")),
@@ -162,9 +173,15 @@ func registerManagementTools(s *server.MCPServer) {
 		{"gmail_mark_unread", "Mark Gmail message as unread (add UNREAD label)", HandleGmailMarkUnread},
 		{"gmail_star", "Star a Gmail message (add STARRED label)", HandleGmailStar},
 		{"gmail_unstar", "Unstar a Gmail message (remove STARRED label)", HandleGmailUnstar},
-		{"gmail_spam", "Move message to spam", HandleGmailSpam},
-		{"gmail_not_spam", "Remove message from spam and move to inbox", HandleGmailNotSpam},
 	})
+
+	// gmail_spam / gmail_not_spam - single message, message batch or thread batch
+	s.AddTool(newSpamTool("gmail_spam",
+		"Apply the SPAM label and remove INBOX (add SPAM / remove INBOX) on a message, a batch of messages or a batch of threads. Provide exactly one of message_id, message_ids or thread_ids."),
+		HandleGmailSpam)
+	s.AddTool(newSpamTool("gmail_not_spam",
+		"Remove the SPAM label and add INBOX (remove SPAM / add INBOX) on a message, a batch of messages or a batch of threads. Provide exactly one of message_id, message_ids or thread_ids. To trash spam, call this first and trash in a separate call."),
+		HandleGmailNotSpam)
 
 	// gmail_batch_archive - Archive multiple messages
 	s.AddTool(mcp.NewTool("gmail_batch_archive",
@@ -330,7 +347,7 @@ func registerExtendedTools(s *server.MCPServer) {
 
 	// gmail_modify_thread - Modify thread labels
 	s.AddTool(mcp.NewTool("gmail_modify_thread",
-		mcp.WithDescription("Modify labels on entire conversation"),
+		mcp.WithDescription("Modify labels on entire conversation. Refuses remove_labels SPAM combined with add_labels TRASH in one call: use gmail_not_spam first, then trash separately."),
 		mcp.WithString("thread_id", mcp.Required(), mcp.Description("Thread ID to modify")),
 		mcp.WithArray("add_labels", mcp.Description("Labels to add to all messages")),
 		mcp.WithArray("remove_labels", mcp.Description("Labels to remove from all messages")),
