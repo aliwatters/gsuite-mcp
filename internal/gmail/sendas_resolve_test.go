@@ -51,6 +51,15 @@ func TestOutboundFromSchema(t *testing.T) {
 			}
 		}
 	}
+	replyFrom := propertyText(byName["gmail_reply"].InputSchema.Properties["from"])
+	for _, want := range []string{"omitted", "exactly one", "more than one", "refused"} {
+		if !strings.Contains(strings.ToLower(replyFrom), want) {
+			t.Errorf("gmail_reply from description missing %q\n%s", want, replyFrom)
+		}
+	}
+	if strings.Contains(propertyText(byName["gmail_send"].InputSchema.Properties["from"]), "inbound recipients") {
+		t.Error("gmail_send from description picked up reply auto-selection text")
+	}
 	for _, name := range []string{"gmail_update_draft", "gmail_send_draft"} {
 		tool, ok := byName[name]
 		if !ok {
@@ -183,10 +192,10 @@ func TestGmailSend_Rejections(t *testing.T) {
 			want: "unknown",
 		},
 		{
-			name:   "wrong account",
-			from:   "person@gmail.com",
-			want:   "wrong account",
-			unwant: "unknown",
+			name:   "unknown other domain",
+			from:   "support@newbrand.example",
+			want:   "not a configured send-as address on this account (check send-as alias configuration and which account is selected)",
+			unwant: "wrong account",
 		},
 		{
 			name: "malformed",
@@ -281,6 +290,56 @@ func TestGmailSend_Rejections(t *testing.T) {
 			assertNoSendAsMutation(t, fx.MockService)
 			if tc.name == "malformed" && fx.MockService.WasMethodCalled("ListSendAs") {
 				t.Fatal("unparseable from called ListSendAs")
+			}
+		})
+	}
+}
+
+func TestGmailSend_RejectsSuppliedInvalidFrom(t *testing.T) {
+	cases := []struct {
+		name string
+		from any
+		want string
+	}{
+		{name: "blank", from: "", want: "from is blank"},
+		{name: "whitespace", from: "   ", want: "from is blank"},
+		{name: "control only", from: "\r\n", want: "control characters"},
+		{name: "trailing crlf", from: "alias@example.com\r\n", want: "control characters"},
+		{name: "number", from: 123, want: "must be a string"},
+		{name: "bool", from: true, want: "must be a string"},
+		{name: "nil", from: nil, want: "must be a string"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := NewGmailTestFixtures()
+			seedMailbox(fx.MockService)
+			var logs bytes.Buffer
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+			result, err := TestableGmailSend(t.Context(), makeRequest(map[string]any{
+				"account": "test@example.com",
+				"to":      "recipient@example.com",
+				"body":    "Body",
+				"from":    tc.from,
+			}), fx.Deps)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			text := getTextResult(result)
+			if result == nil || !result.IsError || !strings.Contains(text, "test@example.com") || !strings.Contains(text, tc.want) {
+				t.Fatalf("diagnostic = %s", text)
+			}
+			if strings.Contains(text, "from omitted") {
+				t.Fatalf("supplied from was treated as omitted: %s", text)
+			}
+			if tc.name == "trailing crlf" && !strings.Contains(text, "alias@example.com") {
+				t.Fatalf("diagnostic dropped the supplied address: %s", text)
+			}
+			if fx.MockService.WasMethodCalled("SendMessage") || fx.MockService.WasMethodCalled("ListSendAs") {
+				t.Fatal("invalid from reached Gmail")
+			}
+			if !strings.Contains(logs.String(), "rejecting from argument") {
+				t.Fatalf("log = %q", logs.String())
 			}
 		})
 	}
@@ -381,6 +440,44 @@ func TestGmailSend_DisplayNameEncoding(t *testing.T) {
 	name, address = decodedMailbox(t, rawHeaders(t, raw).Get("From"))
 	if name != `Support, "Inc"` || address != "billing@example.com" {
 		t.Fatalf("quoted From name=%q address=%q header=%q", name, address, rawHeaders(t, raw).Get("From"))
+	}
+
+	fx = NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.SendAs["support@example.com"].DisplayName = `Café, Inc. "West"`
+	result, err = TestableGmailSend(t.Context(), makeRequest(map[string]any{
+		"to":   "recipient@example.com",
+		"body": "Body",
+		"from": "support@example.com",
+	}), fx.Deps)
+	requireToolSuccess(t, result, err)
+	raw = decodeRawEmail(t, lastGmailMessageArg(t, fx, "SendMessage").Raw)
+	headerBlock, _, _ = strings.Cut(raw, "\r\n\r\n")
+	if !strings.Contains(headerBlock, "=?utf-8?q?") || strings.Contains(headerBlock, "=?utf-8?b?") || !strings.Contains(headerBlock, "=2C") || !strings.Contains(headerBlock, "=22") {
+		t.Fatalf("phrase was not Q-encoded with encoded punctuation:\n%s", headerBlock)
+	}
+	parsed, err := mail.ParseAddress(rawHeaders(t, raw).Get("From"))
+	if err != nil {
+		t.Fatalf("ParseAddress: %v\nheader=%q", err, rawHeaders(t, raw).Get("From"))
+	}
+	if parsed.Name != `Café, Inc. "West"` || parsed.Address != "support@example.com" {
+		t.Fatalf("parsed From = %#v", parsed)
+	}
+
+	fx = NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.SendAs["support@example.com"].DisplayName = "Support\r\n"
+	result, err = TestableGmailSend(t.Context(), makeRequest(map[string]any{
+		"to":   "recipient@example.com",
+		"body": "Body",
+		"from": "support@example.com",
+	}), fx.Deps)
+	text := getTextResult(result)
+	if err != nil || result == nil || !result.IsError || !strings.Contains(text, "display name") {
+		t.Fatalf("trailing CRLF display name diagnostic = %s err=%v", text, err)
+	}
+	if fx.MockService.WasMethodCalled("SendMessage") {
+		t.Fatal("trailing CRLF display name sent mail")
 	}
 
 	fx = NewGmailTestFixtures()
@@ -562,6 +659,18 @@ func TestGmailReply_AliasSources(t *testing.T) {
 			source:  FromSourceDefault,
 		},
 		{
+			name:    "folded address list",
+			headers: []*gmail.MessagePartHeader{{Name: "To", Value: "person@elsewhere.test,\r\n billing@example.com"}},
+			want:    "billing@example.com",
+			source:  FromSourceInboundRecipient,
+		},
+		{
+			name:    "windows-1252 display name",
+			headers: []*gmail.MessagePartHeader{{Name: "To", Value: "=?windows-1252?q?Caf=E9?= <support@example.com>"}},
+			want:    "support@example.com",
+			source:  FromSourceInboundRecipient,
+		},
+		{
 			name:    "explicit overrides ambiguity",
 			headers: []*gmail.MessagePartHeader{{Name: "To", Value: "support@example.com, billing@example.com"}},
 			from:    "billing@example.com",
@@ -597,6 +706,91 @@ func TestGmailReply_AliasSources(t *testing.T) {
 				t.Fatalf("From address = %s (%q)", address, got)
 			}
 		})
+	}
+}
+
+func TestGmailReply_DefaultAliasAmbiguousWithAnother(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	msg := newTestMessage("msg123", "thread123", "Subject", "sender@example.com", "support@example.com, defaultalias@example.com", "Body", nil)
+	fx.MockService.AddMessage(msg)
+	result, err := TestableGmailReply(t.Context(), makeRequest(map[string]any{
+		"message_id": "msg123",
+		"body":       "Reply",
+	}), fx.Deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := getTextResult(result)
+	if result == nil || !result.IsError || !strings.Contains(text, "pass from") {
+		t.Fatalf("diagnostic = %s", text)
+	}
+	if !strings.Contains(text, "defaultalias@example.com, support@example.com") {
+		t.Fatalf("aliases were not both counted: %s", text)
+	}
+	if fx.MockService.WasMethodCalled("SendMessage") {
+		t.Fatal("ambiguous default alias sent mail")
+	}
+}
+
+func TestGmailReply_MalformedRecipientsFailWhenAliasesExist(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	msg := newTestMessage("msg123", "thread123", "Subject", "sender@example.com", "not an address :::", "Body", nil)
+	fx.MockService.AddMessage(msg)
+	result, err := TestableGmailReply(t.Context(), makeRequest(map[string]any{
+		"message_id": "msg123",
+		"body":       "Reply",
+	}), fx.Deps)
+	text := getTextResult(result)
+	if err != nil || result == nil || !result.IsError || !strings.Contains(text, "pass from") {
+		t.Fatalf("parse diagnostic = %s err=%v", text, err)
+	}
+	if fx.MockService.WasMethodCalled("SendMessage") {
+		t.Fatal("unparsed recipients sent mail")
+	}
+	if !fx.MockService.WasMethodCalled("ListSendAs") {
+		t.Fatal("recipient parsing ran before ListSendAs")
+	}
+	if !strings.Contains(logs.String(), "reply recipient headers") {
+		t.Fatalf("log = %q", logs.String())
+	}
+}
+
+func TestGmailSend_UndisclosedFromIsNotAMailbox(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.StoredFromOverride = "Undisclosed senders:;"
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	result, err := TestableGmailSend(t.Context(), makeRequest(map[string]any{
+		"to":   "recipient@example.com",
+		"body": "Body",
+	}), fx.Deps)
+	response := requireToolSuccess(t, result, err)
+	if response["sender_status"] != SenderStatusUnknown || response["effective_from"] != "" {
+		t.Fatalf("omitted response = %#v", response)
+	}
+	if !strings.Contains(logs.String(), "Undisclosed senders:;") || !strings.Contains(logs.String(), "does not identify a mailbox") {
+		t.Fatalf("log = %q", logs.String())
+	}
+
+	fx = NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.StoredFromOverride = "Undisclosed senders:;"
+	logs.Reset()
+	result, err = TestableGmailSend(t.Context(), makeRequest(map[string]any{
+		"to":   "recipient@example.com",
+		"body": "Body",
+		"from": "support@example.com",
+	}), fx.Deps)
+	response = requireToolSuccess(t, result, err)
+	if response["sender_status"] != SenderStatusUnconfirmed || response["effective_from"] != "" || response["requested_from"] != "support@example.com" {
+		t.Fatalf("explicit response = %#v", response)
 	}
 }
 
@@ -656,12 +850,15 @@ func TestGmailReply_ListSendAsFailClosed(t *testing.T) {
 		"message_id": "msg123",
 		"body":       "Reply",
 	}), fx.Deps)
-	text = getTextResult(result)
-	if err != nil || result == nil || !result.IsError || !strings.Contains(text, "pass from") {
-		t.Fatalf("parse diagnostic = %s err=%v", text, err)
+	response := requireToolSuccess(t, result, err)
+	if response["from_source"] != FromSourceDefault {
+		t.Fatalf("empty send-as list with a malformed To header = %#v", response)
 	}
-	if fx.MockService.WasMethodCalled("SendMessage") {
-		t.Fatal("unparsed recipients sent mail")
+	if rawHeaders(t, decodeRawEmail(t, lastGmailMessageArg(t, fx, "SendMessage").Raw)).Get("From") != "" {
+		t.Fatal("empty send-as list wrote From")
+	}
+	if !fx.MockService.WasMethodCalled("ListSendAs") {
+		t.Fatal("empty send-as reply did not list aliases before parsing headers")
 	}
 }
 

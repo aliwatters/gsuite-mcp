@@ -16,6 +16,8 @@ const gmailAccountParamDescription = "Authenticated account label or email. Sele
 
 const gmailFromParamDescription = "Optional From address. Must be this account's primary address or a send-as alias whose verification status is accepted. Display name and Reply-To are taken from that alias (Gmail Settings > Accounts > Send mail as) and cannot be set here. Omit to use the account default. Does not change the account default. A catch-all recipient is not authorized for outbound mail unless it is a verified send-as alias."
 
+const gmailReplyFromParamDescription = "Optional From address. Must be this account's primary address or a send-as alias whose verification status is accepted. When from is omitted and inbound recipients (Delivered-To, To, and Cc) match exactly one accepted non-default alias, the reply uses that alias. When more than one accepted alias matches, including the default alias together with another alias, the reply is refused until from is set. Display name and Reply-To are taken from that alias and cannot be set here. Does not change the account default."
+
 // simpleMessageTool defines a tool that takes only message_id + account parameters.
 type simpleMessageTool struct {
 	name    string
@@ -119,13 +121,13 @@ func registerCoreTools(s *server.MCPServer) {
 
 	// gmail_reply - Reply to an email
 	s.AddTool(mcp.NewTool("gmail_reply",
-		mcp.WithDescription("Reply to an existing email. Keeps the conversation in the same thread with proper headers. Optional from selects a verified send-as alias. When from is omitted and the message was addressed to exactly one accepted non-default alias, the reply uses that alias. When more than one alias matches, pass from. account selects the authenticated mailbox, not the From address. Display name and Reply-To come from the alias settings."),
+		mcp.WithDescription("Reply to an existing email. Keeps the conversation in the same thread with proper headers. Optional from selects a verified send-as alias. When from is omitted and inbound recipients match exactly one accepted non-default alias, the reply uses that alias. When more than one accepted alias matches, including the default alias together with another alias, the reply is refused until from is set. account selects the authenticated mailbox, not the From address. Display name and Reply-To come from the alias settings."),
 		mcp.WithString("message_id", mcp.Required(), mcp.Description("ID of the message to reply to")),
 		mcp.WithString("body", mcp.Required(), mcp.Description("Reply body (plain text)")),
 		mcp.WithBoolean("reply_all", mcp.Description("Reply to all recipients (default: false)")),
 		mcp.WithString("to", mcp.Description("Override recipient (default: reply to sender)")),
 		mcp.WithString("cc", mcp.Description("Additional CC recipients")),
-		mcp.WithString("from", mcp.Description(gmailFromParamDescription)),
+		mcp.WithString("from", mcp.Description(gmailReplyFromParamDescription)),
 		mcp.WithArray("attachments", mcp.Description("Optional local file paths to attach, for example [\"/abs/path/to/resume.pdf\"]. Total outgoing message must stay under about 25 MiB.")),
 		mcp.WithString("account", mcp.Description(gmailAccountParamDescription)),
 	), HandleGmailReply)
