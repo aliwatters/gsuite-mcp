@@ -380,6 +380,36 @@ func TestGmailSendDraft_BlocksUnverifiedStoredFrom(t *testing.T) {
 	}
 }
 
+func TestDraftWrites_RefuseBlankStoredFrom(t *testing.T) {
+	for _, source := range []string{"payload", "raw"} {
+		for _, operation := range []string{"update", "send"} {
+			t.Run(source+"/"+operation, func(t *testing.T) {
+				fx := NewGmailTestFixtures()
+				seedMailbox(fx.MockService)
+				if source == "raw" {
+					fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{Raw: rawPlainMessage("From: \r\n")}})
+				} else {
+					storedFromDraft(fx.MockService, "draft1", "thread1", " ")
+				}
+				logs := captureLogs(t)
+				if operation == "update" {
+					result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(nil), fx.Deps)
+					requireToolFailure(t, result, err, "stored From", "empty From header")
+				} else {
+					result, err := TestableGmailSendDraft(t.Context(), makeRequest(map[string]any{"draft_id": "draft1"}), fx.Deps)
+					requireToolFailure(t, result, err, "stored From", "empty From header")
+				}
+				if fx.MockService.WasMethodCalled("UpdateDraft") || fx.MockService.WasMethodCalled("SendDraft") {
+					t.Fatal("draft with blank From reached a write")
+				}
+				if !strings.Contains(logs.String(), "draft1") || !strings.Contains(logs.String(), "empty From header") {
+					t.Errorf("log = %q", logs.String())
+				}
+			})
+		}
+	}
+}
+
 func TestGmailSendDraft_NoStoredFromUsesDefault(t *testing.T) {
 	fx := NewGmailTestFixtures()
 	seedMailbox(fx.MockService)

@@ -347,13 +347,12 @@ func readDraftBeforeWrite(ctx context.Context, svc GmailService, tool, draftID s
 // ListSendAs failed is refused; it never falls back to the account default.
 func existingDraftSender(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailService, tool, draftID string, msg *gmail.Message) (OutboundSender, *mcp.CallToolResult) {
 	account := resolvedAccountLabel(request, deps)
-	header, err := draftHeaderValue(msg, "From")
+	header, present, err := storedDraftFrom(msg)
 	if err != nil {
 		log.Printf("gmail: %s cannot read stored From on draft %s for account %s: %v", tool, draftID, accountLabel(account), err)
 		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored From header: %v", tool, draftID, err))
 	}
-	header = strings.TrimSpace(header)
-	if header == "" {
+	if !present {
 		return OutboundSender{FromSource: FromSourceDefault}, nil
 	}
 	address, err := mailboxFromHeaderValue(header)
@@ -419,23 +418,30 @@ func isMultipartType(value string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "multipart/")
 }
 
-// draftHeaderValue returns a header from the draft payload, or from the decoded
-// raw message when the payload does not carry it.
-func draftHeaderValue(msg *gmail.Message, name string) (string, error) {
+// storedDraftFrom distinguishes an absent From from a present empty field so
+// only an absent field can use Gmail's default sender.
+func storedDraftFrom(msg *gmail.Message) (string, bool, error) {
 	if msg == nil {
-		return "", nil
+		return "", false, nil
 	}
-	if v := messageHeaderValue(msg, name); strings.TrimSpace(v) != "" {
-		return v, nil
+	if msg.Payload != nil {
+		for _, header := range msg.Payload.Headers {
+			if header != nil && strings.EqualFold(header.Name, "From") {
+				return header.Value, true, nil
+			}
+		}
 	}
 	if msg.Raw == "" {
-		return "", nil
+		return "", false, nil
 	}
 	headers, err := rawMessageHeaders(msg.Raw)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return headers.Get(name), nil
+	if values := headers["From"]; len(values) > 0 {
+		return values[0], true, nil
+	}
+	return "", false, nil
 }
 
 // rawMessageHeaders decodes a Gmail base64url raw message and parses its headers.
