@@ -227,6 +227,18 @@ func registerExtendedTools(s *server.MCPServer) {
 		common.WithAccountParam(),
 	), HandleGmailDownloadAttachment)
 
+	// gmail_export - Archive messages as raw .eml files with a SHA-256 manifest
+	s.AddTool(mcp.NewTool("gmail_export",
+		mcp.WithDescription("Export Gmail messages as raw RFC 822 .eml files into a NEW private (0700) local directory: messages/<UTC YYYY>/<id>.eml (0600), a deterministic index.jsonl, and MANIFEST.json (SHA-256 and size of every file), published last and only when the export is complete. Returns a summary only (counts, bytes, date range, per-item errors); an incomplete export is reported as an error and leaves no MANIFEST.json. Provide at least one of query, message_ids or thread_ids; selectors are unioned and de-duplicated."),
+		mcp.WithString("output_dir", mcp.Required(), mcp.Description("Absolute (or ~/) path of a directory to create. It must not already exist; its parent must exist.")),
+		mcp.WithString("query", mcp.Description("Gmail search query; all result pages are exported (at most 50000 messages per export)")),
+		mcp.WithArray("message_ids", mcp.Description("Gmail message IDs to export (max 10000). Always exported, even when in Spam or Trash."), mcp.WithStringItems()),
+		mcp.WithArray("thread_ids", mcp.Description("Gmail thread IDs whose messages are exported (max 1000)"), mcp.WithStringItems()),
+		mcp.WithBoolean("expand_threads", mcp.Description("Also export every message in the threads of query hits and message_ids (default: true)")),
+		mcp.WithBoolean("include_spam_trash", mcp.Description("Include Spam and Trash messages found by query or thread expansion (default: false)")),
+		common.WithAccountParam(),
+	), HandleGmailExport)
+
 	// gmail_list_filters - List all filters
 	s.AddTool(mcp.NewTool("gmail_list_filters",
 		mcp.WithDescription("List all Gmail filters for an account"),

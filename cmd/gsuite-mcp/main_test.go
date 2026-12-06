@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	"github.com/aliwatters/gsuite-mcp/internal/config"
+	"github.com/aliwatters/gsuite-mcp/internal/gmail"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	gmailapi "google.golang.org/api/gmail/v1"
 )
 
 func TestExecuteCallWritesOnlyJSONToStdout(t *testing.T) {
@@ -37,6 +39,25 @@ func TestExecuteCallReturnsToolError(t *testing.T) {
 	code := executeCall(registry, "example", "user@example.com", nil, &stdout, &stderr)
 	if code != callExitError || stdout.Len() != 0 || !strings.Contains(stderr.String(), "example account=user@example.com: bad arguments") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestExecuteCallIncompleteGmailExportExitsNonZero(t *testing.T) {
+	fixtures := gmail.NewGmailTestFixtures()
+	// A message without a raw payload makes the export incomplete.
+	fixtures.MockService.Messages["m1"] = &gmailapi.Message{Id: "m1", ThreadId: "t1", InternalDate: 1709251200000}
+	registry := server.NewMCPServer("test", "test")
+	registry.AddTool(mcp.NewTool("gmail_export"), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return gmail.TestableGmailExport(ctx, req, fixtures.Deps)
+	})
+	outDir := filepath.Join(t.TempDir(), "export")
+	var stdout, stderr bytes.Buffer
+	code := executeCall(registry, "gmail_export", "user@example.com", map[string]any{"query": "q", "output_dir": outDir, "expand_threads": false}, &stdout, &stderr)
+	if code != callExitError || stdout.Len() != 0 || !strings.Contains(stderr.String(), `"complete":false`) {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "MANIFEST.json")); !os.IsNotExist(err) {
+		t.Fatalf("MANIFEST.json must not be published for an incomplete export: %v", err)
 	}
 }
 
