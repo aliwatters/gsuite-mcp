@@ -92,9 +92,9 @@ Google Chat management: list/get/create spaces, list/get/send messages, thread r
 | `gmail_get_message` | Alias for `gmail_get` |
 | `gmail_get_messages` | Batch get messages (max 25) |
 | `gmail_get_thread` | Get full conversation thread |
-| `gmail_send` | Send new email, optionally with local attachments |
-| `gmail_reply` | Reply to existing thread, optionally with local attachments |
-| `gmail_draft` | Create draft, optionally with local attachments |
+| `gmail_send` | Send new email, optionally with local attachments and a verified `from` alias |
+| `gmail_reply` | Reply to existing thread, optionally with local attachments and a verified `from` alias |
+| `gmail_draft` | Create draft, optionally with local attachments and a verified `from` alias |
 | `gmail_list_labels` | List all labels with counts |
 
 **Header detail on `gmail_get`/`gmail_get_message`/`gmail_get_messages`/`gmail_get_thread`/`gmail_get_draft`** (breaking change): these tools return a curated, lowercase `headers` map whenever Gmail returns a message payload (`format: "minimal"` returns none) (`date`, `from`, `to`, `cc`, `bcc`, `subject`, `message-id`, `reply-to`, `sender`, `delivered-to`, `x-original-to`, `return-path`, `in-reply-to`, `references`, `list-unsubscribe`, `list-unsubscribe-post`, `list-id`, `auto-submitted`, `precedence`, `content-type`, `authentication-results`, `received-spf`, plus `dkim-signature=present` when available). Gmail's full ordered raw MIME header list — `payload_headers`, which preserves repeated headers like multiple `Received` lines — is **no longer included by default**. Pass `headers: "raw"` to opt in for SPF/DKIM/ARC debugging; a batch of messages with `payload_headers` inlined can blow past output size limits (#199). `body_format` defaults to `"text"`, which already returns just the decoded plain-text body with no MIME multipart scaffolding.
@@ -497,6 +497,16 @@ When a tool encounters missing credentials, the error message includes a clickab
 ### Send-as aliases
 
 Google requires a [Workspace service account with domain-wide delegation](https://developers.google.com/workspace/gmail/api/auth/scopes) and `https://www.googleapis.com/auth/gmail.settings.sharing` to create, delete, or verify a send-as alias. gsuite-mcp signs in with interactive user OAuth and does not request that scope, so `gmail_create_send_as`, `gmail_delete_send_as`, and `gmail_verify_send_as` return an error explaining this instead of a raw 403. To add an alias, use Gmail on the web (Settings > Accounts > "Send mail as"). Delegated credential support is tracked in [#254](https://github.com/aliwatters/gsuite-mcp/issues/254). Listing, reading, and updating send-as settings use `gmail.settings.basic`, which gsuite-mcp already requests.
+
+### Choosing a From address
+
+`gmail_send`, `gmail_reply`, and `gmail_draft` take an optional `from` address. `account` chooses which authenticated mailbox's credentials to use. `from` chooses the visible From address on that message. It must be that mailbox's primary address or a send-as alias whose verification status is `accepted`.
+
+A primary mailbox can send as a free "Send mail as" alias (for example `support@yourdomain`) and as verified domain aliases configured on that same account. Gmail accepts only an address that is listed and verified for the authenticated account. A catch-all recipient, or any address that merely receives mail at the domain, is not authorized for outbound mail until it is added and verified under Settings > Accounts > "Send mail as".
+
+Display name and Reply-To come from that alias's settings. There is no separate reply-to argument, and passing `from` does not change the account's default send-as address. If `from` is omitted, send and draft creation use the account default. A reply with `from` omitted is sent as an accepted non-default alias only when the inbound message was addressed to exactly one such alias (`from_source` is `inbound_recipient`). If more than one accepted alias matches, the reply fails and asks for `from`. Replies addressed only to the primary address, or only to the default alias, keep today's default sender.
+
+Results include `requested_from`, `effective_from` (read back from the message Gmail stored, not copied from the request), `sender_status` (`confirmed`, `unconfirmed`, or `unknown`), and `from_source` (`explicit`, `inbound_recipient`, or `default`).
 
 ### Re-authentication after a scope change
 

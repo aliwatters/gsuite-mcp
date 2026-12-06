@@ -12,6 +12,10 @@ const defaultGmailHeaderDescription = "The curated headers map (returned wheneve
 
 const gmailHeaderModeDescription = "Header detail: summary (default) returns only the curated headers map above; raw additionally includes payload_headers, Gmail's full ordered raw MIME header list (every Received/ARC-Seal/DKIM-Signature/X-Gm-* header), preserving repeated headers. Use raw only when debugging SPF/DKIM/ARC — it can be very large on messages with long delivery chains (#199)."
 
+const gmailAccountParamDescription = "Authenticated account label or email. Selects credentials and that mailbox's send-as settings. This is not the visible From address. Uses the default account when omitted."
+
+const gmailFromParamDescription = "Optional From address. Must be this account's primary address or a send-as alias whose verification status is accepted. Display name and Reply-To are taken from that alias (Gmail Settings > Accounts > Send mail as) and cannot be set here. Omit to use the account default. Does not change the account default. A catch-all recipient is not authorized for outbound mail unless it is a verified send-as alias."
+
 // simpleMessageTool defines a tool that takes only message_id + account parameters.
 type simpleMessageTool struct {
 	name    string
@@ -102,39 +106,42 @@ func registerCoreTools(s *server.MCPServer) {
 
 	// gmail_send - Send new email
 	s.AddTool(mcp.NewTool("gmail_send",
-		mcp.WithDescription("Send a new email message. For replies, use gmail_reply instead."),
+		mcp.WithDescription("Send a new email message. For replies, use gmail_reply instead. Optional from selects a verified send-as alias; account selects the authenticated mailbox. Display name and Reply-To come from that alias and are not separate arguments."),
 		mcp.WithString("to", mcp.Required(), mcp.Description("Recipient email address(es), comma-separated")),
 		mcp.WithString("subject", mcp.Required(), mcp.Description("Email subject")),
 		mcp.WithString("body", mcp.Required(), mcp.Description("Email body (plain text)")),
 		mcp.WithString("cc", mcp.Description("CC recipients, comma-separated")),
 		mcp.WithString("bcc", mcp.Description("BCC recipients, comma-separated")),
+		mcp.WithString("from", mcp.Description(gmailFromParamDescription)),
 		mcp.WithArray("attachments", mcp.Description("Optional local file paths to attach, for example [\"/abs/path/to/resume.pdf\"]. Total outgoing message must stay under about 25 MiB.")),
-		common.WithAccountParam(),
+		mcp.WithString("account", mcp.Description(gmailAccountParamDescription)),
 	), HandleGmailSend)
 
 	// gmail_reply - Reply to an email
 	s.AddTool(mcp.NewTool("gmail_reply",
-		mcp.WithDescription("Reply to an existing email. Keeps the conversation in the same thread with proper headers."),
+		mcp.WithDescription("Reply to an existing email. Keeps the conversation in the same thread with proper headers. Optional from selects a verified send-as alias. When from is omitted and the message was addressed to exactly one accepted non-default alias, the reply uses that alias. When more than one alias matches, pass from. account selects the authenticated mailbox, not the From address. Display name and Reply-To come from the alias settings."),
 		mcp.WithString("message_id", mcp.Required(), mcp.Description("ID of the message to reply to")),
 		mcp.WithString("body", mcp.Required(), mcp.Description("Reply body (plain text)")),
 		mcp.WithBoolean("reply_all", mcp.Description("Reply to all recipients (default: false)")),
 		mcp.WithString("to", mcp.Description("Override recipient (default: reply to sender)")),
 		mcp.WithString("cc", mcp.Description("Additional CC recipients")),
+		mcp.WithString("from", mcp.Description(gmailFromParamDescription)),
 		mcp.WithArray("attachments", mcp.Description("Optional local file paths to attach, for example [\"/abs/path/to/resume.pdf\"]. Total outgoing message must stay under about 25 MiB.")),
-		common.WithAccountParam(),
+		mcp.WithString("account", mcp.Description(gmailAccountParamDescription)),
 	), HandleGmailReply)
 
 	// gmail_draft - Create draft
 	s.AddTool(mcp.NewTool("gmail_draft",
-		mcp.WithDescription("Create a draft email."),
+		mcp.WithDescription("Create a draft email. Optional from selects a verified send-as alias for the draft From header. account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. Does not change the account default."),
 		mcp.WithString("to", mcp.Description("Recipient email address(es)")),
 		mcp.WithString("subject", mcp.Description("Email subject")),
 		mcp.WithString("body", mcp.Description("Email body (plain text)")),
 		mcp.WithString("cc", mcp.Description("CC recipients")),
 		mcp.WithString("bcc", mcp.Description("BCC recipients")),
+		mcp.WithString("from", mcp.Description(gmailFromParamDescription)),
 		mcp.WithString("thread_id", mcp.Description("Thread ID for reply drafts")),
 		mcp.WithArray("attachments", mcp.Description("Optional local file paths to attach, for example [\"/abs/path/to/resume.pdf\"]. Total outgoing message must stay under about 25 MiB.")),
-		common.WithAccountParam(),
+		mcp.WithString("account", mcp.Description(gmailAccountParamDescription)),
 	), HandleGmailDraft)
 
 	// gmail_list_labels - List all labels

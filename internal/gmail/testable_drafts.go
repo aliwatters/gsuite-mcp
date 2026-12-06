@@ -186,14 +186,14 @@ func TestableGmailDraft(ctx context.Context, request mcp.CallToolRequest, deps *
 		return errResult, nil
 	}
 
-	message, err := buildMessageFromArgsWithAttachments(request.GetArguments())
-	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, false, nil)
+	if errResult != nil {
+		return errResult, nil
 	}
 
-	// Support creating draft as reply
-	if threadID := common.ParseStringArg(request.GetArguments(), "thread_id", ""); threadID != "" {
-		message.ThreadId = threadID
+	message, err := buildOutgoingMessage(request.GetArguments(), sender, common.ParseStringArg(request.GetArguments(), "thread_id", ""))
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 
 	draft := &gmail.Draft{
@@ -212,6 +212,7 @@ func TestableGmailDraft(ctx context.Context, request mcp.CallToolRequest, deps *
 	if created.Message != nil {
 		result["message_id"] = created.Message.Id
 	}
+	putSenderReceipt(result, ConfirmDraftSender(ctx, svc, created.Id, sender))
 
 	return common.MarshalToolResult(result)
 }

@@ -156,7 +156,12 @@ func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *G
 		return errResult, nil
 	}
 
-	message, err := buildMessageFromArgsWithAttachments(request.GetArguments())
+	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, false, nil)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	message, err := buildOutgoingMessage(request.GetArguments(), sender, "")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -171,6 +176,7 @@ func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *G
 		"thread_id": sent.ThreadId,
 		"labels":    sent.LabelIds,
 	}
+	putSenderReceipt(result, ConfirmSentSender(ctx, svc, sent.Id, sender))
 
 	return common.MarshalToolResult(result)
 }
@@ -201,6 +207,9 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 	var origFrom, origTo, origCc, origSubject, origMessageID, origReferences string
 	if origMsg.Payload != nil {
 		for _, h := range origMsg.Payload.Headers {
+			if h == nil {
+				continue
+			}
 			switch strings.ToLower(h.Name) {
 			case "from":
 				origFrom = h.Value
@@ -216,6 +225,20 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 				origReferences = h.Value
 			}
 		}
+	}
+
+	explicitFrom := strings.TrimSpace(common.ParseStringArg(request.GetArguments(), "from", ""))
+	var recipients []string
+	if explicitFrom == "" {
+		var recipErr error
+		recipients, recipErr = replyRecipientAddresses(origMsg)
+		if recipErr != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("authenticated account %s cannot send as (from omitted): %s; pass from", accountLabel(resolvedAccountLabel(request, deps)), recipErr.Error())), nil
+		}
+	}
+	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, explicitFrom == "", recipients)
+	if errResult != nil {
+		return errResult, nil
 	}
 
 	replyTo := origFrom
@@ -253,6 +276,8 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 	emailMsg := EmailMessage{
 		To:      replyTo,
 		Cc:      cc,
+		From:    sender.FromHeader,
+		ReplyTo: sender.ReplyTo,
 		Subject: subject,
 		Body:    body,
 		ExtraHeaders: map[string]string{
@@ -286,6 +311,7 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 		"thread_id": sent.ThreadId,
 		"labels":    sent.LabelIds,
 	}
+	putSenderReceipt(result, ConfirmSentSender(ctx, svc, sent.Id, sender))
 
 	return common.MarshalToolResult(result)
 }
