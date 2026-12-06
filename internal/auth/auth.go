@@ -209,7 +209,17 @@ type cachedTokenSource struct {
 func (c *cachedTokenSource) Token() (*oauth2.Token, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.source.Token()
+	tok, err := c.source.Token()
+	if err != nil {
+		return nil, err
+	}
+	// Return a shallow copy: oauth2.NewClient wraps this source in a
+	// ReuseTokenSource with a zero expiry delta, which writes that delta onto the
+	// token it receives. Handing out the cached pointer would let a returned
+	// client erase the pre-refresh window. The copy keeps AccessToken, Expiry and
+	// the raw Extra payload (an interface value, copied by reference).
+	cp := *tok
+	return &cp, nil
 }
 
 // refreshTimeout bounds a single token-refresh HTTP round trip so that

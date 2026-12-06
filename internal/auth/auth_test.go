@@ -833,3 +833,49 @@ func TestLoadTokenForEmail_UnsetCmd_ReadsLocalFile(t *testing.T) {
 		t.Errorf("expected refresh token %q from local file, got %q", wantRefresh, token.RefreshToken)
 	}
 }
+
+// Using the returned client must not erase the cached token's pre-refresh window.
+func TestGetClientForEmail_PreRefreshSurvivesReturnedClientUse(t *testing.T) {
+	var refreshCount int32
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&refreshCount, 1)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"access_token":"access-%d","token_type":"Bearer","expires_in":1200}`, n) // 20m: inside window
+	}))
+	defer tokenServer.Close()
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer api.Close()
+
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir("") })
+	m := &Manager{oauthConfig: &oauth2.Config{
+		ClientID:     "test-client",
+		ClientSecret: "test-secret",
+		Endpoint:     oauth2.Endpoint{TokenURL: tokenServer.URL, AuthStyle: oauth2.AuthStyleInParams},
+		Scopes:       []string{"openid"},
+	}}
+	email := "survive@example.com"
+	if err := m.saveTokenForEmail(email, &oauth2.Token{AccessToken: "old", RefreshToken: "r", Expiry: time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	client, err := m.GetClientForEmail(t.Context(), email)
+	if err != nil {
+		t.Fatalf("first call: %v", err)
+	}
+	resp, err := client.Get(api.URL)
+	if err != nil {
+		t.Fatalf("request through returned client: %v", err)
+	}
+	resp.Body.Close()
+
+	if _, err := m.GetClientForEmail(t.Context(), email); err != nil {
+		t.Fatalf("second call: %v", err)
+	}
+	// Call 1: initial refresh. Call 2: the request through the client sees the
+	// 20m token inside the window. Call 3: the second GetClientForEmail must still
+	// pre-refresh; without the token copy the client erased the window (2 calls).
+	if got := atomic.LoadInt32(&refreshCount); got != 3 {
+		t.Errorf("token endpoint calls = %d, want 3 (pre-refresh must survive client use)", got)
+	}
+}
