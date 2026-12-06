@@ -158,11 +158,25 @@ func decodeRawEmail(t *testing.T, raw string) string {
 	return string(decoded)
 }
 
+func lastMethodCall(t *testing.T, fixtures *GmailTestFixtures, method string) *MethodCall {
+	t.Helper()
+	var found *MethodCall
+	for i := range fixtures.MockService.MethodCalls {
+		if fixtures.MockService.MethodCalls[i].Method == method {
+			found = &fixtures.MockService.MethodCalls[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected %s call", method)
+	}
+	return found
+}
+
 func lastGmailMessageArg(t *testing.T, fixtures *GmailTestFixtures, method string) *gmail.Message {
 	t.Helper()
-	lastCall := fixtures.MockService.GetLastCall()
-	if lastCall == nil || lastCall.Method != method {
-		t.Fatalf("expected %s call, got %#v", method, lastCall)
+	lastCall := lastMethodCall(t, fixtures, method)
+	if len(lastCall.Args) == 0 {
+		t.Fatalf("expected %s call to include a message", method)
 	}
 	message, ok := lastCall.Args[0].(*gmail.Message)
 	if !ok {
@@ -173,9 +187,9 @@ func lastGmailMessageArg(t *testing.T, fixtures *GmailTestFixtures, method strin
 
 func lastGmailDraftArg(t *testing.T, fixtures *GmailTestFixtures, method string) *gmail.Draft {
 	t.Helper()
-	lastCall := fixtures.MockService.GetLastCall()
-	if lastCall == nil || lastCall.Method != method {
-		t.Fatalf("expected %s call, got %#v", method, lastCall)
+	lastCall := lastMethodCall(t, fixtures, method)
+	if len(lastCall.Args) == 0 {
+		t.Fatalf("expected %s call to include a draft", method)
 	}
 	draft, ok := lastCall.Args[0].(*gmail.Draft)
 	if !ok {

@@ -6,7 +6,7 @@ import (
 )
 
 func TestValidateEmailHeaders(t *testing.T) {
-	for _, field := range []string{"subject", "to", "cc", "bcc"} {
+	for _, field := range []string{"subject", "to", "cc", "bcc", "from", "reply-to"} {
 		for _, value := range []string{"a\rb", "a\nb", "a\r\nb", "a\x00b"} {
 			t.Run(field+"/"+value, func(t *testing.T) {
 				msg := EmailMessage{}
@@ -19,6 +19,10 @@ func TestValidateEmailHeaders(t *testing.T) {
 					msg.Cc = value
 				case "bcc":
 					msg.Bcc = value
+				case "from":
+					msg.From = value
+				case "reply-to":
+					msg.ReplyTo = value
 				}
 				if _, err := buildEmailMessage(msg); err == nil || !strings.Contains(err.Error(), field) {
 					t.Fatalf("expected %s validation error, got %v", field, err)

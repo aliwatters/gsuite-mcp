@@ -127,11 +127,35 @@ func buildMessageFromArgsWithAttachments(args map[string]any) (*gmail.Message, e
 	return &gmail.Message{Raw: raw}, nil
 }
 
+// buildOutgoingMessage builds a send or draft message, including a resolved From
+// header when the sender selected one. threadID is set on reply drafts.
+func buildOutgoingMessage(args map[string]any, sender OutboundSender, threadID string) (*gmail.Message, error) {
+	attachments, err := loadEmailAttachments(args["attachments"])
+	if err != nil {
+		return nil, err
+	}
+	raw, err := buildEmailMessageWithAttachments(EmailMessage{
+		To:      common.ParseStringArg(args, "to", ""),
+		Cc:      common.ParseStringArg(args, "cc", ""),
+		Bcc:     common.ParseStringArg(args, "bcc", ""),
+		From:    sender.FromHeader,
+		ReplyTo: sender.ReplyTo,
+		Subject: common.ParseStringArg(args, "subject", ""),
+		Body:    common.ParseStringArg(args, "body", ""),
+	}, attachments)
+	if err != nil {
+		return nil, err
+	}
+	return &gmail.Message{Raw: raw, ThreadId: threadID}, nil
+}
+
 // EmailMessage holds the components for building an RFC 2822 email message.
 type EmailMessage struct {
 	To           string
 	Cc           string
 	Bcc          string
+	From         string // Formatted From header value. Empty omits From.
+	ReplyTo      string // Reply-To header value taken from send-as settings. Empty omits Reply-To.
 	Subject      string
 	Body         string
 	ExtraHeaders map[string]string // Additional headers (e.g., In-Reply-To, References)
@@ -162,7 +186,14 @@ func buildEmailMessage(msg EmailMessage) (string, error) {
 }
 
 func validateEmailHeaders(msg EmailMessage) error {
-	values := []struct{ name, value string }{{"to", msg.To}, {"cc", msg.Cc}, {"bcc", msg.Bcc}, {"subject", msg.Subject}}
+	values := []struct{ name, value string }{
+		{"to", msg.To},
+		{"cc", msg.Cc},
+		{"bcc", msg.Bcc},
+		{"subject", msg.Subject},
+		{"from", msg.From},
+		{"reply-to", msg.ReplyTo},
+	}
 	for _, h := range values {
 		if err := validateHeaderValue(h.name, h.value); err != nil {
 			return err
@@ -255,6 +286,9 @@ func buildMultipartEmailBytes(msg EmailMessage, attachments []emailAttachment) (
 }
 
 func writeEmailHeaders(w io.Writer, msg EmailMessage) {
+	if msg.From != "" {
+		fmt.Fprintf(w, "From: %s\r\n", foldEncodedHeader(msg.From))
+	}
 	if msg.To != "" {
 		fmt.Fprintf(w, "To: %s\r\n", msg.To)
 	}
@@ -271,6 +305,9 @@ func writeEmailHeaders(w io.Writer, msg EmailMessage) {
 			subject = strings.ReplaceAll(subject, " ", "\r\n ")
 		}
 		fmt.Fprintf(w, "Subject: %s\r\n", subject)
+	}
+	if msg.ReplyTo != "" {
+		fmt.Fprintf(w, "Reply-To: %s\r\n", msg.ReplyTo)
 	}
 	for key, value := range msg.ExtraHeaders {
 		fmt.Fprintf(w, "%s: %s\r\n", key, value)

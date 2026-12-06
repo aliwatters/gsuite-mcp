@@ -1,0 +1,840 @@
+package gmail
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"mime"
+	"net/mail"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/aliwatters/gsuite-mcp/internal/auth"
+	"github.com/mark3labs/mcp-go/mcp"
+	"google.golang.org/api/gmail/v1"
+)
+
+const (
+	// FromSourceExplicit is an address the caller passed in from.
+	FromSourceExplicit = "explicit"
+	// FromSourceInboundRecipient is the single matching accepted alias that is not the account default.
+	FromSourceInboundRecipient = "inbound_recipient"
+	// FromSourceDefault means From is omitted and Gmail uses the account default.
+	FromSourceDefault = "default"
+
+	// SenderStatusConfirmed means stored Gmail metadata From matches the selected address,
+	// or Gmail stored a From when the caller left the sender implicit.
+	SenderStatusConfirmed = "confirmed"
+	// SenderStatusUnconfirmed means the send was accepted but Gmail metadata did not confirm the sender.
+	SenderStatusUnconfirmed = "unconfirmed"
+	// SenderStatusUnknown means metadata returned no From and the caller did not select one.
+	SenderStatusUnknown = "unknown"
+)
+
+// SenderRequest is the input to ResolveOutboundSender.
+// DetectReplyAlias is set for replies that omit from. Compose and draft
+// creation leave it false so an omitted from does not call ListSendAs.
+// FromSupplied is true when the caller passed from, including a blank or
+// invalid value. A supplied value is never treated as an omission.
+type SenderRequest struct {
+	Account          string
+	ExplicitFrom     string
+	FromSupplied     bool
+	DetectReplyAlias bool
+	ReplyRecipients  []string
+}
+
+// OutboundSender is a verified sender for one outbound message.
+// An empty Address means the message omits From and Gmail uses the account default.
+// Callers must not mutate send-as settings to apply it.
+type OutboundSender struct {
+	RequestedFrom string
+	Address       string
+	DisplayName   string
+	ReplyTo       string
+	FromHeader    string
+	FromSource    string
+}
+
+// SenderReceipt is the sender metadata reported on outbound tool results.
+// EffectiveFrom is taken only from Gmail's stored message, never from the request.
+type SenderReceipt struct {
+	RequestedFrom string
+	EffectiveFrom string
+	SenderStatus  string
+	FromSource    string
+}
+
+// SendAsLookupError is a ListSendAs failure while resolving an outbound sender.
+// The tool layer rewrites Err through the shared Gmail scope error formatter.
+type SendAsLookupError struct {
+	Account   string
+	Requested string
+	Err       error
+}
+
+func (e *SendAsLookupError) Error() string {
+	return fmt.Sprintf("authenticated account %s cannot send as %s: %s", accountLabel(e.Account), requestedFromLabel(e.Requested), e.Err.Error())
+}
+
+func (e *SendAsLookupError) Unwrap() error { return e.Err }
+
+// ResolveOutboundSender validates an explicit from address, or selects the
+// single inbound alias for a reply, before any Gmail write. It calls ListSendAs
+// only. It never calls UpdateSendAs, CreateSendAs, or VerifySendAs, and it does
+// not fall back to the primary address when an explicit from is rejected or when
+// ListSendAs fails. An empty alias list on a reply preserves the account default.
+func ResolveOutboundSender(ctx context.Context, svc GmailSendAsService, req SenderRequest) (OutboundSender, error) {
+	if svc == nil {
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: ListSendAs failed: gmail service is nil", accountLabel(req.Account), requestedFromLabel(req.ExplicitFrom))
+	}
+	if req.FromSupplied || req.ExplicitFrom != "" {
+		return resolveSuppliedFrom(ctx, svc, req)
+	}
+	if !req.DetectReplyAlias {
+		return OutboundSender{FromSource: FromSourceDefault}, nil
+	}
+	aliases, err := listSortedSendAs(ctx, svc)
+	if err != nil {
+		return OutboundSender{}, &SendAsLookupError{Account: req.Account, Requested: "", Err: err}
+	}
+	return resolveInboundSender(req.Account, aliases, req.ReplyRecipients)
+}
+
+// resolveSuppliedFrom validates the raw from value before trimming. A blank,
+// non-address, or control-bearing value is rejected and never replaced with
+// the account default.
+func resolveSuppliedFrom(ctx context.Context, svc GmailSendAsService, req SenderRequest) (OutboundSender, error) {
+	raw := req.ExplicitFrom
+	if err := validateHeaderValue("from", raw); err != nil {
+		log.Printf("gmail: rejecting from value for account %s: %v", accountLabel(req.Account), err)
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %q: %w", accountLabel(req.Account), raw, err)
+	}
+	explicit := strings.TrimSpace(raw)
+	if explicit == "" {
+		log.Printf("gmail: rejecting blank from value for account %s (value %q)", accountLabel(req.Account), raw)
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %q: from is blank", accountLabel(req.Account), raw)
+	}
+	address, err := parseRequestedFrom(explicit)
+	if err != nil {
+		if errors.Is(err, errUnparseableFrom) {
+			return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: unknown", accountLabel(req.Account), explicit)
+		}
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %w", accountLabel(req.Account), explicit, err)
+	}
+	aliases, err := listSortedSendAs(ctx, svc)
+	if err != nil {
+		return OutboundSender{}, &SendAsLookupError{Account: req.Account, Requested: explicit, Err: err}
+	}
+	return resolveExplicitSender(req.Account, explicit, address, aliases)
+}
+
+// ConfirmSentSender reads the From header Gmail stored for a sent message.
+func ConfirmSentSender(ctx context.Context, reader GmailMessageReader, messageID string, sender OutboundSender) SenderReceipt {
+	receipt := newSenderReceipt(sender)
+	if reader == nil || strings.TrimSpace(messageID) == "" {
+		log.Printf("gmail: stored From metadata for message %q unavailable: missing message id", messageID)
+		receipt.SenderStatus = SenderStatusUnconfirmed
+		return receipt
+	}
+	msg, err := reader.GetMessage(ctx, messageID, "metadata")
+	if err != nil {
+		log.Printf("gmail: stored From metadata for message %s: %v", messageID, err)
+		receipt.SenderStatus = SenderStatusUnconfirmed
+		return receipt
+	}
+	return applyStoredFromMessage(receipt, "message", messageID, msg, sender)
+}
+
+// ConfirmDraftSender reads the From header Gmail stored on a created draft.
+func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID string, sender OutboundSender) SenderReceipt {
+	receipt := newSenderReceipt(sender)
+	if drafts == nil || strings.TrimSpace(draftID) == "" {
+		log.Printf("gmail: stored From metadata for draft %q unavailable: missing draft id", draftID)
+		receipt.SenderStatus = SenderStatusUnconfirmed
+		return receipt
+	}
+	draft, err := drafts.GetDraft(ctx, draftID, "metadata")
+	if err != nil {
+		log.Printf("gmail: stored From metadata for draft %s: %v", draftID, err)
+		receipt.SenderStatus = SenderStatusUnconfirmed
+		return receipt
+	}
+	if draft == nil || draft.Message == nil {
+		log.Printf("gmail: stored From metadata for draft %s: draft has no message", draftID)
+		receipt.SenderStatus = SenderStatusUnconfirmed
+		return receipt
+	}
+	return applyStoredFromMessage(receipt, "draft", draftID, draft.Message, sender)
+}
+
+func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailSendAsService, detectReplyAlias bool, recipients []string) (OutboundSender, *mcp.CallToolResult) {
+	supplied, explicit, argErr := readExplicitFrom(request.GetArguments())
+	account := resolvedAccountLabel(request, deps)
+	if argErr != nil {
+		return rejectSuppliedFrom(account, explicit, argErr)
+	}
+	sender, err := ResolveOutboundSender(ctx, svc, SenderRequest{
+		Account:          account,
+		ExplicitFrom:     explicit,
+		FromSupplied:     supplied,
+		DetectReplyAlias: detectReplyAlias && !supplied,
+		ReplyRecipients:  recipients,
+	})
+	return senderCallResult(request, deps, sender, err)
+}
+
+// resolveReplySender lists send-as aliases before it parses reply recipient
+// headers. An empty alias list, or a list with no accepted custom alias, keeps
+// the legacy reply path even when To or Cc is malformed.
+func resolveReplySender(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailSendAsService, origMsg *gmail.Message) (OutboundSender, *mcp.CallToolResult) {
+	supplied, explicit, argErr := readExplicitFrom(request.GetArguments())
+	account := resolvedAccountLabel(request, deps)
+	if argErr != nil {
+		return rejectSuppliedFrom(account, explicit, argErr)
+	}
+	if supplied {
+		sender, err := ResolveOutboundSender(ctx, svc, SenderRequest{
+			Account:      account,
+			ExplicitFrom: explicit,
+			FromSupplied: true,
+		})
+		return senderCallResult(request, deps, sender, err)
+	}
+	if svc == nil {
+		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("authenticated account %s cannot send as (from omitted): ListSendAs failed: gmail service is nil", accountLabel(account)))
+	}
+	aliases, err := listSortedSendAs(ctx, svc)
+	if err != nil {
+		return senderCallResult(request, deps, OutboundSender{}, &SendAsLookupError{Account: account, Requested: "", Err: err})
+	}
+	if !hasInboundAliasCandidate(aliases) {
+		return OutboundSender{FromSource: FromSourceDefault}, nil
+	}
+	recipients, recipErr := replyRecipientAddresses(origMsg)
+	if recipErr != nil {
+		log.Printf("gmail: reply recipient headers for account %s: %v", accountLabel(account), recipErr)
+		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf(
+			"authenticated account %s cannot send as (from omitted): %s; pass from",
+			accountLabel(account), recipErr.Error(),
+		))
+	}
+	sender, err := resolveInboundSender(account, aliases, recipients)
+	return senderCallResult(request, deps, sender, err)
+}
+
+func readExplicitFrom(args map[string]any) (supplied bool, value string, err error) {
+	raw, present := args["from"]
+	if !present {
+		return false, "", nil
+	}
+	s, ok := raw.(string)
+	if !ok {
+		got := "nil"
+		if raw != nil {
+			got = fmt.Sprintf("%T", raw)
+		}
+		return true, "", fmt.Errorf("from must be a string, got %s", got)
+	}
+	if err := validateHeaderValue("from", s); err != nil {
+		return true, s, err
+	}
+	if strings.TrimSpace(s) == "" {
+		return true, s, fmt.Errorf("from is blank")
+	}
+	return true, strings.TrimSpace(s), nil
+}
+
+func rejectSuppliedFrom(account, raw string, err error) (OutboundSender, *mcp.CallToolResult) {
+	label := fmt.Sprintf("%q", raw)
+	if strings.Contains(err.Error(), "must be a string") {
+		label = "(invalid from)"
+	}
+	log.Printf("gmail: rejecting from argument for account %s: %v", accountLabel(account), err)
+	return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf(
+		"authenticated account %s cannot send as %s: %s",
+		accountLabel(account), label, err.Error(),
+	))
+}
+
+func senderCallResult(request mcp.CallToolRequest, deps *GmailHandlerDeps, sender OutboundSender, err error) (OutboundSender, *mcp.CallToolResult) {
+	if err == nil {
+		return sender, nil
+	}
+	if listErr, ok := errors.AsType[*SendAsLookupError](err); ok {
+		base := gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, listErr.Err)
+		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf(
+			"authenticated account %s cannot send as %s: %s",
+			accountLabel(listErr.Account), requestedFromLabel(listErr.Requested), toolResultText(base),
+		))
+	}
+	return OutboundSender{}, mcp.NewToolResultError(err.Error())
+}
+
+func putSenderReceipt(result map[string]any, receipt SenderReceipt) {
+	result["requested_from"] = receipt.RequestedFrom
+	result["effective_from"] = receipt.EffectiveFrom
+	result["sender_status"] = receipt.SenderStatus
+	result["from_source"] = receipt.FromSource
+}
+
+func newSenderReceipt(sender OutboundSender) SenderReceipt {
+	source := sender.FromSource
+	if source == "" {
+		source = FromSourceDefault
+	}
+	return SenderReceipt{
+		RequestedFrom: sender.RequestedFrom,
+		FromSource:    source,
+		SenderStatus:  SenderStatusUnknown,
+	}
+}
+
+func applyStoredFromMessage(receipt SenderReceipt, kind, id string, msg *gmail.Message, sender OutboundSender) SenderReceipt {
+	stored, err := messageFromAddress(msg)
+	if err != nil {
+		log.Printf("gmail: stored From metadata for %s %s: %v", kind, id, err)
+		receipt.SenderStatus = unparsedSenderStatus(sender)
+		return receipt
+	}
+	return applyStoredFrom(receipt, stored, sender)
+}
+
+func unparsedSenderStatus(sender OutboundSender) string {
+	if strings.TrimSpace(sender.Address) == "" {
+		return SenderStatusUnknown
+	}
+	return SenderStatusUnconfirmed
+}
+
+func applyStoredFrom(receipt SenderReceipt, stored string, sender OutboundSender) SenderReceipt {
+	receipt.EffectiveFrom = stored
+	switch {
+	case stored == "":
+		if sender.Address != "" {
+			receipt.SenderStatus = SenderStatusUnconfirmed
+		} else {
+			receipt.SenderStatus = SenderStatusUnknown
+		}
+	case sender.Address == "" || strings.EqualFold(stored, sender.Address):
+		receipt.SenderStatus = SenderStatusConfirmed
+	default:
+		receipt.SenderStatus = SenderStatusUnconfirmed
+	}
+	return receipt
+}
+
+var errUnparseableFrom = errors.New("unparseable from")
+
+func parseRequestedFrom(raw string) (string, error) {
+	if err := validateHeaderValue("from", raw); err != nil {
+		return "", err
+	}
+	addr, err := mail.ParseAddress(raw)
+	if err != nil || addr == nil || strings.TrimSpace(addr.Address) == "" {
+		return "", errUnparseableFrom
+	}
+	if err := validateHeaderValue("from", addr.Address); err != nil {
+		return "", err
+	}
+	return addr.Address, nil
+}
+
+func listSortedSendAs(ctx context.Context, svc GmailSendAsService) ([]*gmail.SendAs, error) {
+	aliases, err := svc.ListSendAs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return sortedSendAs(aliases), nil
+}
+
+func sortedSendAs(in []*gmail.SendAs) []*gmail.SendAs {
+	out := make([]*gmail.SendAs, 0, len(in))
+	for _, sa := range in {
+		if sa != nil && strings.TrimSpace(sa.SendAsEmail) != "" {
+			out = append(out, sa)
+		}
+	}
+	slices.SortFunc(out, func(a, b *gmail.SendAs) int {
+		return cmp.Compare(strings.ToLower(a.SendAsEmail), strings.ToLower(b.SendAsEmail))
+	})
+	return out
+}
+
+func resolveExplicitSender(account, requested, address string, aliases []*gmail.SendAs) (OutboundSender, error) {
+	match := findSendAs(aliases, address)
+	if match == nil {
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %s", accountLabel(account), requested, unmatchedReason(address))
+	}
+	if !isAcceptedSendAs(match) {
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %s", accountLabel(account), requested, unverifiedReason(match.VerificationStatus))
+	}
+	return senderFromAlias(account, requested, match, FromSourceExplicit)
+}
+
+func resolveInboundSender(account string, aliases []*gmail.SendAs, recipients []string) (OutboundSender, error) {
+	if len(aliases) == 0 {
+		return OutboundSender{FromSource: FromSourceDefault}, nil
+	}
+	recipientSet := make(map[string]struct{}, len(recipients))
+	for _, recipient := range recipients {
+		key := strings.ToLower(strings.TrimSpace(recipient))
+		if key != "" {
+			recipientSet[key] = struct{}{}
+		}
+	}
+	var matched []string
+	var chosen *gmail.SendAs
+	seen := make(map[string]struct{})
+	for _, sa := range aliases {
+		if !isInboundAliasCandidate(sa) {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(sa.SendAsEmail))
+		if _, ok := recipientSet[key]; !ok {
+			continue
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		matched = append(matched, sa.SendAsEmail)
+		chosen = sa
+	}
+	switch len(matched) {
+	case 0:
+		return OutboundSender{FromSource: FromSourceDefault}, nil
+	case 1:
+		if chosen.IsDefault {
+			return OutboundSender{FromSource: FromSourceDefault}, nil
+		}
+		return senderFromAlias(account, "", chosen, FromSourceInboundRecipient)
+	default:
+		return OutboundSender{}, fmt.Errorf("authenticated account %s matched multiple accepted send-as aliases (%s); pass from to select the sender", accountLabel(account), strings.Join(matched, ", "))
+	}
+}
+
+func senderFromAlias(account, requested string, sa *gmail.SendAs, source string) (OutboundSender, error) {
+	header, err := formatFromHeader(sa.DisplayName, sa.SendAsEmail)
+	if err != nil {
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %w", accountLabel(account), sa.SendAsEmail, err)
+	}
+	if err := validateHeaderValue("reply-to", sa.ReplyToAddress); err != nil {
+		log.Printf("gmail: send-as reply-to for %s rejected: %v", sa.SendAsEmail, err)
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %w", accountLabel(account), sa.SendAsEmail, err)
+	}
+	replyTo := strings.TrimSpace(sa.ReplyToAddress)
+	return OutboundSender{
+		RequestedFrom: requested,
+		Address:       sa.SendAsEmail,
+		DisplayName:   sa.DisplayName,
+		ReplyTo:       replyTo,
+		FromHeader:    header,
+		FromSource:    source,
+	}, nil
+}
+
+func findSendAs(aliases []*gmail.SendAs, email string) *gmail.SendAs {
+	want := strings.ToLower(strings.TrimSpace(email))
+	for _, sa := range aliases {
+		if strings.ToLower(strings.TrimSpace(sa.SendAsEmail)) == want {
+			return sa
+		}
+	}
+	return nil
+}
+
+func isAcceptedSendAs(sa *gmail.SendAs) bool {
+	if sa == nil || strings.TrimSpace(sa.SendAsEmail) == "" {
+		return false
+	}
+	if sa.IsPrimary {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(sa.VerificationStatus), "accepted")
+}
+
+func isInboundAliasCandidate(sa *gmail.SendAs) bool {
+	if sa == nil || sa.IsPrimary || strings.TrimSpace(sa.SendAsEmail) == "" {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(sa.VerificationStatus), "accepted")
+}
+
+func hasInboundAliasCandidate(aliases []*gmail.SendAs) bool {
+	for _, sa := range aliases {
+		if isInboundAliasCandidate(sa) {
+			return true
+		}
+	}
+	return false
+}
+
+func unverifiedReason(status string) string {
+	status = strings.TrimSpace(status)
+	if status == "" {
+		return "pending verification"
+	}
+	return fmt.Sprintf("pending verification (status %q)", status)
+}
+
+func unmatchedReason(address string) string {
+	return fmt.Sprintf("unknown; %s is not a configured send-as address on this account (check send-as alias configuration and which account is selected)", address)
+}
+
+func formatFromHeader(displayName, email string) (string, error) {
+	if err := validateHeaderValue("from", email); err != nil {
+		log.Printf("gmail: send-as address %q rejected: %v", email, err)
+		return "", err
+	}
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return "", fmt.Errorf("invalid from: address is empty")
+	}
+	if _, err := mail.ParseAddress(email); err != nil {
+		log.Printf("gmail: send-as address %q rejected: %v", email, err)
+		return "", fmt.Errorf("invalid from: %q is not an email address", email)
+	}
+	if err := validateHeaderValue("from display name", displayName); err != nil {
+		log.Printf("gmail: send-as display name for %q rejected: %v", email, err)
+		return "", err
+	}
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		return email, nil
+	}
+	var formatted string
+	if headerHasNonASCII(displayName) {
+		formatted = qEncodeAddressPhrase(displayName) + " <" + email + ">"
+	} else {
+		formatted = (&mail.Address{Name: displayName, Address: email}).String()
+	}
+	if err := validateHeaderValue("from", formatted); err != nil {
+		return "", err
+	}
+	return formatted, nil
+}
+
+// qEncodeAddressPhrase encodes a display name as RFC 2047 Q encoded-words.
+// Literals are limited to the RFC 2047 section 5 phrase alphabet so commas,
+// quotes, and other specials cannot split the address phrase.
+func qEncodeAddressPhrase(displayName string) string {
+	const (
+		encodedWordMax = 75
+		prefix         = "=?utf-8?q?"
+		suffix         = "?="
+	)
+	budget := encodedWordMax - len(prefix) - len(suffix)
+	var words []string
+	var text strings.Builder
+	flush := func() {
+		if text.Len() == 0 {
+			return
+		}
+		words = append(words, prefix+text.String()+suffix)
+		text.Reset()
+	}
+	for _, r := range displayName {
+		piece := qEncodePhraseRune(r)
+		if text.Len() > 0 && text.Len()+len(piece) > budget {
+			flush()
+		}
+		text.WriteString(piece)
+	}
+	flush()
+	return strings.Join(words, " ")
+}
+
+func qEncodePhraseRune(r rune) string {
+	if r == ' ' {
+		return "_"
+	}
+	if phraseQLiteral(r) {
+		return string(r)
+	}
+	var buf [utf8.UTFMax]byte
+	n := utf8.EncodeRune(buf[:], r)
+	var b strings.Builder
+	for _, c := range buf[:n] {
+		b.WriteByte('=')
+		b.WriteByte(hexUpper[c>>4])
+		b.WriteByte(hexUpper[c&0x0F])
+	}
+	return b.String()
+}
+
+func phraseQLiteral(r rune) bool {
+	switch {
+	case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		return true
+	}
+	switch r {
+	case '!', '*', '+', '-', '/':
+		return true
+	default:
+		return false
+	}
+}
+
+const hexUpper = "0123456789ABCDEF"
+
+func headerHasNonASCII(s string) bool {
+	for _, r := range s {
+		if r > unicodeASCIIMax {
+			return true
+		}
+	}
+	return false
+}
+
+const unicodeASCIIMax = 127
+
+// foldEncodedHeader inserts a CRLF fold only at spaces outside an encoded-word,
+// which are the gaps between complete encoded-words and the address.
+func foldEncodedHeader(value string) string {
+	if !strings.Contains(value, "=?") {
+		return value
+	}
+	var b strings.Builder
+	b.Grow(len(value) + 8)
+	inWord := false
+	for i := 0; i < len(value); i++ {
+		if !inWord && strings.HasPrefix(value[i:], "=?") {
+			inWord = true
+		}
+		if inWord && strings.HasPrefix(value[i:], "?=") {
+			b.WriteString("?=")
+			i++
+			inWord = false
+			continue
+		}
+		if value[i] == ' ' && !inWord {
+			b.WriteString("\r\n ")
+			continue
+		}
+		b.WriteByte(value[i])
+	}
+	return b.String()
+}
+
+func replyRecipientAddresses(msg *gmail.Message) ([]string, error) {
+	if msg == nil || msg.Payload == nil {
+		return []string{}, nil
+	}
+	var out []string
+	for _, h := range msg.Payload.Headers {
+		if h == nil {
+			continue
+		}
+		switch strings.ToLower(h.Name) {
+		case "delivered-to", "to", "cc":
+		default:
+			continue
+		}
+		if strings.TrimSpace(h.Value) == "" {
+			continue
+		}
+		addrs, err := mailboxesFromHeaderList(h.Value)
+		if err != nil {
+			return nil, fmt.Errorf("cannot parse %s header %q: %w", h.Name, h.Value, err)
+		}
+		out = append(out, addrs...)
+	}
+	if out == nil {
+		return []string{}, nil
+	}
+	return out, nil
+}
+
+func mailboxesFromHeaderList(value string) ([]string, error) {
+	unfolded := unfoldRFC5322(value)
+	var out []string
+	var malformed []string
+	for _, part := range splitAddressList(unfolded) {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		addr, err := mailboxInAddressPart(part)
+		if err != nil {
+			malformed = append(malformed, part)
+			continue
+		}
+		out = append(out, addr)
+	}
+	if len(malformed) > 0 {
+		return nil, fmt.Errorf("unparsed address %q", strings.Join(malformed, ", "))
+	}
+	if len(out) == 0 && strings.TrimSpace(unfolded) != "" {
+		return nil, errors.New("no mailbox in header")
+	}
+	return out, nil
+}
+
+// unfoldRFC5322 removes a CRLF or LF that is followed by space or tab.
+func unfoldRFC5322(value string) string {
+	var b strings.Builder
+	b.Grow(len(value))
+	for i := 0; i < len(value); {
+		if value[i] == '\r' && i+2 < len(value) && value[i+1] == '\n' && isHeaderWSP(value[i+2]) {
+			i += 2
+			continue
+		}
+		if value[i] == '\n' && i+1 < len(value) && isHeaderWSP(value[i+1]) {
+			i++
+			continue
+		}
+		b.WriteByte(value[i])
+		i++
+	}
+	return b.String()
+}
+
+func isHeaderWSP(c byte) bool {
+	return c == ' ' || c == '\t'
+}
+
+func splitAddressList(value string) []string {
+	var parts []string
+	var b strings.Builder
+	inQuote := false
+	escape := false
+	depth := 0
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if escape {
+			b.WriteByte(c)
+			escape = false
+			continue
+		}
+		if c == '\\' && inQuote {
+			escape = true
+			b.WriteByte(c)
+			continue
+		}
+		switch c {
+		case '"':
+			if depth == 0 {
+				inQuote = !inQuote
+			}
+		case '<':
+			if !inQuote {
+				depth++
+			}
+		case '>':
+			if !inQuote && depth > 0 {
+				depth--
+			}
+		case ',':
+			if !inQuote && depth == 0 {
+				parts = append(parts, b.String())
+				b.Reset()
+				continue
+			}
+		}
+		b.WriteByte(c)
+	}
+	parts = append(parts, b.String())
+	return parts
+}
+
+func mailboxInAddressPart(part string) (string, error) {
+	if strings.Contains(part, "<") {
+		start := strings.LastIndex(part, "<")
+		rest := part[start+1:]
+		end := strings.IndexByte(rest, '>')
+		if end < 0 {
+			return "", errors.New("unclosed angle address")
+		}
+		addr := strings.TrimSpace(rest[:end])
+		if !isMailbox(addr) {
+			return "", fmt.Errorf("invalid mailbox %q", addr)
+		}
+		return addr, nil
+	}
+	addr := strings.TrimSpace(part)
+	if !isMailbox(addr) {
+		return "", fmt.Errorf("invalid mailbox %q", addr)
+	}
+	return addr, nil
+}
+
+func isMailbox(addr string) bool {
+	if addr == "" || strings.ContainsAny(addr, " \t\r\n<>()\"\\,;:") {
+		return false
+	}
+	local, domain, ok := strings.Cut(addr, "@")
+	return ok && local != "" && domain != "" && !strings.Contains(domain, "@")
+}
+
+func messageFromAddress(msg *gmail.Message) (string, error) {
+	raw := strings.TrimSpace(messageHeaderValue(msg, "From"))
+	if raw == "" {
+		return "", nil
+	}
+	addr, err := mailboxFromHeaderValue(raw)
+	if err != nil {
+		return "", fmt.Errorf("stored From header %q does not identify a mailbox: %w", raw, err)
+	}
+	return addr, nil
+}
+
+func messageHeaderValue(msg *gmail.Message, name string) string {
+	if msg == nil || msg.Payload == nil {
+		return ""
+	}
+	for _, h := range msg.Payload.Headers {
+		if h != nil && strings.EqualFold(h.Name, name) {
+			return h.Value
+		}
+	}
+	return ""
+}
+
+func mailboxFromHeaderValue(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", errors.New("empty From header")
+	}
+	parser := mail.AddressParser{WordDecoder: new(mime.WordDecoder)}
+	if addr, err := parser.Parse(value); err == nil && addr != nil {
+		if mailbox := strings.TrimSpace(addr.Address); mailbox != "" {
+			return mailbox, nil
+		}
+	}
+	if addr, err := mail.ParseAddress(value); err == nil && addr != nil {
+		if mailbox := strings.TrimSpace(addr.Address); mailbox != "" {
+			return mailbox, nil
+		}
+	}
+	return "", errors.New("header is not a mailbox address")
+}
+
+func accountLabel(account string) string {
+	account = strings.TrimSpace(account)
+	if account == "" {
+		return "(unresolved)"
+	}
+	return account
+}
+
+func requestedFromLabel(explicit string) string {
+	explicit = strings.TrimSpace(explicit)
+	if explicit == "" {
+		return "(from omitted)"
+	}
+	return explicit
+}
+
+func toolResultText(result *mcp.CallToolResult) string {
+	if result == nil || len(result.Content) == 0 {
+		return ""
+	}
+	if text, ok := result.Content[0].(mcp.TextContent); ok {
+		return text.Text
+	}
+	return fmt.Sprint(result.Content[0])
+}

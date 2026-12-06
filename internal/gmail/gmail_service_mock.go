@@ -1,10 +1,16 @@
 package gmail
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
+	"maps"
+	"net/mail"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/aliwatters/gsuite-mcp/internal/common"
@@ -33,6 +39,20 @@ type MockGmailService struct {
 
 	// Error to return (if set, operations return this error)
 	Error error
+
+	// ListSendAsError fails only ListSendAs. Other methods keep using Error.
+	ListSendAsError error
+
+	// GetMessageErrors fails GetMessage for specific message IDs.
+	GetMessageErrors map[string]error
+
+	// GetDraftErrors fails GetDraft for specific draft IDs.
+	GetDraftErrors map[string]error
+
+	// StoredFromOverride replaces the From header stored on sent messages and
+	// created drafts. Empty leaves the header parsed from the raw message, or
+	// the profile address when the raw message omits From.
+	StoredFromOverride string
 
 	// MethodCalls records all method invocations for verification
 	MethodCalls []MethodCall
@@ -87,6 +107,10 @@ func (m *MockGmailService) Reset() {
 	m.Delegates = make(map[string]*gmail.Delegate)
 	m.MethodCalls = nil
 	m.Error = nil
+	m.ListSendAsError = nil
+	m.GetMessageErrors = nil
+	m.GetDraftErrors = nil
+	m.StoredFromOverride = ""
 }
 
 // modifyLabels applies add/remove label operations to a label set.
@@ -190,6 +214,9 @@ func (m *MockGmailService) ListMessagesForExport(ctx context.Context, query stri
 
 func (m *MockGmailService) GetMessage(ctx context.Context, messageID, format string) (*gmail.Message, error) {
 	m.recordCall("GetMessage", messageID, format)
+	if err := m.GetMessageErrors[messageID]; err != nil {
+		return nil, err
+	}
 	if m.Error != nil {
 		return nil, m.Error
 	}
@@ -213,6 +240,7 @@ func (m *MockGmailService) SendMessage(ctx context.Context, message *gmail.Messa
 		message.ThreadId = fmt.Sprintf("thread-%d", m.nextMessageID)
 	}
 	message.LabelIds = []string{"SENT"}
+	m.recordOutboundMetadata(message)
 	m.Messages[message.Id] = message
 	return message, nil
 }
@@ -461,6 +489,9 @@ func (m *MockGmailService) ListDrafts(ctx context.Context, maxResults int64, pag
 
 func (m *MockGmailService) GetDraft(ctx context.Context, draftID, format string) (*gmail.Draft, error) {
 	m.recordCall("GetDraft", draftID, format)
+	if err := m.GetDraftErrors[draftID]; err != nil {
+		return nil, err
+	}
 	if m.Error != nil {
 		return nil, m.Error
 	}
@@ -486,6 +517,7 @@ func (m *MockGmailService) CreateDraft(ctx context.Context, draft *gmail.Draft) 
 		if draft.Message.ThreadId == "" {
 			draft.Message.ThreadId = fmt.Sprintf("thread-%d", m.nextMessageID)
 		}
+		m.recordOutboundMetadata(draft.Message)
 	}
 	m.Drafts[draft.Id] = draft
 	return draft, nil
@@ -712,6 +744,9 @@ func (m *MockGmailService) SetVacationSettings(settings *gmail.VacationSettings)
 
 func (m *MockGmailService) ListSendAs(ctx context.Context) ([]*gmail.SendAs, error) {
 	m.recordCall("ListSendAs")
+	if m.ListSendAsError != nil {
+		return nil, m.ListSendAsError
+	}
 	if m.Error != nil {
 		return nil, m.Error
 	}
@@ -836,4 +871,76 @@ func (m *MockGmailService) AddSendAs(sendAs *gmail.SendAs) {
 // AddDelegate adds a delegate to the mock store.
 func (m *MockGmailService) AddDelegate(delegate *gmail.Delegate) {
 	m.Delegates[delegate.DelegateEmail] = delegate
+}
+
+// recordOutboundMetadata copies RFC822 headers onto the stored message so a
+// later metadata read can return From. When the raw message omits From, the
+// profile address stands in for the sender Gmail would assign.
+func (m *MockGmailService) recordOutboundMetadata(msg *gmail.Message) {
+	if msg == nil {
+		return
+	}
+	if headers, err := headersFromRaw(msg.Raw); err == nil {
+		if msg.Payload == nil {
+			msg.Payload = &gmail.MessagePart{MimeType: "text/plain"}
+		}
+		msg.Payload.Headers = headers
+	}
+	if m.StoredFromOverride != "" {
+		setMockHeader(msg, "From", m.StoredFromOverride)
+		return
+	}
+	if mockHeader(msg, "From") == "" && m.Profile != nil && m.Profile.EmailAddress != "" {
+		setMockHeader(msg, "From", m.Profile.EmailAddress)
+	}
+}
+
+func headersFromRaw(raw string) ([]*gmail.MessagePartHeader, error) {
+	if raw == "" {
+		return nil, fmt.Errorf("empty raw message")
+	}
+	decoded, err := base64.URLEncoding.DecodeString(raw)
+	if err != nil {
+		decoded, err = base64.RawURLEncoding.DecodeString(raw)
+		if err != nil {
+			return nil, err
+		}
+	}
+	parsed, err := mail.ReadMessage(bytes.NewReader(decoded))
+	if err != nil {
+		return nil, err
+	}
+	keys := slices.Sorted(maps.Keys(parsed.Header))
+	headers := make([]*gmail.MessagePartHeader, 0, len(keys))
+	for _, key := range keys {
+		for _, value := range parsed.Header[key] {
+			headers = append(headers, &gmail.MessagePartHeader{Name: key, Value: value})
+		}
+	}
+	return headers, nil
+}
+
+func setMockHeader(msg *gmail.Message, name, value string) {
+	if msg.Payload == nil {
+		msg.Payload = &gmail.MessagePart{}
+	}
+	for _, h := range msg.Payload.Headers {
+		if h != nil && strings.EqualFold(h.Name, name) {
+			h.Value = value
+			return
+		}
+	}
+	msg.Payload.Headers = append(msg.Payload.Headers, &gmail.MessagePartHeader{Name: name, Value: value})
+}
+
+func mockHeader(msg *gmail.Message, name string) string {
+	if msg == nil || msg.Payload == nil {
+		return ""
+	}
+	for _, h := range msg.Payload.Headers {
+		if h != nil && strings.EqualFold(h.Name, name) {
+			return h.Value
+		}
+	}
+	return ""
 }
