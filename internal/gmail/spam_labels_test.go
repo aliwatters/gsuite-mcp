@@ -214,8 +214,8 @@ func TestSpamToTrashGuard(t *testing.T) {
 					t.Fatalf("unexpected error: %v", err)
 				}
 				if v.wantRefusal {
-					if !res.IsError || !strings.Contains(resultText(t, res), "gmail_not_spam") {
-						t.Fatalf("expected refusal naming gmail_not_spam, got %v", resultText(t, res))
+					if !res.IsError || !strings.Contains(resultText(t, res), "gmail_not_spam") || !strings.Contains(resultText(t, res), "gmail_thread_trash") {
+						t.Fatalf("expected refusal naming gmail_not_spam and gmail_thread_trash, got %v", resultText(t, res))
 					}
 				} else if res.IsError {
 					t.Fatalf("expected success, got %s", resultText(t, res))

@@ -57,7 +57,7 @@ func parseStrictIDArray(args map[string]any, key string, maxItems int) ([]string
 func validateNoSpamToTrash(addLabels, removeLabels []string) *mcp.CallToolResult {
 	if labelListHas(removeLabels, "SPAM") && labelListHas(addLabels, "TRASH") {
 		return mcp.NewToolResultError("refusing to remove SPAM and add TRASH in one call: " +
-			"call gmail_not_spam first, then trash the item in a separate call (gmail_trash, gmail_batch_trash or gmail_trash_thread)")
+			"call gmail_not_spam first, then trash the item in a separate call (gmail_trash, gmail_batch_trash or gmail_thread_trash)")
 	}
 	return nil
 }
