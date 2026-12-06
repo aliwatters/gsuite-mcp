@@ -88,15 +88,15 @@ func ResolveOutboundSender(ctx context.Context, svc GmailSendAsService, req Send
 	if svc == nil {
 		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: ListSendAs failed: gmail service is nil", accountLabel(req.Account), requestedFromLabel(req.ExplicitFrom))
 	}
-	explicit := strings.TrimSpace(req.ExplicitFrom)
-	if explicit != "" {
-		address, err := parseRequestedFrom(explicit)
+	if req.ExplicitFrom != "" {
+		address, err := parseRequestedFrom(req.ExplicitFrom)
 		if err != nil {
 			if errors.Is(err, errUnparseableFrom) {
-				return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: unknown", accountLabel(req.Account), explicit)
+				return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %q: unknown", accountLabel(req.Account), req.ExplicitFrom)
 			}
-			return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %w", accountLabel(req.Account), explicit, err)
+			return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %q: %w", accountLabel(req.Account), req.ExplicitFrom, err)
 		}
+		explicit := strings.TrimSpace(req.ExplicitFrom)
 		aliases, err := listSortedSendAs(ctx, svc)
 		if err != nil {
 			return OutboundSender{}, &SendAsLookupError{Account: req.Account, Requested: explicit, Err: err}
@@ -155,6 +155,15 @@ func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID s
 func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailSendAsService, detectReplyAlias bool, recipients []string) (OutboundSender, *mcp.CallToolResult) {
 	explicit := strings.TrimSpace(common.ParseStringArg(request.GetArguments(), "from", ""))
 	account := resolvedAccountLabel(request, deps)
+	if value, present := request.GetArguments()["from"]; present {
+		address, ok := value.(string)
+		if !ok || explicit == "" {
+			text := fmt.Sprintf("authenticated account %s cannot send as %q: from must be a non-empty email address", accountLabel(account), fmt.Sprint(value))
+			log.Printf("gmail: %s", text)
+			return OutboundSender{}, mcp.NewToolResultError(text)
+		}
+		explicit = address
+	}
 	sender, err := ResolveOutboundSender(ctx, svc, SenderRequest{
 		Account:          account,
 		ExplicitFrom:     explicit,
@@ -162,6 +171,7 @@ func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, deps
 		ReplyRecipients:  recipients,
 	})
 	if err != nil {
+		log.Printf("gmail: resolving outbound sender: %v", err)
 		if listErr, ok := errors.AsType[*SendAsLookupError](err); ok {
 			base := gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, listErr.Err)
 			return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf(
@@ -216,7 +226,7 @@ func parseRequestedFrom(raw string) (string, error) {
 	if err := validateHeaderValue("from", raw); err != nil {
 		return "", err
 	}
-	addr, err := mail.ParseAddress(raw)
+	addr, err := mail.ParseAddress(strings.TrimSpace(raw))
 	if err != nil || addr == nil || strings.TrimSpace(addr.Address) == "" {
 		return "", errUnparseableFrom
 	}

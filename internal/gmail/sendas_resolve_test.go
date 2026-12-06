@@ -160,6 +160,46 @@ func TestGmailSend_PrimaryAcceptedDespitePendingStatus(t *testing.T) {
 	}
 }
 
+func TestOutboundToolsRejectInvalidExplicitFrom(t *testing.T) {
+	tools := []struct {
+		name string
+		call func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+	}{
+		{"gmail_send", TestableGmailSend},
+		{"gmail_reply", TestableGmailReply},
+		{"gmail_draft", TestableGmailDraft},
+	}
+	for _, tool := range tools {
+		t.Run(tool.name, func(t *testing.T) {
+			for _, input := range []struct {
+				name string
+				from any
+			}{
+				{"empty", ""},
+				{"whitespace", " "},
+				{"non-string", true},
+				{"control-only", "\r\n"},
+				{"trailing-control", "support@example.com\r\n"},
+			} {
+				t.Run(input.name, func(t *testing.T) {
+					fx := NewGmailTestFixtures()
+					seedMailbox(fx.MockService)
+					fx.MockService.AddMessage(newTestMessage("original", "thread", "Subject", "sender@example.com", "support@example.com", "Body", nil))
+					result, err := tool.call(t.Context(), makeRequest(map[string]any{
+						"message_id": "original", "to": "recipient@example.com", "body": "Body", "from": input.from,
+					}), fx.Deps)
+					if err != nil || result == nil || !result.IsError {
+						t.Fatalf("expected invalid From rejection, got %v, %v", result, err)
+					}
+					if fx.MockService.WasMethodCalled("SendMessage") || fx.MockService.WasMethodCalled("CreateDraft") {
+						t.Fatal("invalid explicit From reached a Gmail write")
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestGmailSend_Rejections(t *testing.T) {
 	scopeErr := &googleapi.Error{
 		Code:    http.StatusForbidden,
