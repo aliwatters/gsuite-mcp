@@ -186,7 +186,7 @@ func TestableGmailDraft(ctx context.Context, request mcp.CallToolRequest, deps *
 		return errResult, nil
 	}
 
-	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, false, nil)
+	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, nil)
 	if errResult != nil {
 		return errResult, nil
 	}

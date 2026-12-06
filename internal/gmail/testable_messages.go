@@ -156,7 +156,7 @@ func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *G
 		return errResult, nil
 	}
 
-	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, false, nil)
+	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, nil)
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -227,16 +227,9 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 		}
 	}
 
-	explicitFrom := strings.TrimSpace(common.ParseStringArg(request.GetArguments(), "from", ""))
-	var recipients []string
-	if explicitFrom == "" {
-		var recipErr error
-		recipients, recipErr = replyRecipientAddresses(origMsg)
-		if recipErr != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("authenticated account %s cannot send as (from omitted): %s; pass from", accountLabel(resolvedAccountLabel(request, deps)), recipErr.Error())), nil
-		}
-	}
-	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, explicitFrom == "", recipients)
+	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, func() ([]string, error) {
+		return replyRecipientAddresses(origMsg)
+	})
 	if errResult != nil {
 		return errResult, nil
 	}

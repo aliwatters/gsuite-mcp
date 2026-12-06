@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"mime"
 	"net/mail"
@@ -35,13 +36,12 @@ const (
 )
 
 // SenderRequest is the input to ResolveOutboundSender.
-// DetectReplyAlias is set for replies that omit from. Compose and draft
-// creation leave it false so an omitted from does not call ListSendAs.
+// ReplyRecipients loads inbound recipients for a reply. It is called only
+// when the sender was omitted and ListSendAs returned aliases.
 type SenderRequest struct {
-	Account          string
-	ExplicitFrom     string
-	DetectReplyAlias bool
-	ReplyRecipients  []string
+	Account         string
+	ExplicitFrom    string
+	ReplyRecipients func() ([]string, error)
 }
 
 // OutboundSender is a verified sender for one outbound message.
@@ -103,14 +103,21 @@ func ResolveOutboundSender(ctx context.Context, svc GmailSendAsService, req Send
 		}
 		return resolveExplicitSender(req.Account, explicit, address, aliases)
 	}
-	if !req.DetectReplyAlias {
+	if req.ReplyRecipients == nil {
 		return OutboundSender{FromSource: FromSourceDefault}, nil
 	}
 	aliases, err := listSortedSendAs(ctx, svc)
 	if err != nil {
 		return OutboundSender{}, &SendAsLookupError{Account: req.Account, Requested: "", Err: err}
 	}
-	return resolveInboundSender(req.Account, aliases, req.ReplyRecipients)
+	if len(aliases) == 0 {
+		return OutboundSender{FromSource: FromSourceDefault}, nil
+	}
+	recipients, err := req.ReplyRecipients()
+	if err != nil {
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as (from omitted): %w; pass from", accountLabel(req.Account), err)
+	}
+	return resolveInboundSender(req.Account, aliases, recipients)
 }
 
 // ConfirmSentSender reads the From header Gmail stored for a sent message.
@@ -152,7 +159,7 @@ func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID s
 	return applyStoredFrom(receipt, messageFromAddress(draft.Message), sender)
 }
 
-func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailSendAsService, detectReplyAlias bool, recipients []string) (OutboundSender, *mcp.CallToolResult) {
+func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailSendAsService, recipients func() ([]string, error)) (OutboundSender, *mcp.CallToolResult) {
 	explicit := strings.TrimSpace(common.ParseStringArg(request.GetArguments(), "from", ""))
 	account := resolvedAccountLabel(request, deps)
 	if value, present := request.GetArguments()["from"]; present {
@@ -165,10 +172,9 @@ func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, deps
 		explicit = address
 	}
 	sender, err := ResolveOutboundSender(ctx, svc, SenderRequest{
-		Account:          account,
-		ExplicitFrom:     explicit,
-		DetectReplyAlias: detectReplyAlias,
-		ReplyRecipients:  recipients,
+		Account:         account,
+		ExplicitFrom:    explicit,
+		ReplyRecipients: recipients,
 	})
 	if err != nil {
 		log.Printf("gmail: resolving outbound sender: %v", err)
@@ -269,9 +275,6 @@ func resolveExplicitSender(account, requested, address string, aliases []*gmail.
 }
 
 func resolveInboundSender(account string, aliases []*gmail.SendAs, recipients []string) (OutboundSender, error) {
-	if len(aliases) == 0 {
-		return OutboundSender{FromSource: FromSourceDefault}, nil
-	}
 	recipientSet := make(map[string]struct{}, len(recipients))
 	for _, recipient := range recipients {
 		key := strings.ToLower(strings.TrimSpace(recipient))
@@ -462,7 +465,7 @@ func replyRecipientAddresses(msg *gmail.Message) ([]string, error) {
 		}
 		addrs, err := parseAddressList(value)
 		if err != nil {
-			return nil, fmt.Errorf("cannot parse %s header %q", h.Name, value)
+			return nil, fmt.Errorf("cannot parse %s header %q: %w", h.Name, value, err)
 		}
 		out = append(out, addrs...)
 	}
@@ -473,13 +476,17 @@ func replyRecipientAddresses(msg *gmail.Message) ([]string, error) {
 }
 
 func parseAddressList(value string) ([]string, error) {
-	list, err := mail.ParseAddressList(value)
+	// Folded whitespace is legal in address lists. Only the mailboxes
+	// matter here, so display-name bytes in other charsets can pass through.
+	value = strings.NewReplacer("\r\n ", " ", "\r\n\t", "\t").Replace(value)
+	parser := mail.AddressParser{WordDecoder: &mime.WordDecoder{
+		CharsetReader: func(_ string, input io.Reader) (io.Reader, error) {
+			return input, nil
+		},
+	}}
+	list, err := parser.ParseList(value)
 	if err != nil {
-		one, errOne := mail.ParseAddress(value)
-		if errOne != nil {
-			return nil, err
-		}
-		list = []*mail.Address{one}
+		return nil, err
 	}
 	out := make([]string, 0, len(list))
 	for _, addr := range list {

@@ -581,6 +581,18 @@ func TestGmailReply_AliasSources(t *testing.T) {
 			source:  FromSourceInboundRecipient,
 		},
 		{
+			name:    "folded recipients",
+			headers: []*gmail.MessagePartHeader{{Name: "To", Value: "external@elsewhere.test,\r\n support@example.com"}},
+			want:    "support@example.com",
+			source:  FromSourceInboundRecipient,
+		},
+		{
+			name:    "legacy display-name charset",
+			headers: []*gmail.MessagePartHeader{{Name: "To", Value: "=?windows-1252?Q?Jos=E9?= <support@example.com>"}},
+			want:    "support@example.com",
+			source:  FromSourceInboundRecipient,
+		},
+		{
 			name:    "same alias twice",
 			headers: []*gmail.MessagePartHeader{{Name: "To", Value: "support@example.com"}, {Name: "Delivered-To", Value: "support@example.com"}},
 			want:    "support@example.com",
@@ -709,6 +721,7 @@ func TestGmailReply_ListSendAsFailClosed(t *testing.T) {
 	}
 
 	fx = NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
 	msg := newTestMessage("msg123", "thread123", "Subject", "sender@example.com", "not an address :::", "Body", nil)
 	fx.MockService.AddMessage(msg)
 	result, err = TestableGmailReply(t.Context(), makeRequest(map[string]any{
@@ -726,7 +739,7 @@ func TestGmailReply_ListSendAsFailClosed(t *testing.T) {
 
 func TestGmailReply_EmptySendAsKeepsLegacy(t *testing.T) {
 	fx := NewGmailTestFixtures()
-	fx.MockService.AddMessage(newTestMessage("msg123", "thread123", "Subject", "sender@example.com", "me@example.com", "Body", nil))
+	fx.MockService.AddMessage(newTestMessage("msg123", "thread123", "Subject", "sender@example.com", "not an address :::", "Body", nil))
 	result, err := TestableGmailReply(t.Context(), makeRequest(map[string]any{
 		"message_id": "msg123",
 		"body":       "Reply",
