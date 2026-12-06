@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"mime"
 	"net/mail"
@@ -649,8 +650,25 @@ func replyRecipientAddresses(msg *gmail.Message) ([]string, error) {
 	return out, nil
 }
 
+// recipientListParser keeps encoded display names in charsets net/mail does
+// not know as raw bytes. Only the mailbox addresses are compared.
+var recipientListParser = mail.AddressParser{WordDecoder: &mime.WordDecoder{
+	CharsetReader: func(_ string, input io.Reader) (io.Reader, error) { return input, nil },
+}}
+
 func mailboxesFromHeaderList(value string) ([]string, error) {
 	unfolded := unfoldRFC5322(value)
+	// net/mail accepts RFC 5322 groups, including the empty
+	// "undisclosed-recipients:;" list on Bcc-only mail, and comments.
+	if list, err := recipientListParser.ParseList(unfolded); err == nil {
+		out := make([]string, 0, len(list))
+		for _, addr := range list {
+			if addr != nil && strings.TrimSpace(addr.Address) != "" {
+				out = append(out, addr.Address)
+			}
+		}
+		return out, nil
+	}
 	var out []string
 	var malformed []string
 	for _, part := range splitAddressList(unfolded) {
