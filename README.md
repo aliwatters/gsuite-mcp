@@ -550,7 +550,7 @@ Results include `requested_from`, `effective_from` (read back from the message G
 
 - **Multipart drafts are refused.** A draft whose payload or raw `Content-Type` is `multipart/*` (for example, one with attachments) is rejected before any write, because rebuilding it as plain text would silently drop its attachments and parts. Edit it in Gmail, or create a new draft with `gmail_draft` (which accepts `attachments`) and delete the old one.
 - **`from` is preserved.** With `from` omitted, the From already stored on the draft is re-validated against the primary address and accepted send-as aliases and kept (`from_source` is `existing_draft`). If that address is no longer accepted, cannot be parsed, or the send-as list cannot be read, the update fails and asks for `from`; it never falls back to the account default. A draft with no stored From keeps the account default. Passing `from` validates and applies that alias instead (`from_source` is `explicit`).
-- **The thread is preserved**, so reply drafts stay attached to their conversation.
+- **The thread is preserved**, so reply drafts stay attached to their conversation. When editing a reply draft, omit `subject` to keep its existing value or pass the same subject. Gmail requires a matching subject to keep the reply in the conversation.
 
 `gmail_send_draft` re-validates the draft's stored From the same way before sending. An unknown, pending, or unparseable stored From, or a send-as lookup failure, blocks the send. Neither tool changes send-as settings.
 

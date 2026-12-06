@@ -199,6 +199,37 @@ func TestGmailUpdateDraft_StoredFromInRawOnly(t *testing.T) {
 	}
 }
 
+func TestGmailUpdateDraft_PreservesReplyLinkage(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+		ThreadId: "thread1",
+		Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+			{Name: "From", Value: "support@example.com"},
+			{Name: "Subject", Value: "Re: Existing conversation"},
+			{Name: "In-Reply-To", Value: "<parent@example.com>"},
+			{Name: "References", Value: "<root@example.com>\r\n <parent@example.com>"},
+		}},
+	}})
+	rejected, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(map[string]any{"subject": "Different conversation"}), fx.Deps)
+	requireToolFailure(t, rejected, err, "cannot change the subject", "Omit subject")
+	if fx.MockService.WasMethodCalled("UpdateDraft") {
+		t.Fatal("updated a reply draft with a different subject")
+	}
+	result, err := TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{
+		"draft_id": "draft1", "to": "recipient@example.com", "body": "Replacement body",
+	}), fx.Deps)
+	requireToolSuccess(t, result, err)
+	out := lastMethodCall(t, fx, "UpdateDraft").Args[1].(*gmail.Draft).Message
+	headers := rawHeaders(t, decodeRawEmail(t, out.Raw))
+	if out.ThreadId != "thread1" || headers.Get("In-Reply-To") != "<parent@example.com>" ||
+		headers.Get("References") != "<root@example.com> <parent@example.com>" ||
+		headers.Get("Subject") != "Re: Existing conversation" {
+		t.Errorf("UpdateDraft reply linkage: thread=%q in-reply-to=%q references=%q subject=%q",
+			out.ThreadId, headers.Get("In-Reply-To"), headers.Get("References"), headers.Get("Subject"))
+	}
+}
+
 func TestGmailUpdateDraft_ExplicitFromOverridesStored(t *testing.T) {
 	fx := NewGmailTestFixtures()
 	seedMailbox(fx.MockService)

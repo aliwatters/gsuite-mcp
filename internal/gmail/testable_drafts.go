@@ -144,16 +144,31 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 		threadID = existing.Message.ThreadId
 	}
 	args := request.GetArguments()
+	subject := common.ParseStringArg(args, "subject", "")
+	replyHeaders, storedSubject, err := draftReplyThreadHeaders(existing.Message)
+	if err != nil {
+		log.Printf("gmail: %s cannot read reply headers for draft %s: %v", tool, draftID, err)
+		return mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read the draft's reply headers: %v", tool, draftID, err)), nil
+	}
+	if len(replyHeaders) > 0 {
+		if subject != "" && subject != storedSubject {
+			log.Printf("gmail: %s refused a subject change on reply draft %s: requested %q, stored %q", tool, draftID, subject, storedSubject)
+			return mcp.NewToolResultError(fmt.Sprintf("%s cannot change the subject of reply draft %s while keeping it in its thread. Omit subject or use the existing subject.", tool, draftID)), nil
+		}
+		subject = storedSubject
+	}
 	raw, err := buildEmailMessage(EmailMessage{
-		To:      common.ParseStringArg(args, "to", ""),
-		Cc:      common.ParseStringArg(args, "cc", ""),
-		Bcc:     common.ParseStringArg(args, "bcc", ""),
-		From:    sender.FromHeader,
-		ReplyTo: sender.ReplyTo,
-		Subject: common.ParseStringArg(args, "subject", ""),
-		Body:    common.ParseStringArg(args, "body", ""),
+		To:           common.ParseStringArg(args, "to", ""),
+		Cc:           common.ParseStringArg(args, "cc", ""),
+		Bcc:          common.ParseStringArg(args, "bcc", ""),
+		From:         sender.FromHeader,
+		ReplyTo:      sender.ReplyTo,
+		Subject:      subject,
+		Body:         common.ParseStringArg(args, "body", ""),
+		ExtraHeaders: replyHeaders,
 	})
 	if err != nil {
+		log.Printf("gmail: %s cannot build replacement for draft %s: %v", tool, draftID, err)
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
@@ -176,6 +191,36 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 	putSenderReceipt(result, ConfirmDraftSender(ctx, svc, updated.Id, sender))
 
 	return common.MarshalToolResult(result)
+}
+
+// Gmail uses the reply headers and matching subject together with ThreadId to
+// keep the replacement message in the existing conversation.
+func draftReplyThreadHeaders(msg *gmail.Message) (map[string]string, string, error) {
+	if msg == nil || msg.ThreadId == "" {
+		return nil, "", nil
+	}
+	var rawHeaders mail.Header
+	if msg.Raw != "" {
+		var err error
+		rawHeaders, err = rawMessageHeaders(msg.Raw)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	headerValue := func(name string) string {
+		value := messageHeaderValue(msg, name)
+		if value == "" {
+			value = rawHeaders.Get(name)
+		}
+		return strings.TrimSpace(unfoldRFC5322(value))
+	}
+	headers := make(map[string]string, 2)
+	for _, name := range []string{"In-Reply-To", "References"} {
+		if value := headerValue(name); value != "" {
+			headers[name] = value
+		}
+	}
+	return headers, decodeSubject(headerValue("Subject")), nil
 }
 
 // TestableGmailDeleteDraft deletes a draft.
