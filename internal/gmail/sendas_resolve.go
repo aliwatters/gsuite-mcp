@@ -134,7 +134,7 @@ func ConfirmSentSender(ctx context.Context, reader GmailMessageReader, messageID
 		receipt.SenderStatus = SenderStatusUnconfirmed
 		return receipt
 	}
-	return applyStoredFrom(receipt, messageFromAddress(msg), sender)
+	return applyStoredFrom(receipt, messageFromAddress(msg, "message", messageID), sender)
 }
 
 // ConfirmDraftSender reads the From header Gmail stored on a created draft.
@@ -156,7 +156,7 @@ func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID s
 		receipt.SenderStatus = SenderStatusUnconfirmed
 		return receipt
 	}
-	return applyStoredFrom(receipt, messageFromAddress(draft.Message), sender)
+	return applyStoredFrom(receipt, messageFromAddress(draft.Message, "draft", draftID), sender)
 }
 
 func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailSendAsService, recipients func() ([]string, error)) (OutboundSender, *mcp.CallToolResult) {
@@ -507,8 +507,18 @@ func parseAddressList(value string) ([]string, error) {
 	return out, nil
 }
 
-func messageFromAddress(msg *gmail.Message) string {
-	return mailboxFromHeaderValue(messageHeaderValue(msg, "From"))
+func messageFromAddress(msg *gmail.Message, kind, id string) string {
+	value := strings.TrimSpace(messageHeaderValue(msg, "From"))
+	if value == "" {
+		return ""
+	}
+	parser := mail.AddressParser{WordDecoder: new(mime.WordDecoder)}
+	addr, err := parser.Parse(value)
+	if err != nil {
+		log.Printf("gmail: stored From metadata for %s %q could not identify a sender: %q", kind, id, err)
+		return ""
+	}
+	return addr.Address
 }
 
 func messageHeaderValue(msg *gmail.Message, name string) string {
@@ -521,21 +531,6 @@ func messageHeaderValue(msg *gmail.Message, name string) string {
 		}
 	}
 	return ""
-}
-
-func mailboxFromHeaderValue(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return ""
-	}
-	parser := mail.AddressParser{WordDecoder: new(mime.WordDecoder)}
-	if addr, err := parser.Parse(value); err == nil && strings.TrimSpace(addr.Address) != "" {
-		return addr.Address
-	}
-	if addr, err := mail.ParseAddress(value); err == nil && strings.TrimSpace(addr.Address) != "" {
-		return addr.Address
-	}
-	return value
 }
 
 func accountLabel(account string) string {

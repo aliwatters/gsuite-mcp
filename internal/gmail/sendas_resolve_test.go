@@ -536,6 +536,19 @@ func TestGmailSend_UnknownWithoutStoredFrom(t *testing.T) {
 	}
 }
 
+func TestGmailSend_StoredFromWithoutMailboxDoesNotConfirmSender(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	fx.MockService.StoredFromOverride = "Undisclosed senders:;"
+	result, err := TestableGmailSend(t.Context(), makeRequest(map[string]any{
+		"to":   "recipient@example.com",
+		"body": "Body",
+	}), fx.Deps)
+	response := requireToolSuccess(t, result, err)
+	if response["sender_status"] != SenderStatusUnknown || response["effective_from"] != "" {
+		t.Fatalf("stored From identified no mailbox, got %#v", response)
+	}
+}
+
 func TestGmailReply_SingleAliasAndThreading(t *testing.T) {
 	fx := NewGmailTestFixtures()
 	seedMailbox(fx.MockService)
