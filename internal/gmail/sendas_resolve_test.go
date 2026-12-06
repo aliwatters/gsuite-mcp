@@ -673,6 +673,25 @@ func TestGmailReply_AmbiguousAliasesFailClosed(t *testing.T) {
 	}
 }
 
+func TestGmailReply_DefaultAndNonDefaultAliasesAreAmbiguous(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.SendAs["test@example.com"].IsDefault = false
+	fx.MockService.AddMessage(newTestMessage("msg123", "thread123", "Subject", "sender@example.com",
+		"support@example.com, defaultalias@example.com", "Body", nil))
+
+	result, err := TestableGmailReply(t.Context(), makeRequest(map[string]any{
+		"message_id": "msg123",
+		"body":       "Reply",
+	}), fx.Deps)
+	if err != nil || result == nil || !result.IsError || fx.MockService.WasMethodCalled("SendMessage") {
+		t.Fatalf("ambiguous reply must fail before sending, got %v, %v", result, err)
+	}
+	if text := getTextResult(result); !strings.Contains(text, "defaultalias@example.com, support@example.com") || !strings.Contains(text, "pass from") {
+		t.Fatalf("diagnostic = %s", text)
+	}
+}
+
 func TestGmailReply_ListSendAsFailClosed(t *testing.T) {
 	fx := NewGmailTestFixtures()
 	fx.MockService.AddMessage(newTestMessage("msg123", "thread123", "Subject", "sender@example.com", "me@example.com", "Body", nil))

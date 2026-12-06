@@ -301,6 +301,9 @@ func resolveInboundSender(account string, aliases []*gmail.SendAs, recipients []
 	case 0:
 		return OutboundSender{FromSource: FromSourceDefault}, nil
 	case 1:
+		if chosen.IsDefault {
+			return OutboundSender{FromSource: FromSourceDefault}, nil
+		}
 		return senderFromAlias(account, "", chosen, FromSourceInboundRecipient)
 	default:
 		return OutboundSender{}, fmt.Errorf("authenticated account %s matched multiple accepted send-as aliases (%s); pass from to select the sender", accountLabel(account), strings.Join(matched, ", "))
@@ -349,7 +352,7 @@ func isAcceptedSendAs(sa *gmail.SendAs) bool {
 }
 
 func isInboundAliasCandidate(sa *gmail.SendAs) bool {
-	if sa == nil || sa.IsPrimary || sa.IsDefault {
+	if sa == nil || sa.IsPrimary {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(sa.VerificationStatus), "accepted")
