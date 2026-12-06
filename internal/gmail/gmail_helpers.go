@@ -91,15 +91,18 @@ func extractAddRemoveLabels(args map[string]any) (addLabels, removeLabels []stri
 
 // buildMessageFromArgs builds a gmail.Message with a raw RFC 2822 body from common
 // email arguments (to, subject, body, cc, bcc).
-func buildMessageFromArgs(args map[string]any) *gmail.Message {
-	raw := buildEmailMessage(EmailMessage{
+func buildMessageFromArgs(args map[string]any) (*gmail.Message, error) {
+	raw, err := buildEmailMessage(EmailMessage{
 		To:      common.ParseStringArg(args, "to", ""),
 		Cc:      common.ParseStringArg(args, "cc", ""),
 		Bcc:     common.ParseStringArg(args, "bcc", ""),
 		Subject: common.ParseStringArg(args, "subject", ""),
 		Body:    common.ParseStringArg(args, "body", ""),
 	})
-	return &gmail.Message{Raw: raw}
+	if err != nil {
+		return nil, err
+	}
+	return &gmail.Message{Raw: raw}, nil
 }
 
 // buildMessageFromArgsWithAttachments builds a gmail.Message from common email
@@ -144,7 +147,10 @@ type emailAttachment struct {
 // buildEmailMessage constructs an RFC 2822 email message and returns it
 // as a base64 URL-encoded string suitable for the Gmail API Raw field.
 // Fields that are empty strings are omitted from the headers.
-func buildEmailMessage(msg EmailMessage) string {
+func buildEmailMessage(msg EmailMessage) (string, error) {
+	if err := validateEmailHeaders(msg); err != nil {
+		return "", err
+	}
 	var b strings.Builder
 
 	writeEmailHeaders(&b, msg)
@@ -152,12 +158,43 @@ func buildEmailMessage(msg EmailMessage) string {
 	b.WriteString("\r\n")
 	b.WriteString(msg.Body)
 
-	return base64.URLEncoding.EncodeToString([]byte(b.String()))
+	return base64.URLEncoding.EncodeToString([]byte(b.String())), nil
+}
+
+func validateEmailHeaders(msg EmailMessage) error {
+	values := []struct{ name, value string }{{"to", msg.To}, {"cc", msg.Cc}, {"bcc", msg.Bcc}, {"subject", msg.Subject}}
+	for _, h := range values {
+		if err := validateHeaderValue(h.name, h.value); err != nil {
+			return err
+		}
+	}
+	for name, value := range msg.ExtraHeaders {
+		for _, r := range name {
+			if r < 33 || r > 126 || r == ':' {
+				return fmt.Errorf("invalid header name %q", name)
+			}
+		}
+		if name == "" {
+			return fmt.Errorf("invalid header name %q", name)
+		}
+		if err := validateHeaderValue(name, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func validateHeaderValue(field, value string) error {
+	for _, r := range value {
+		if r < 32 && r != '\t' || r == 127 {
+			return fmt.Errorf("invalid %s: header values must not contain line breaks or control characters", field)
+		}
+	}
+	return nil
 }
 
 func buildEmailMessageWithAttachments(msg EmailMessage, attachments []emailAttachment) (string, error) {
 	if len(attachments) == 0 {
-		return buildEmailMessage(msg), nil
+		return buildEmailMessage(msg)
 	}
 
 	raw, err := buildMultipartEmailBytes(msg, attachments)
@@ -172,6 +209,9 @@ func buildEmailMessageWithAttachments(msg EmailMessage, attachments []emailAttac
 }
 
 func buildMultipartEmailBytes(msg EmailMessage, attachments []emailAttachment) ([]byte, error) {
+	if err := validateEmailHeaders(msg); err != nil {
+		return nil, err
+	}
 	var b bytes.Buffer
 	writeEmailHeaders(&b, msg)
 	b.WriteString("MIME-Version: 1.0\r\n")
@@ -225,7 +265,12 @@ func writeEmailHeaders(w io.Writer, msg EmailMessage) {
 		fmt.Fprintf(w, "Bcc: %s\r\n", msg.Bcc)
 	}
 	if msg.Subject != "" {
-		fmt.Fprintf(w, "Subject: %s\r\n", msg.Subject)
+		subject := mime.QEncoding.Encode("utf-8", msg.Subject)
+		if subject != msg.Subject {
+			// Fold between encoded words so long Unicode subjects stay within MIME line limits.
+			subject = strings.ReplaceAll(subject, " ", "\r\n ")
+		}
+		fmt.Fprintf(w, "Subject: %s\r\n", subject)
 	}
 	for key, value := range msg.ExtraHeaders {
 		fmt.Fprintf(w, "%s: %s\r\n", key, value)
@@ -387,4 +432,14 @@ func batchModifyLabels(ctx context.Context, svc GmailService, request mcp.CallTo
 	}
 
 	return common.MarshalToolResult(result)
+}
+
+// decodeSubject decodes one RFC 2047 layer from a received header.
+// Keep malformed or unsupported encodings intact rather than losing the subject.
+func decodeSubject(subject string) string {
+	decoded, err := new(mime.WordDecoder).DecodeHeader(subject)
+	if err != nil {
+		return subject
+	}
+	return decoded
 }

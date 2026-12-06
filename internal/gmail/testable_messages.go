@@ -240,7 +240,7 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 		cc = ccOverride
 	}
 
-	subject := origSubject
+	subject := decodeSubject(origSubject)
 	if !strings.HasPrefix(strings.ToLower(subject), "re:") {
 		subject = "Re: " + subject
 	}
@@ -290,22 +290,14 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 	return common.MarshalToolResult(result)
 }
 
-// TestableGmailSpam marks a message as spam.
+// TestableGmailSpam marks messages or threads as spam (add SPAM, remove INBOX).
 func TestableGmailSpam(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
-		return errResult, nil
-	}
-	return modifyMessageLabels(ctx, svc, request, []string{"SPAM"}, []string{"INBOX"})
+	return modifySpamLabels(ctx, request, deps, []string{"SPAM"}, []string{"INBOX"})
 }
 
-// TestableGmailNotSpam removes a message from spam and moves to inbox.
+// TestableGmailNotSpam restores messages or threads from spam (remove SPAM, add INBOX).
 func TestableGmailNotSpam(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
-		return errResult, nil
-	}
-	return modifyMessageLabels(ctx, svc, request, []string{"INBOX"}, []string{"SPAM"})
+	return modifySpamLabels(ctx, request, deps, []string{"INBOX"}, []string{"SPAM"})
 }
 
 // TestableGmailTrash moves a message to trash.
