@@ -3,6 +3,9 @@ package gmail
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strconv"
+	"sync"
 
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/gmail/v1"
@@ -34,6 +37,10 @@ type MockGmailService struct {
 	// MethodCalls records all method invocations for verification
 	MethodCalls []MethodCall
 
+	// callsMu guards MethodCalls so handlers that call read-only methods
+	// concurrently (gmail_export) stay race-free.
+	callsMu sync.Mutex
+
 	// Counters for generating IDs
 	nextMessageID int
 	nextDraftID   int
@@ -64,6 +71,8 @@ func NewMockGmailService() *MockGmailService {
 }
 
 func (m *MockGmailService) recordCall(method string, args ...any) {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
 	m.MethodCalls = append(m.MethodCalls, MethodCall{Method: method, Args: args})
 }
 
@@ -136,6 +145,47 @@ func (m *MockGmailService) ListMessages(ctx context.Context, query string, maxRe
 		Messages:           messages,
 		ResultSizeEstimate: int64(len(m.Messages)),
 	}, nil
+}
+
+// ListMessagesForExport returns stored messages sorted by ID, paginated by a
+// numeric offset token. Messages labelled SPAM or TRASH are omitted unless
+// includeSpamTrash is set. The query is not interpreted.
+func (m *MockGmailService) ListMessagesForExport(ctx context.Context, query string, includeSpamTrash bool, maxResults int64, pageToken string) (*gmail.ListMessagesResponse, error) {
+	m.recordCall("ListMessagesForExport", query, includeSpamTrash, maxResults, pageToken)
+	if m.Error != nil {
+		return nil, m.Error
+	}
+
+	ids := make([]string, 0, len(m.Messages))
+	for id, msg := range m.Messages {
+		if !includeSpamTrash && (labelListHas(msg.LabelIds, "SPAM") || labelListHas(msg.LabelIds, "TRASH")) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	start := 0
+	if pageToken != "" {
+		n, err := strconv.Atoi(pageToken)
+		if err != nil || n < 0 || n > len(ids) {
+			return nil, fmt.Errorf("invalid page token: %q", pageToken)
+		}
+		start = n
+	}
+	if maxResults <= 0 {
+		maxResults = int64(len(ids))
+	}
+	end := min(start+int(maxResults), len(ids))
+
+	resp := &gmail.ListMessagesResponse{ResultSizeEstimate: int64(len(ids))}
+	for _, id := range ids[start:end] {
+		resp.Messages = append(resp.Messages, &gmail.Message{Id: id, ThreadId: m.Messages[id].ThreadId})
+	}
+	if end < len(ids) {
+		resp.NextPageToken = strconv.Itoa(end)
+	}
+	return resp, nil
 }
 
 func (m *MockGmailService) GetMessage(ctx context.Context, messageID, format string) (*gmail.Message, error) {
