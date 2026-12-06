@@ -141,7 +141,7 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 | `gmail_export` | Archive messages as raw `.eml` files into a new private directory with `index.jsonl` and a SHA-256 `MANIFEST.json` (see [Exporting mail](#exporting-mail)) |
 | `gmail_list_filters` / `gmail_create_filter` / `gmail_delete_filter` | Filter management |
 | `gmail_create_label` / `gmail_update_label` / `gmail_delete_label` | Label management |
-| `gmail_list_drafts` / `gmail_get_draft` / `gmail_update_draft` / `gmail_delete_draft` / `gmail_send_draft` | Draft management |
+| `gmail_list_drafts` / `gmail_get_draft` / `gmail_update_draft` / `gmail_delete_draft` / `gmail_send_draft` | Draft management. `gmail_update_draft` preserves the draft's verified From and thread and refuses multipart drafts; `gmail_send_draft` re-validates the stored From before sending (see [Updating and sending drafts](#updating-and-sending-drafts)) |
 | `gmail_thread_archive` / `gmail_thread_trash` / `gmail_thread_untrash` / `gmail_modify_thread` | Thread operations (`gmail_modify_thread` has the same `SPAM`→`TRASH` guard) |
 | `gmail_get_profile` | Account info |
 | `gmail_get_vacation` / `gmail_set_vacation` | Vacation responder |
@@ -536,13 +536,23 @@ Google requires a [Workspace service account with domain-wide delegation](https:
 
 ### Choosing a From address
 
-`gmail_send`, `gmail_reply`, and `gmail_draft` take an optional `from` address. `account` chooses which authenticated mailbox's credentials to use. `from` chooses the visible From address on that message. It must be that mailbox's primary address or a send-as alias whose verification status is `accepted`.
+`gmail_send`, `gmail_reply`, `gmail_draft`, and `gmail_update_draft` take an optional `from` address. `account` chooses which authenticated mailbox's credentials to use. `from` chooses the visible From address on that message. It must be that mailbox's primary address or a send-as alias whose verification status is `accepted`.
 
 A primary mailbox can send as a free "Send mail as" alias (for example `support@yourdomain`) and as verified domain aliases configured on that same account. Gmail accepts only an address that is listed and verified for the authenticated account. A catch-all recipient, or any address that merely receives mail at the domain, is not authorized for outbound mail until it is added and verified under Settings > Accounts > "Send mail as".
 
 Display name and Reply-To come from that alias's settings. There is no separate reply-to argument, and passing `from` does not change the account's default send-as address. If `from` is omitted, send and draft creation use the account default. A reply with `from` omitted is sent as an accepted non-default alias only when the inbound message was addressed to exactly one such alias (`from_source` is `inbound_recipient`). If more than one accepted alias matches, including the default alias together with another accepted alias, the reply fails and asks for `from`. Replies addressed only to the primary address, only to the default alias, or to no custom alias keep today's default sender.
 
-Results include `requested_from`, `effective_from` (read back from the message Gmail stored, not copied from the request), `sender_status` (`confirmed`, `unconfirmed`, or `unknown`), and `from_source` (`explicit`, `inbound_recipient`, or `default`).
+Results include `requested_from`, `effective_from` (read back from the message Gmail stored, not copied from the request), `sender_status` (`confirmed`, `unconfirmed`, or `unknown`), and `from_source` (`explicit`, `inbound_recipient`, `existing_draft`, or `default`).
+
+#### Updating and sending drafts
+
+`gmail_update_draft` reads the draft before writing and replaces its content with a plain-text message:
+
+- **Multipart drafts are refused.** A draft whose payload or raw `Content-Type` is `multipart/*` (for example, one with attachments) is rejected before any write, because rebuilding it as plain text would silently drop its attachments and parts. Edit it in Gmail, or create a new draft with `gmail_draft` (which accepts `attachments`) and delete the old one.
+- **`from` is preserved.** With `from` omitted, the From already stored on the draft is re-validated against the primary address and accepted send-as aliases and kept (`from_source` is `existing_draft`). If that address is no longer accepted, cannot be parsed, or the send-as list cannot be read, the update fails and asks for `from`; it never falls back to the account default. A draft with no stored From keeps the account default. Passing `from` validates and applies that alias instead (`from_source` is `explicit`).
+- **The thread is preserved**, so reply drafts stay attached to their conversation.
+
+`gmail_send_draft` re-validates the draft's stored From the same way before sending. An unknown, pending, or unparseable stored From, or a send-as lookup failure, blocks the send. Neither tool changes send-as settings.
 
 ### Re-authentication after a scope change
 

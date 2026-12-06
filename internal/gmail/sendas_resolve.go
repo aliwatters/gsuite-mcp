@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"mime"
 	"net/mail"
@@ -24,6 +25,9 @@ const (
 	FromSourceInboundRecipient = "inbound_recipient"
 	// FromSourceDefault means From is omitted and Gmail uses the account default.
 	FromSourceDefault = "default"
+	// FromSourceExistingDraft is the From header already stored on a draft,
+	// re-validated against the send-as list before the draft is updated or sent.
+	FromSourceExistingDraft = "existing_draft"
 
 	// SenderStatusConfirmed means stored Gmail metadata From matches the selected address,
 	// or Gmail stored a From when the caller left the sender implicit.
@@ -649,8 +653,39 @@ func replyRecipientAddresses(msg *gmail.Message) ([]string, error) {
 	return out, nil
 }
 
+// mailboxesFromHeaderList returns the mailbox addresses in an address-list
+// header. net/mail parses RFC 5322 group syntax and comments first; the custom
+// parser below runs only when net/mail rejects the header, so a malformed header
+// still fails closed. An empty group such as "undisclosed-recipients:;" yields no
+// mailboxes and no error.
 func mailboxesFromHeaderList(value string) ([]string, error) {
 	unfolded := unfoldRFC5322(value)
+	parser := mail.AddressParser{WordDecoder: passthroughWordDecoder()}
+	if list, err := parser.ParseList(unfolded); err == nil {
+		out := make([]string, 0, len(list))
+		for _, addr := range list {
+			if addr == nil || strings.TrimSpace(addr.Address) == "" {
+				continue
+			}
+			out = append(out, strings.TrimSpace(addr.Address))
+		}
+		return out, nil
+	}
+	return mailboxesFromHeaderListFallback(unfolded)
+}
+
+// passthroughWordDecoder decodes RFC 2047 words. Charsets the standard decoder
+// does not know (for example windows-1252) pass through as raw bytes so the
+// display name never blocks address extraction.
+func passthroughWordDecoder() *mime.WordDecoder {
+	return &mime.WordDecoder{
+		CharsetReader: func(_ string, input io.Reader) (io.Reader, error) {
+			return input, nil
+		},
+	}
+}
+
+func mailboxesFromHeaderListFallback(unfolded string) ([]string, error) {
 	var out []string
 	var malformed []string
 	for _, part := range splitAddressList(unfolded) {
@@ -799,7 +834,7 @@ func mailboxFromHeaderValue(value string) (string, error) {
 	if value == "" {
 		return "", errors.New("empty From header")
 	}
-	parser := mail.AddressParser{WordDecoder: new(mime.WordDecoder)}
+	parser := mail.AddressParser{WordDecoder: passthroughWordDecoder()}
 	if addr, err := parser.Parse(value); err == nil && addr != nil {
 		if mailbox := strings.TrimSpace(addr.Address); mailbox != "" {
 			return mailbox, nil

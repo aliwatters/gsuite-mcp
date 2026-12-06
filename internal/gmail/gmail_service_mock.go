@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
+	"mime"
 	"net/mail"
 	"slices"
 	"sort"
@@ -534,9 +535,12 @@ func (m *MockGmailService) UpdateDraft(ctx context.Context, draftID string, draf
 	}
 
 	draft.Id = draftID
-	if draft.Message != nil && draft.Message.Id == "" {
-		m.nextMessageID++
-		draft.Message.Id = fmt.Sprintf("msg-%d", m.nextMessageID)
+	if draft.Message != nil {
+		if draft.Message.Id == "" {
+			m.nextMessageID++
+			draft.Message.Id = fmt.Sprintf("msg-%d", m.nextMessageID)
+		}
+		m.recordOutboundMetadata(draft.Message)
 	}
 	m.Drafts[draftID] = draft
 	return draft, nil
@@ -575,6 +579,7 @@ func (m *MockGmailService) SendDraft(ctx context.Context, draft *gmail.Draft) (*
 	m.nextMessageID++
 	msg.Id = fmt.Sprintf("msg-%d", m.nextMessageID)
 	msg.LabelIds = []string{"SENT"}
+	m.recordOutboundMetadata(msg)
 
 	delete(m.Drafts, draft.Id)
 	m.Messages[msg.Id] = msg
@@ -885,6 +890,9 @@ func (m *MockGmailService) recordOutboundMetadata(msg *gmail.Message) {
 			msg.Payload = &gmail.MessagePart{MimeType: "text/plain"}
 		}
 		msg.Payload.Headers = headers
+		if mediaType := mockMediaType(headers); mediaType != "" {
+			msg.Payload.MimeType = mediaType
+		}
 	}
 	if m.StoredFromOverride != "" {
 		setMockHeader(msg, "From", m.StoredFromOverride)
@@ -893,6 +901,21 @@ func (m *MockGmailService) recordOutboundMetadata(msg *gmail.Message) {
 	if mockHeader(msg, "From") == "" && m.Profile != nil && m.Profile.EmailAddress != "" {
 		setMockHeader(msg, "From", m.Profile.EmailAddress)
 	}
+}
+
+// mockMediaType returns the media type from a Content-Type header, as Gmail
+// reports it in MessagePart.MimeType.
+func mockMediaType(headers []*gmail.MessagePartHeader) string {
+	for _, h := range headers {
+		if h == nil || !strings.EqualFold(h.Name, "Content-Type") {
+			continue
+		}
+		if mediaType, _, err := mime.ParseMediaType(h.Value); err == nil {
+			return mediaType
+		}
+		return strings.ToLower(strings.TrimSpace(strings.SplitN(h.Value, ";", 2)[0]))
+	}
+	return ""
 }
 
 func headersFromRaw(raw string) ([]*gmail.MessagePartHeader, error) {

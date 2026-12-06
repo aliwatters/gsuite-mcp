@@ -1,8 +1,13 @@
 package gmail
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
+	"log"
+	"net/mail"
+	"strings"
 
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -90,8 +95,12 @@ func TestableGmailGetDraft(ctx context.Context, request mcp.CallToolRequest, dep
 	return common.MarshalToolResult(result)
 }
 
-// TestableGmailUpdateDraft updates an existing draft.
+// TestableGmailUpdateDraft replaces the content of an existing plain-text draft.
+// It reads the draft before any write: multipart drafts are refused so
+// attachments are never dropped, the thread is preserved, and the stored From is
+// re-validated against the send-as list when from is omitted.
 func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	const tool = "gmail_update_draft"
 	draftID, errResult := common.RequireStringArg(request.GetArguments(), "draft_id")
 	if errResult != nil {
 		return errResult, nil
@@ -102,13 +111,53 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 		return errResult, nil
 	}
 
-	message, err := buildMessageFromArgs(request.GetArguments())
+	existing, errResult := readDraftBeforeWrite(ctx, svc, tool, draftID)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	multipart, reason, err := draftIsMultipart(existing.Message)
+	if err != nil {
+		log.Printf("gmail: %s refused draft %s: cannot inspect MIME structure: %v", tool, draftID, err)
+		return mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s before update: cannot inspect the draft MIME structure: %v", tool, draftID, err)), nil
+	}
+	if multipart {
+		log.Printf("gmail: %s refused multipart draft %s (%s)", tool, draftID, reason)
+		return mcp.NewToolResultError(fmt.Sprintf(
+			"%s refuses multipart draft %s (%s): updating it would rebuild the draft as plain text and silently drop its attachments and parts. Edit this draft in Gmail, or create a new draft with gmail_draft (which accepts attachments) and delete this one.",
+			tool, draftID, reason,
+		)), nil
+	}
+
+	var sender OutboundSender
+	if _, present := request.GetArguments()["from"]; present {
+		sender, errResult = resolveSenderForTool(ctx, request, deps, svc, false, nil)
+	} else {
+		sender, errResult = existingDraftSender(ctx, request, deps, svc, tool, draftID, existing.Message)
+	}
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	threadID := ""
+	if existing.Message != nil {
+		threadID = existing.Message.ThreadId
+	}
+	args := request.GetArguments()
+	raw, err := buildEmailMessage(EmailMessage{
+		To:      common.ParseStringArg(args, "to", ""),
+		Cc:      common.ParseStringArg(args, "cc", ""),
+		Bcc:     common.ParseStringArg(args, "bcc", ""),
+		From:    sender.FromHeader,
+		ReplyTo: sender.ReplyTo,
+		Subject: common.ParseStringArg(args, "subject", ""),
+		Body:    common.ParseStringArg(args, "body", ""),
+	})
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	draft := &gmail.Draft{Message: message}
 
-	updated, err := svc.UpdateDraft(ctx, draftID, draft)
+	updated, err := svc.UpdateDraft(ctx, draftID, &gmail.Draft{Id: draftID, Message: &gmail.Message{Raw: raw, ThreadId: threadID}})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
@@ -116,10 +165,15 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 	result := map[string]any{
 		"id":         updated.Id,
 		"message_id": "",
+		"thread_id":  threadID,
 	}
 	if updated.Message != nil {
 		result["message_id"] = updated.Message.Id
+		if updated.Message.ThreadId != "" {
+			result["thread_id"] = updated.Message.ThreadId
+		}
 	}
+	putSenderReceipt(result, ConfirmDraftSender(ctx, svc, updated.Id, sender))
 
 	return common.MarshalToolResult(result)
 }
@@ -149,8 +203,11 @@ func TestableGmailDeleteDraft(ctx context.Context, request mcp.CallToolRequest, 
 	return common.MarshalToolResult(result)
 }
 
-// TestableGmailSendDraft sends a draft.
+// TestableGmailSendDraft sends a draft after re-validating its stored From
+// header against the send-as list. A From that is no longer the primary address
+// or an accepted alias blocks the send.
 func TestableGmailSendDraft(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	const tool = "gmail_send_draft"
 	draftID, errResult := common.RequireStringArg(request.GetArguments(), "draft_id")
 	if errResult != nil {
 		return errResult, nil
@@ -161,11 +218,17 @@ func TestableGmailSendDraft(ctx context.Context, request mcp.CallToolRequest, de
 		return errResult, nil
 	}
 
-	draft := &gmail.Draft{
-		Id: draftID,
+	existing, errResult := readDraftBeforeWrite(ctx, svc, tool, draftID)
+	if errResult != nil {
+		return errResult, nil
 	}
 
-	sent, err := svc.SendDraft(ctx, draft)
+	sender, errResult := existingDraftSender(ctx, request, deps, svc, tool, draftID, existing.Message)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	sent, err := svc.SendDraft(ctx, &gmail.Draft{Id: draftID})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
@@ -175,6 +238,7 @@ func TestableGmailSendDraft(ctx context.Context, request mcp.CallToolRequest, de
 		"thread_id": sent.ThreadId,
 		"labels":    sent.LabelIds,
 	}
+	putSenderReceipt(result, ConfirmSentSender(ctx, svc, sent.Id, sender))
 
 	return common.MarshalToolResult(result)
 }
@@ -215,4 +279,133 @@ func TestableGmailDraft(ctx context.Context, request mcp.CallToolRequest, deps *
 	putSenderReceipt(result, ConfirmDraftSender(ctx, svc, created.Id, sender))
 
 	return common.MarshalToolResult(result)
+}
+
+// readDraftBeforeWrite fetches the full draft a write tool is about to change.
+// A read failure blocks the write.
+func readDraftBeforeWrite(ctx context.Context, svc GmailService, tool, draftID string) (*gmail.Draft, *mcp.CallToolResult) {
+	draft, err := svc.GetDraft(ctx, draftID, "full")
+	if err != nil {
+		log.Printf("gmail: %s cannot read draft %s before write: %v", tool, draftID, err)
+		return nil, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read the existing draft before writing: Gmail API error: %v", tool, draftID, err))
+	}
+	if draft == nil {
+		log.Printf("gmail: %s cannot read draft %s before write: Gmail returned no draft", tool, draftID)
+		return nil, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: Gmail returned no draft", tool, draftID))
+	}
+	return draft, nil
+}
+
+// existingDraftSender re-validates the From header stored on a draft. No stored
+// From keeps the account default. A stored From that cannot be parsed, is no
+// longer the primary address or an accepted alias, or cannot be checked because
+// ListSendAs failed is refused; it never falls back to the account default.
+func existingDraftSender(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailService, tool, draftID string, msg *gmail.Message) (OutboundSender, *mcp.CallToolResult) {
+	account := resolvedAccountLabel(request, deps)
+	header, err := draftHeaderValue(msg, "From")
+	if err != nil {
+		log.Printf("gmail: %s cannot read stored From on draft %s for account %s: %v", tool, draftID, accountLabel(account), err)
+		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored From header: %v", tool, draftID, err))
+	}
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return OutboundSender{FromSource: FromSourceDefault}, nil
+	}
+	address, err := mailboxFromHeaderValue(header)
+	if err != nil {
+		log.Printf("gmail: %s refused draft %s for account %s: stored From %q: %v", tool, draftID, accountLabel(account), header, err)
+		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From header %q does not identify a mailbox (%v)%s", tool, draftID, header, err, existingFromHint(tool)))
+	}
+	sender, err := ResolveOutboundSender(ctx, svc, SenderRequest{
+		Account:      account,
+		ExplicitFrom: address,
+		FromSupplied: true,
+	})
+	if err != nil {
+		log.Printf("gmail: %s refused draft %s for account %s: stored From %s failed send-as re-validation: %v", tool, draftID, accountLabel(account), address, err)
+		_, failure := senderCallResult(request, deps, OutboundSender{}, err)
+		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From %s failed send-as re-validation: %s%s", tool, draftID, address, toolResultText(failure), existingFromHint(tool)))
+	}
+	sender.RequestedFrom = ""
+	sender.FromSource = FromSourceExistingDraft
+	return sender, nil
+}
+
+func existingFromHint(tool string) string {
+	if tool == "gmail_update_draft" {
+		return "; pass from to choose a verified sender"
+	}
+	return "; set a verified From on the draft (gmail_update_draft with from, or in Gmail for multipart drafts), then send it"
+}
+
+// draftIsMultipart reports whether a draft message is multipart, from either its
+// parsed payload or its raw RFC 822 form. The reason names the evidence.
+func draftIsMultipart(msg *gmail.Message) (bool, string, error) {
+	if msg == nil {
+		return false, "", nil
+	}
+	if p := msg.Payload; p != nil {
+		if isMultipartType(p.MimeType) {
+			return true, fmt.Sprintf("payload MIME type %s", p.MimeType), nil
+		}
+		if len(p.Parts) > 0 {
+			return true, fmt.Sprintf("payload has %d MIME parts", len(p.Parts)), nil
+		}
+		for _, h := range p.Headers {
+			if h != nil && strings.EqualFold(h.Name, "Content-Type") && isMultipartType(h.Value) {
+				return true, fmt.Sprintf("Content-Type %s", strings.TrimSpace(h.Value)), nil
+			}
+		}
+	}
+	if msg.Raw == "" {
+		return false, "", nil
+	}
+	headers, err := rawMessageHeaders(msg.Raw)
+	if err != nil {
+		return false, "", err
+	}
+	if ct := headers.Get("Content-Type"); isMultipartType(ct) {
+		return true, fmt.Sprintf("raw Content-Type %s", strings.TrimSpace(ct)), nil
+	}
+	return false, "", nil
+}
+
+func isMultipartType(value string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "multipart/")
+}
+
+// draftHeaderValue returns a header from the draft payload, or from the decoded
+// raw message when the payload does not carry it.
+func draftHeaderValue(msg *gmail.Message, name string) (string, error) {
+	if msg == nil {
+		return "", nil
+	}
+	if v := messageHeaderValue(msg, name); strings.TrimSpace(v) != "" {
+		return v, nil
+	}
+	if msg.Raw == "" {
+		return "", nil
+	}
+	headers, err := rawMessageHeaders(msg.Raw)
+	if err != nil {
+		return "", err
+	}
+	return headers.Get(name), nil
+}
+
+// rawMessageHeaders decodes a Gmail base64url raw message and parses its headers.
+func rawMessageHeaders(raw string) (mail.Header, error) {
+	decoded, err := base64.URLEncoding.DecodeString(raw)
+	if err != nil {
+		var rawErr error
+		decoded, rawErr = base64.RawURLEncoding.DecodeString(raw)
+		if rawErr != nil {
+			return nil, fmt.Errorf("decode raw message: %w", err)
+		}
+	}
+	parsed, err := mail.ReadMessage(bytes.NewReader(decoded))
+	if err != nil {
+		return nil, fmt.Errorf("parse raw message headers: %w", err)
+	}
+	return parsed.Header, nil
 }

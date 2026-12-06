@@ -57,7 +57,7 @@ func TestOutgoingUnicodeSubject(t *testing.T) {
 				case "draft":
 					raw = lastGmailDraftArg(t, fixtures, "CreateDraft").Message.Raw
 				default:
-					raw = fixtures.MockService.GetLastCall().Args[1].(*gmail.Draft).Message.Raw
+					raw = lastMethodCall(t, fixtures, "UpdateDraft").Args[1].(*gmail.Draft).Message.Raw
 				}
 				assertSubject(t, raw, subject)
 			})
