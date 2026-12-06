@@ -26,7 +26,7 @@ func TestRefreshPreservesUnknownGrantWhenScopeOmitted(t *testing.T) {
 		AccessToken:  "legacy-access",
 		RefreshToken: "legacy-refresh",
 		Expiry:       time.Now().Add(-time.Hour),
-	}, nil); err != nil {
+	}, nil, ""); err != nil {
 		t.Fatalf("save legacy credential: %v", err)
 	}
 
