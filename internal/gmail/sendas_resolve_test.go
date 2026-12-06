@@ -223,10 +223,9 @@ func TestGmailSend_Rejections(t *testing.T) {
 			want: "unknown",
 		},
 		{
-			name:   "wrong account",
-			from:   "person@gmail.com",
-			want:   "wrong account",
-			unwant: "unknown",
+			name: "unknown alias on a different domain",
+			from: "support@newbrand.example",
+			want: "unknown send-as address for this account. Check whether the alias is configured or you selected the wrong account",
 		},
 		{
 			name: "malformed",

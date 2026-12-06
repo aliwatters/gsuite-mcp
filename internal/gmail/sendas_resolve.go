@@ -266,7 +266,7 @@ func sortedSendAs(in []*gmail.SendAs) []*gmail.SendAs {
 func resolveExplicitSender(account, requested, address string, aliases []*gmail.SendAs) (OutboundSender, error) {
 	match := findSendAs(aliases, address)
 	if match == nil {
-		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %s", accountLabel(account), requested, unmatchedReason(account, aliases, address))
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: unknown send-as address for this account. Check whether the alias is configured or you selected the wrong account", accountLabel(account), requested)
 	}
 	if !isAcceptedSendAs(match) {
 		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %s", accountLabel(account), requested, unverifiedReason(match.VerificationStatus))
@@ -364,31 +364,6 @@ func unverifiedReason(status string) string {
 		return "pending verification"
 	}
 	return fmt.Sprintf("pending verification (status %q)", status)
-}
-
-func unmatchedReason(account string, aliases []*gmail.SendAs, address string) string {
-	domain := emailDomain(address)
-	if domain == "" {
-		return "unknown"
-	}
-	if emailDomain(account) == domain {
-		return "unknown"
-	}
-	for _, sa := range aliases {
-		if emailDomain(sa.SendAsEmail) == domain {
-			return "unknown"
-		}
-	}
-	return "wrong account"
-}
-
-func emailDomain(email string) string {
-	email = strings.TrimSpace(email)
-	at := strings.LastIndex(email, "@")
-	if at < 0 || at == len(email)-1 {
-		return ""
-	}
-	return strings.ToLower(email[at+1:])
 }
 
 func formatFromHeader(displayName, email string) (string, error) {
