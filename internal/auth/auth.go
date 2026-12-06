@@ -209,7 +209,54 @@ type cachedTokenSource struct {
 func (c *cachedTokenSource) Token() (*oauth2.Token, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.source.Token()
+	tok, err := c.source.Token()
+	if err != nil {
+		return nil, err
+	}
+	// Return a shallow copy: oauth2.NewClient wraps this source in a
+	// ReuseTokenSource with a zero expiry delta, which writes that delta onto the
+	// token it receives. Handing out the cached pointer would let a returned
+	// client erase the pre-refresh window. The copy keeps AccessToken, Expiry and
+	// the raw Extra payload (an interface value, copied by reference).
+	cp := *tok
+	return &cp, nil
+}
+
+// refreshTimeout bounds a single token-refresh HTTP round trip so that
+// cachedTokenSource.mu is never held indefinitely by a hung token endpoint.
+const refreshTimeout = 30 * time.Second
+
+// refreshContext returns the context used by cached token sources to talk to the
+// token endpoint. It is deliberately NOT derived from any request context: a
+// cached source outlives the request that created it, and a request-bound
+// context would make every later refresh fail with "context canceled".
+func refreshContext() context.Context {
+	return context.WithValue(context.Background(), oauth2.HTTPClient, &http.Client{Timeout: refreshTimeout})
+}
+
+// refresher is a non-caching oauth2.TokenSource that exchanges the refresh token
+// for a new access token on every call. Caching (and the proactive pre-refresh
+// window) is layered on top via oauth2.ReuseTokenSourceWithExpiry. It tracks a
+// rotated refresh token so later refreshes use the newest one.
+type refresher struct {
+	cfg *oauth2.Config
+	ctx context.Context
+
+	mu           sync.Mutex
+	refreshToken string
+}
+
+func (r *refresher) Token() (*oauth2.Token, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, err := r.cfg.TokenSource(r.ctx, &oauth2.Token{RefreshToken: r.refreshToken}).Token()
+	if err != nil {
+		return nil, err
+	}
+	if t.RefreshToken != "" {
+		r.refreshToken = t.RefreshToken
+	}
+	return t, nil
 }
 
 // Manager handles OAuth2 authentication and token management.
@@ -390,8 +437,17 @@ func (m *Manager) AuthenticateDynamic(ctx context.Context) (string, error) {
 
 // saveTokenForEmail saves a new authorization grant. If the exchange response
 // omits scope, the granted scopes are the scopes requested for this exchange.
+//
+// A new grant replaces whatever credentials the cached token source was built
+// from, so the cached source is evicted after a successful save; the next
+// GetClientForEmail rebuilds it from the new grant without a restart. Refresh
+// persistence goes through saveTokenWithScopeFallback and must not evict.
 func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) error {
-	return m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes)
+	if err := m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes); err != nil {
+		return err
+	}
+	m.sources.Delete(email)
+	return nil
 }
 
 // saveTokenWithScopeFallback saves an OAuth token and retains the existing
@@ -476,59 +532,58 @@ func (m *Manager) GetClientForEmail(ctx context.Context, email string) (*http.Cl
 	}
 
 	now := time.Now()
-	tokenAge := now.Sub(token.Expiry.Add(-time.Hour)) // access tokens are 1h; age since issued
-	expiresIn := token.Expiry.Sub(now)
 
-	// Decide whether a refresh is needed before returning a client.
-	// We treat two conditions as requiring a proactive refresh:
-	//   1. Token is already expired.
-	//   2. Token expires within the pre-refresh window (default 30 min).
-	needsRefresh := !token.Expiry.IsZero() && expiresIn <= tokenPreRefreshWindow
-
-	oauth2Token := &oauth2.Token{
-		AccessToken:  token.Token,
-		RefreshToken: token.RefreshToken,
-		Expiry:       token.Expiry,
-		TokenType:    "Bearer",
-	}
-
-	// Force-refresh by backdating the expiry when within the pre-refresh window.
-	// oauth2.TokenSource only refreshes tokens with ≤10s of life (defaultExpiryDelta).
-	// Backdating makes the library treat the token as already expired and issue a
-	// refresh, realising the intended 30-min proactive window.
-	if needsRefresh {
-		oauth2Token.Expiry = time.Now().Add(-time.Second)
-		if expiresIn <= 0 {
-			log.Printf("[oauth] refresh: account=%s token_age=%s expires_in=expired — forcing refresh", email, tokenAge.Round(time.Second))
-		} else {
-			log.Printf("[oauth] refresh: account=%s token_age=%s expires_in=%s — pre-refresh (within %s window)", email, tokenAge.Round(time.Second), expiresIn.Round(time.Second), tokenPreRefreshWindow)
+	// Retrieve (or create) the per-email cached token source. On a cache hit the
+	// cached source keeps its own expiry tracking, so the proactive pre-refresh
+	// window applies on every call, not only the first one per process.
+	var cached *cachedTokenSource
+	if v, ok := m.sources.Load(email); ok {
+		cached = v.(*cachedTokenSource)
+	} else {
+		expiresIn := token.Expiry.Sub(now)
+		if !token.Expiry.IsZero() && expiresIn <= tokenPreRefreshWindow {
+			tokenAge := now.Sub(token.Expiry.Add(-time.Hour)) // access tokens are 1h; age since issued
+			if expiresIn <= 0 {
+				log.Printf("[oauth] refresh: account=%s token_age=%s expires_in=expired — forcing refresh", email, tokenAge.Round(time.Second))
+			} else {
+				log.Printf("[oauth] refresh: account=%s token_age=%s expires_in=%s — pre-refresh (within %s window)", email, tokenAge.Round(time.Second), expiresIn.Round(time.Second), tokenPreRefreshWindow)
+			}
 		}
+		oauth2Token := &oauth2.Token{
+			AccessToken:  token.Token,
+			RefreshToken: token.RefreshToken,
+			Expiry:       token.Expiry,
+			TokenType:    "Bearer",
+		}
+		// The refresh context is manager-lifetime, not request-scoped (see
+		// refreshContext). ReuseTokenSourceWithExpiry refreshes once the token is
+		// within tokenPreRefreshWindow of expiry.
+		base := &refresher{cfg: m.oauthConfig, ctx: refreshContext(), refreshToken: token.RefreshToken}
+		newCached := &cachedTokenSource{source: oauth2.ReuseTokenSourceWithExpiry(oauth2Token, base, tokenPreRefreshWindow)}
+		// LoadOrStore avoids a TOCTOU race: if two goroutines miss simultaneously,
+		// only one source is stored and the loser adopts it.
+		actual, _ := m.sources.LoadOrStore(email, newCached)
+		cached = actual.(*cachedTokenSource)
 	}
-
-	// Retrieve (or create) the per-email cached token source.
-	// LoadOrStore is used to avoid a TOCTOU race: two goroutines that both miss
-	// the cache simultaneously will both attempt to store; only one wins and the
-	// loser discards its newly-constructed source.
-	rawSrc := m.oauthConfig.TokenSource(ctx, oauth2Token)
-	newCached := &cachedTokenSource{source: rawSrc}
-	actual, _ := m.sources.LoadOrStore(email, newCached)
-	cached := actual.(*cachedTokenSource)
 
 	newToken, err := cached.Token()
 	if err != nil {
+		// Evict only the source that failed so a newer concurrently-stored entry
+		// is never clobbered; the next call rebuilds from the credential file.
+		evicted := m.sources.CompareAndDelete(email, cached)
 		// Classify invalid_grant / token expired errors so callers can surface
 		// a clean re-auth instruction instead of a raw oauth2 error string.
 		if isAuthExpiredError(err) {
-			log.Printf("[oauth] refresh: account=%s result=failure(invalid_grant) — re-auth required", email)
-			// Evict the stale cached source so the next auth attempt starts fresh.
-			m.sources.Delete(email)
+			log.Printf("[oauth] refresh: account=%s result=failure(invalid_grant) evicted_cached_source=%t — re-auth required: %v", email, evicted, err)
 			return nil, m.authExpiredError(email, err)
 		}
-		log.Printf("[oauth] refresh: account=%s result=failure(%v)", email, err)
+		log.Printf("[oauth] refresh: account=%s result=failure evicted_cached_source=%t: %v", email, evicted, err)
 		return nil, fmt.Errorf("refreshing token for %s: %w", email, err)
 	}
 
-	if newToken.AccessToken != token.Token {
+	// Persist only a token newer than what is on disk, so a stale cached token
+	// never overwrites a fresher credential written by another process.
+	if newToken.AccessToken != token.Token && (newToken.Expiry.IsZero() || newToken.Expiry.After(token.Expiry)) {
 		newExpiresIn := newToken.Expiry.Sub(now)
 		log.Printf("[oauth] refresh: account=%s result=success new_expires_in=%s", email, newExpiresIn.Round(time.Second))
 		if err := m.saveTokenWithScopeFallback(email, newToken, token.Scopes); err != nil {
