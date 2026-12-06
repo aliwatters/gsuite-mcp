@@ -23,7 +23,29 @@ const (
 
 	insufficientScopeReason = "ACCESS_TOKEN_SCOPE_INSUFFICIENT"
 	scopesNotRecorded       = "\x00"
+
+	// ScopeProvenanceGranted means Scopes came from the scope field of a Google
+	// token response.
+	ScopeProvenanceGranted = "granted"
+	// ScopeProvenanceRequestedAssumed means a new grant response omitted scope,
+	// so Scopes is the list that was requested, not a confirmed grant.
+	ScopeProvenanceRequestedAssumed = "requested-assumed"
+	// ScopeProvenanceUnknown means the origin of Scopes is not recorded. Legacy
+	// credentials without a scope_provenance field are treated this way.
+	ScopeProvenanceUnknown = "unknown"
 )
+
+// normalizeScopeProvenance maps a stored provenance value to one of the three
+// known values. Empty (legacy) and unrecognized values become unknown so they
+// are never reported as a confirmed grant.
+func normalizeScopeProvenance(p string) string {
+	switch p {
+	case ScopeProvenanceGranted, ScopeProvenanceRequestedAssumed:
+		return p
+	default:
+		return ScopeProvenanceUnknown
+	}
+}
 
 // safeAccountArg is the account text that may be appended to a re-auth command.
 // Emails and simple labels match. Shell metacharacters do not.
@@ -63,15 +85,19 @@ func LogMissingScopesForStoredAccounts() {
 	}
 	for _, email := range emails {
 		if _, loadErr := loadTokenFromFile(email); loadErr != nil {
-			log.Printf("[oauth] missing-scope check: account=%s load failed: %v", email, loadErr)
+			// loadErr is never logged verbatim: a malformed credential file can make
+			// the decoder echo token content. Log only the account and a category.
+			log.Printf("[oauth] missing-scope check: account=%q load failed: %s", email, credentialLoadFailureSummary(loadErr))
 		}
 	}
 }
 
 // logMissingGrantedScopes logs scopes that granted does not include.
 // granted empty means the token did not record scopes; that is logged once
-// per account. Token values are never included.
-func logMissingGrantedScopes(account string, granted []string) {
+// per account. A recorded list whose provenance is not "granted" (including
+// legacy credentials with no provenance) is reported as unconfirmed, never as
+// complete. Token values are never included.
+func logMissingGrantedScopes(account string, granted []string, provenance string) {
 	if account == "" {
 		log.Printf("[oauth] missing-scope check: account label empty — skipped")
 		return
@@ -81,21 +107,32 @@ func logMissingGrantedScopes(account string, granted []string) {
 			return
 		}
 		loggedMissingScopes.Store(account, scopesNotRecorded)
-		log.Printf("[oauth] account=%s granted scopes not recorded — cannot compare with requested scopes", account)
+		log.Printf("[oauth] account=%q granted scopes not recorded — cannot compare with requested scopes", account)
 		return
 	}
 
+	provenance = normalizeScopeProvenance(provenance)
 	missing := MissingScopes(granted)
 	if len(missing) == 0 {
-		loggedMissingScopes.Delete(account)
+		if provenance == ScopeProvenanceGranted {
+			loggedMissingScopes.Delete(account)
+			return
+		}
+		key := "unconfirmed:" + provenance
+		if prev, ok := loggedMissingScopes.Load(account); ok && prev.(string) == key {
+			return
+		}
+		loggedMissingScopes.Store(account, key)
+		log.Printf("[oauth] account=%q scope_provenance=%s recorded scopes are not confirmed as granted by Google — cannot verify they are complete", account, provenance)
 		return
 	}
 	joined := strings.Join(missing, ",")
-	if prev, ok := loggedMissingScopes.Load(account); ok && prev.(string) == joined {
+	key := joined + "|" + provenance
+	if prev, ok := loggedMissingScopes.Load(account); ok && prev.(string) == key {
 		return
 	}
-	loggedMissingScopes.Store(account, joined)
-	log.Printf("[oauth] account=%q missing_scopes=%s — run: %s", account, joined, reauthCommand(account))
+	loggedMissingScopes.Store(account, key)
+	log.Printf("[oauth] account=%q scope_provenance=%s missing_scopes=%s — %s", account, provenance, joined, reauthGuidance(account))
 }
 
 // grantedScopes reads the space-delimited scope list from an OAuth token
@@ -151,7 +188,8 @@ func InsufficientScopeMessage(account, missingScope string, err error) (string, 
 	if sharing {
 		return msg + sendAsAdminGuidance, true
 	}
-	return msg + "Run: " + reauthCommand(account), true
+	guidance := reauthGuidance(account)
+	return msg + strings.ToUpper(guidance[:1]) + guidance[1:], true
 }
 
 // isDomainWideDelegationOnly reports whether err is Gmail's HTTP 403 for a
@@ -185,6 +223,18 @@ func reauthCommand(account string) string {
 		return "gsuite-mcp auth"
 	}
 	return "gsuite-mcp auth " + account
+}
+
+// reauthGuidance is the full re-auth instruction. `gsuite-mcp auth` takes over
+// the OAuth callback port and can terminate a running MCP server, so the server
+// is stopped first; the browser sign-in must use the named account. An account
+// that is not safe to echo is replaced by a generic description.
+func reauthGuidance(account string) string {
+	who := "the account that needs the scope"
+	if account != "" && safeAccountArg.MatchString(account) {
+		who = account
+	}
+	return "stop any running gsuite-mcp MCP server first (gsuite-mcp auth can terminate it), then sign in as " + who + " with: " + reauthCommand(account)
 }
 
 func isInsufficientScope(err error) bool {

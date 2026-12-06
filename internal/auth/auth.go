@@ -186,13 +186,17 @@ var DefaultScopes = []string{
 
 // Token represents a stored OAuth token with metadata.
 type Token struct {
-	Token        string    `json:"token"`
-	RefreshToken string    `json:"refresh_token"`
-	TokenURI     string    `json:"token_uri"`
-	ClientID     string    `json:"client_id"`
-	ClientSecret string    `json:"client_secret"`
-	Scopes       []string  `json:"scopes"`
-	Expiry       time.Time `json:"expiry"`
+	Token        string   `json:"token"`
+	RefreshToken string   `json:"refresh_token"`
+	TokenURI     string   `json:"token_uri"`
+	ClientID     string   `json:"client_id"`
+	ClientSecret string   `json:"client_secret"`
+	Scopes       []string `json:"scopes"`
+	// ScopeProvenance records where Scopes came from: ScopeProvenanceGranted,
+	// ScopeProvenanceRequestedAssumed or ScopeProvenanceUnknown. Credentials
+	// written before this field existed have it empty and are treated as unknown.
+	ScopeProvenance string    `json:"scope_provenance,omitempty"`
+	Expiry          time.Time `json:"expiry"`
 }
 
 // cachedTokenSource wraps an oauth2.TokenSource with a per-email mutex so that
@@ -443,7 +447,7 @@ func (m *Manager) AuthenticateDynamic(ctx context.Context) (string, error) {
 // GetClientForEmail rebuilds it from the new grant without a restart. Refresh
 // persistence goes through saveTokenWithScopeFallback and must not evict.
 func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) error {
-	if err := m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes); err != nil {
+	if err := m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes, ScopeProvenanceRequestedAssumed); err != nil {
 		return err
 	}
 	m.sources.Delete(email)
@@ -452,8 +456,10 @@ func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) err
 
 // saveTokenWithScopeFallback saves an OAuth token and retains the existing
 // refresh token when the response omits it. Refresh callers provide the
-// recorded grant, which can be unknown for an older credential.
-func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.Token, fallbackScopes []string) error {
+// recorded grant and its provenance, which can be unknown for an older
+// credential. When the response lists scopes the provenance is "granted";
+// otherwise fallbackProvenance is kept and never upgraded to "granted".
+func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.Token, fallbackScopes []string, fallbackProvenance string) error {
 	if err := config.ValidateAccount(email); err != nil {
 		return fmt.Errorf("invalid account %q: %w", email, err)
 	}
@@ -490,18 +496,24 @@ func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.T
 	}
 
 	scopes := grantedScopes(oauth2Token)
+	provenance := ScopeProvenanceGranted
 	if len(scopes) == 0 {
 		scopes = fallbackScopes
+		provenance = normalizeScopeProvenance(fallbackProvenance)
+		if len(scopes) == 0 {
+			provenance = ScopeProvenanceUnknown
+		}
 	}
 
 	token := &Token{
-		Token:        oauth2Token.AccessToken,
-		RefreshToken: refreshToken,
-		TokenURI:     m.oauthConfig.Endpoint.TokenURL,
-		ClientID:     m.oauthConfig.ClientID,
-		ClientSecret: m.oauthConfig.ClientSecret,
-		Scopes:       scopes,
-		Expiry:       oauth2Token.Expiry,
+		Token:           oauth2Token.AccessToken,
+		RefreshToken:    refreshToken,
+		TokenURI:        m.oauthConfig.Endpoint.TokenURL,
+		ClientID:        m.oauthConfig.ClientID,
+		ClientSecret:    m.oauthConfig.ClientSecret,
+		Scopes:          scopes,
+		ScopeProvenance: provenance,
+		Expiry:          oauth2Token.Expiry,
 	}
 
 	data, err := json.MarshalIndent(token, "", "  ")
@@ -586,7 +598,7 @@ func (m *Manager) GetClientForEmail(ctx context.Context, email string) (*http.Cl
 	if newToken.AccessToken != token.Token && (newToken.Expiry.IsZero() || newToken.Expiry.After(token.Expiry)) {
 		newExpiresIn := newToken.Expiry.Sub(now)
 		log.Printf("[oauth] refresh: account=%s result=success new_expires_in=%s", email, newExpiresIn.Round(time.Second))
-		if err := m.saveTokenWithScopeFallback(email, newToken, token.Scopes); err != nil {
+		if err := m.saveTokenWithScopeFallback(email, newToken, token.Scopes, token.ScopeProvenance); err != nil {
 			log.Printf("[oauth] warning: failed to save refreshed token for %s: %v", email, err)
 		}
 	}
@@ -701,6 +713,7 @@ func loadTokenViaCmd(email, cmd string) (*Token, error) {
 		token.ClientSecret = existing.ClientSecret
 		if existing.RefreshToken == refreshToken {
 			token.Scopes = existing.Scopes
+			token.ScopeProvenance = existing.ScopeProvenance
 		}
 	}
 
@@ -721,10 +734,12 @@ func loadTokenFromFile(email string) (*Token, error) {
 
 	var token Token
 	if err := json.Unmarshal(data, &token); err != nil {
-		return nil, fmt.Errorf("parsing credentials for %s: %w", email, err)
+		// The decoder error can echo credential text (for example a malformed
+		// expiry), so only a sanitized category and field name leave this function.
+		return nil, newCredentialParseError(email, data)
 	}
 
-	logMissingGrantedScopes(email, token.Scopes)
+	logMissingGrantedScopes(email, token.Scopes, token.ScopeProvenance)
 	return &token, nil
 }
 
