@@ -410,6 +410,26 @@ func TestGmailSend_DisplayNameEncoding(t *testing.T) {
 
 	fx = NewGmailTestFixtures()
 	seedMailbox(fx.MockService)
+	display := strings.Repeat(`Café, Inc. "West" + Tokyo (東京)  `, 3) + "Ops"
+	fx.MockService.SendAs["support@example.com"].DisplayName = display
+	result, err = TestableGmailSend(t.Context(), makeRequest(map[string]any{
+		"to": "recipient@example.com", "body": "Body", "from": "support@example.com",
+	}), fx.Deps)
+	requireToolSuccess(t, result, err)
+	raw = decodeRawEmail(t, lastGmailMessageArg(t, fx, "SendMessage").Raw)
+	from := rawHeaders(t, raw).Get("From")
+	phrase, _, _ := strings.Cut(from, " <support@example.com>")
+	for _, word := range strings.Fields(phrase) {
+		if len(word) > 75 || !strings.HasPrefix(word, fromWordPrefix) || strings.ContainsAny(word, `,."()`) {
+			t.Fatalf("invalid Q-encoded phrase word %q", word)
+		}
+	}
+	if name, address := decodedMailbox(t, from); name != display || address != "support@example.com" {
+		t.Fatalf("decoded From name=%q address=%q", name, address)
+	}
+
+	fx = NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
 	fx.MockService.SendAs["billing@example.com"].DisplayName = `Support, "Inc"`
 	result, err = TestableGmailSend(t.Context(), makeRequest(map[string]any{
 		"to":   "recipient@example.com",
@@ -436,6 +456,12 @@ func TestGmailSend_DisplayNameEncoding(t *testing.T) {
 	name, address = decodedMailbox(t, rawHeaders(t, raw).Get("From"))
 	if name != strings.Repeat("会議", 40) || address != "support@example.com" {
 		t.Fatalf("folded From name len=%d address=%q", len(name), address)
+	}
+}
+
+func TestFormatFromHeaderRejectsDisplayNameTrailingControl(t *testing.T) {
+	if _, err := formatFromHeader("Support\r\n", "support@example.com"); err == nil {
+		t.Fatal("display name containing CRLF was accepted")
 	}
 }
 

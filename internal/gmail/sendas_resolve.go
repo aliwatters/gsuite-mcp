@@ -318,17 +318,14 @@ func senderFromAlias(account, requested string, sa *gmail.SendAs, source string)
 	if err != nil {
 		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %w", accountLabel(account), sa.SendAsEmail, err)
 	}
-	replyTo := strings.TrimSpace(sa.ReplyToAddress)
-	if replyTo != "" {
-		if err := validateHeaderValue("reply-to", replyTo); err != nil {
-			return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %w", accountLabel(account), sa.SendAsEmail, err)
-		}
+	if err := validateHeaderValue("reply-to", sa.ReplyToAddress); err != nil {
+		return OutboundSender{}, fmt.Errorf("authenticated account %s cannot send as %s: %w", accountLabel(account), sa.SendAsEmail, err)
 	}
 	return OutboundSender{
 		RequestedFrom: requested,
 		Address:       sa.SendAsEmail,
 		DisplayName:   sa.DisplayName,
-		ReplyTo:       replyTo,
+		ReplyTo:       strings.TrimSpace(sa.ReplyToAddress),
 		FromHeader:    header,
 		FromSource:    source,
 	}, nil
@@ -395,25 +392,24 @@ func emailDomain(email string) string {
 }
 
 func formatFromHeader(displayName, email string) (string, error) {
+	if err := validateHeaderValue("from", email); err != nil {
+		return "", err
+	}
 	email = strings.TrimSpace(email)
 	if email == "" {
 		return "", fmt.Errorf("invalid from: address is empty")
 	}
-	if err := validateHeaderValue("from", email); err != nil {
-		return "", err
-	}
 	if _, err := mail.ParseAddress(email); err != nil {
 		return "", fmt.Errorf("invalid from: %q is not an email address", email)
-	}
-	displayName = strings.TrimSpace(displayName)
-	if displayName == "" {
-		return email, nil
 	}
 	if err := validateHeaderValue("from display name", displayName); err != nil {
 		return "", err
 	}
+	if strings.TrimSpace(displayName) == "" {
+		return email, nil
+	}
 	if headerHasNonASCII(displayName) {
-		encoded := mime.QEncoding.Encode("utf-8", displayName)
+		encoded := encodeFromDisplayName(displayName)
 		formatted := encoded + " <" + email + ">"
 		if err := validateHeaderValue("from", formatted); err != nil {
 			return "", err
@@ -438,11 +434,50 @@ func headerHasNonASCII(s string) bool {
 
 const unicodeASCIIMax = 127
 
+const (
+	fromWordPrefix = "=?utf-8?q?"
+	fromWordSuffix = "?="
+)
+
+// encodeFromDisplayName uses the RFC 2047 Q alphabet for address phrases.
+// Each word stays within 75 bytes and ends on a UTF-8 character boundary.
+func encodeFromDisplayName(name string) string {
+	const hex = "0123456789ABCDEF"
+	var words strings.Builder
+	words.WriteString(fromWordPrefix)
+	wordLen := len(fromWordPrefix) + len(fromWordSuffix)
+	for _, char := range name {
+		var buffer [12]byte // One four-byte UTF-8 character encoded as =XX per byte.
+		encoded := buffer[:0]
+		charBytes := string(char)
+		for i := range len(charBytes) {
+			b := charBytes[i]
+			switch {
+			case b == ' ':
+				encoded = append(encoded, '_')
+			case b >= 'A' && b <= 'Z', b >= 'a' && b <= 'z', b >= '0' && b <= '9', strings.IndexByte("!*+-/", b) >= 0:
+				encoded = append(encoded, b)
+			default:
+				encoded = append(encoded, '=', hex[b>>4], hex[b&15])
+			}
+		}
+		if wordLen+len(encoded) > 75 {
+			words.WriteString(fromWordSuffix + " " + fromWordPrefix)
+			wordLen = len(fromWordPrefix) + len(fromWordSuffix)
+		}
+		words.Write(encoded)
+		wordLen += len(encoded)
+	}
+	words.WriteString(fromWordSuffix)
+	return words.String()
+}
+
 func foldEncodedHeader(value string) string {
-	if !strings.Contains(value, "=?") {
+	display, address, ok := strings.Cut(value, " <")
+	if !ok || !strings.HasPrefix(display, fromWordPrefix) || !strings.HasSuffix(display, fromWordSuffix) {
 		return value
 	}
-	return strings.ReplaceAll(value, " ", "\r\n ")
+	return strings.ReplaceAll(display, " ", "\r\n ") + "\r\n <" + address
 }
 
 func replyRecipientAddresses(msg *gmail.Message) ([]string, error) {
