@@ -189,12 +189,16 @@ func TestableGmailModifyMessage(ctx context.Context, request mcp.CallToolRequest
 		return errResult, nil
 	}
 
+	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
+	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
+		return errResult, nil
+	}
+
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
 	return modifyMessageLabels(ctx, svc, request, addLabels, removeLabels)
 }
 
@@ -205,12 +209,16 @@ func TestableGmailModifyThread(ctx context.Context, request mcp.CallToolRequest,
 		return errResult, nil
 	}
 
+	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
+	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
+		return errResult, nil
+	}
+
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
 	modifyRequest := &gmail.ModifyThreadRequest{
 		AddLabelIds:    addLabels,
 		RemoveLabelIds: removeLabels,
@@ -231,12 +239,16 @@ func TestableGmailBatchModify(ctx context.Context, request mcp.CallToolRequest, 
 		return errResult, nil
 	}
 
+	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
+	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
+		return errResult, nil
+	}
+
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
 	req := &gmail.BatchModifyMessagesRequest{
 		Ids:            ids,
 		AddLabelIds:    addLabels,
