@@ -13,6 +13,9 @@ import (
 // GmailMessageReader provides read access to Gmail messages.
 type GmailMessageReader interface {
 	ListMessages(ctx context.Context, query string, maxResults int64, pageToken string) (*gmail.ListMessagesResponse, error)
+	// ListMessagesForExport lists one page of message IDs for gmail_export,
+	// with explicit control over whether SPAM and TRASH are included.
+	ListMessagesForExport(ctx context.Context, query string, includeSpamTrash bool, maxResults int64, pageToken string) (*gmail.ListMessagesResponse, error)
 	GetMessage(ctx context.Context, messageID, format string) (*gmail.Message, error)
 	GetAttachment(ctx context.Context, messageID, attachmentID string) (*gmail.MessagePartBody, error)
 }
@@ -113,6 +116,14 @@ func NewRealGmailService(service *gmail.Service) *RealGmailService {
 
 func (s *RealGmailService) ListMessages(ctx context.Context, query string, maxResults int64, pageToken string) (*gmail.ListMessagesResponse, error) {
 	call := s.service.Users.Messages.List(common.GmailUserMe).Q(query).MaxResults(maxResults)
+	if pageToken != "" {
+		call = call.PageToken(pageToken)
+	}
+	return call.Context(ctx).Do()
+}
+
+func (s *RealGmailService) ListMessagesForExport(ctx context.Context, query string, includeSpamTrash bool, maxResults int64, pageToken string) (*gmail.ListMessagesResponse, error) {
+	call := s.service.Users.Messages.List(common.GmailUserMe).Q(query).MaxResults(maxResults).IncludeSpamTrash(includeSpamTrash)
 	if pageToken != "" {
 		call = call.PageToken(pageToken)
 	}

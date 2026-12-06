@@ -45,8 +45,8 @@ gsuite-mcp auth personal
 
 ## Tools Overview
 
-### Gmail (47 tools)
-Full inbox management: search, read, send, reply, archive, trash, labels, filters, drafts, threads, batch operations, vacation responder, send-as aliases, delegation.
+### Gmail (54 tools)
+Full inbox management: search, read, send, reply, archive, trash, labels, filters, drafts, threads, batch operations, raw `.eml` export, vacation responder, send-as aliases, delegation.
 
 ### Calendar (12 tools)
 Complete calendar control: list events, create/update/delete, recurring events, free/busy queries, Google Meet integration.
@@ -138,6 +138,7 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 | `gmail_get_attachment` | Download attachment as base64 data |
 | `gmail_list_attachments` | List downloadable attachments on a message (`part_id` is the stable handle) |
 | `gmail_download_attachment` | Save a message attachment to a local file (select by `part_id`) |
+| `gmail_export` | Archive messages as raw `.eml` files into a new private directory with `index.jsonl` and a SHA-256 `MANIFEST.json` (see [Exporting mail](#exporting-mail)) |
 | `gmail_list_filters` / `gmail_create_filter` / `gmail_delete_filter` | Filter management |
 | `gmail_create_label` / `gmail_update_label` / `gmail_delete_label` | Label management |
 | `gmail_list_drafts` / `gmail_get_draft` / `gmail_update_draft` / `gmail_delete_draft` / `gmail_send_draft` | Draft management |
@@ -369,6 +370,41 @@ file. Earlier tokens keep working — `gmail_download_attachment` passes an
 `attachment_id` it does not recognise straight to the Gmail API rather than rejecting
 it — but `part_id` is what you can hold on to and compare. When a message has exactly
 one attachment, both selectors can be omitted.
+
+</details>
+
+<details>
+<summary>Exporting mail</summary>
+
+<a id="exporting-mail"></a>
+
+`gmail_export` archives messages byte-for-byte as raw RFC 822 `.eml` files:
+
+```
+gmail_export({"query": "from:billing@example.com", "output_dir": "~/exports/billing-2026", "account": "work"})
+gmail_export({"thread_ids": ["18c2..."], "message_ids": ["18c3..."], "expand_threads": false, "output_dir": "/abs/path/new-dir"})
+```
+
+- `output_dir` must be absolute (or start with `~/`), must not exist yet, and its parent
+  must exist. It is created exclusively with `0700` permissions; every write is confined
+  beneath it, so an existing directory, a symlink at that path, or a concurrent export to
+  the same path is refused.
+- Selectors (`query`, `message_ids`, `thread_ids`) are unioned and de-duplicated; at least
+  one is required. All query pages are read (at most 50000 messages per export).
+  `expand_threads` (default `true`) adds the rest of each matched conversation.
+  `include_spam_trash` (default `false`) controls whether Spam and Trash messages found by
+  the query or thread expansion are included; explicit `message_ids` are always exported.
+  Both booleans reject non-boolean values.
+- Layout: `messages/<UTC YYYY>/<id>.eml` (`0600`), `index.jsonl` (one line per message,
+  sorted by id: `id`, `thread_id`, `internal_date`, `labels`, `path`, `size`, `sha256`),
+  and `MANIFEST.json` (relative path, size and SHA-256 of every `.eml` and `index.jsonl`,
+  plus `file_count` and `size_bytes`).
+- `MANIFEST.json` is published last, atomically, and only when discovery and every write
+  succeeded. Without it, the directory is a partial archive: the tool result has
+  `complete: false` and per-item errors, is flagged as an error, and `gsuite-mcp call`
+  exits non-zero.
+- The result is a summary only (counts, bytes, date range, errors); no mail content is
+  returned. `mbox` output is not supported yet.
 
 </details>
 

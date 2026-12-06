@@ -75,8 +75,14 @@ func TestInsufficientScopeMessage(t *testing.T) {
 	if !strings.Contains(msg, ScopeGmailSettingsBasic) {
 		t.Errorf("message missing scope: %s", msg)
 	}
-	if !strings.Contains(msg, "gsuite-mcp auth support@example.com") {
+	if !strings.Contains(msg, "with: gsuite-mcp auth support@example.com") {
 		t.Errorf("message missing re-auth command: %s", msg)
+	}
+	if !strings.Contains(msg, "Stop any running gsuite-mcp MCP server first") {
+		t.Errorf("message does not tell the user to stop a running MCP server: %s", msg)
+	}
+	if !strings.Contains(msg, "sign in as support@example.com") {
+		t.Errorf("message does not tell the user which account to sign in as: %s", msg)
 	}
 	if strings.Contains(msg, "Gmail API error") {
 		t.Errorf("actionable error still looks like a raw API error: %s", msg)
@@ -113,10 +119,10 @@ func TestInsufficientScopeMessage(t *testing.T) {
 	if strings.Contains(msg, "bad;rm") || strings.Contains(msg, "rm -rf") {
 		t.Fatalf("unsafe account text leaked into the error: %s", msg)
 	}
-	if !strings.Contains(msg, "Run: gsuite-mcp auth") {
+	if !strings.HasSuffix(msg, "with: gsuite-mcp auth") {
 		t.Fatalf("expected bare re-auth command: %s", msg)
 	}
-	if strings.Contains(msg, "gsuite-mcp auth ") {
+	if strings.Contains(msg, "gsuite-mcp auth bad") {
 		t.Fatalf("unsafe account was appended to the command: %s", msg)
 	}
 }
@@ -142,7 +148,7 @@ func TestSaveTokenForEmail_PreservesGrantedScopesWhenRefreshOmitsScope(t *testin
 		RefreshToken: "",
 		Expiry:       time.Now().Add(time.Hour),
 	}
-	if err := m.saveTokenWithScopeFallback(email, refreshed, grantedScopes(initial)); err != nil {
+	if err := m.saveTokenWithScopeFallback(email, refreshed, grantedScopes(initial), ScopeProvenanceGranted); err != nil {
 		t.Fatalf("refresh save: %v", err)
 	}
 
@@ -271,13 +277,13 @@ func TestLogMissingGrantedScopes_QuotesUnsafeAccountLabel(t *testing.T) {
 
 	account := "backup (old)@example.com"
 	t.Cleanup(func() { loggedMissingScopes.Delete(account) })
-	logMissingGrantedScopes(account, []string{ScopeGmailSettingsBasic})
+	logMissingGrantedScopes(account, []string{ScopeGmailSettingsBasic}, ScopeProvenanceGranted)
 
 	logged := buf.String()
 	if !strings.Contains(logged, `account="backup (old)@example.com"`) {
 		t.Errorf("account label not quoted: %s", logged)
 	}
-	if strings.Contains(logged, "gsuite-mcp auth backup") || !strings.Contains(logged, "run: gsuite-mcp auth\n") {
+	if strings.Contains(logged, "gsuite-mcp auth backup") || !strings.Contains(logged, "with: gsuite-mcp auth\n") {
 		t.Errorf("unsafe label copied into the suggested command: %s", logged)
 	}
 }
@@ -310,7 +316,7 @@ func TestLogMissingScopesForStoredAccounts_LogsLoadFailure(t *testing.T) {
 	if strings.Contains(logged, secret) {
 		t.Fatal("load-failure log contained token material")
 	}
-	if !strings.Contains(logged, "account="+badEmail) || !strings.Contains(logged, "load failed") {
+	if !strings.Contains(logged, `account="`+badEmail+`"`) || !strings.Contains(logged, "load failed") {
 		t.Fatal("expected a logged load failure for the unreadable token")
 	}
 }
