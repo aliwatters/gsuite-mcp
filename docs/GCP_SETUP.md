@@ -3,6 +3,8 @@
 Step-by-step guide to creating and configuring a Google Cloud Platform project for gsuite-mcp. This guide reflects the current GCP Console UI as of 2026.
 
 > **Already have a GCP project?** Skip to [Step 3: Enable APIs](#step-3-enable-the-required-apis) to make sure all required APIs are enabled.
+>
+> **Adding a Workspace user to that project?** Use [Adding Another Workspace Account](ADDING_WORKSPACE_ACCOUNT.md). Do not create a second OAuth client.
 
 ---
 
@@ -238,22 +240,17 @@ This will:
 
 ### Multiple Accounts
 
-Run `gsuite-mcp auth` while signed into different Google accounts to add multiple accounts:
+To add another Google account, especially a Workspace user on the OAuth client you already created, follow **[Adding Another Workspace Account](ADDING_WORKSPACE_ACCOUNT.md)**.
 
 ```bash
-# First account
-gsuite-mcp auth
-# Sign in as alice@gmail.com
-
-# Second account (open an incognito window or sign out first)
-gsuite-mcp auth
-# Sign in as bob@company.com
+gsuite-mcp auth name@your-domain.example
+gsuite-mcp accounts
 ```
 
-Then use the `account` parameter in tool calls:
+`gsuite-mcp auth <email>` writes credentials only when Google consents as that email. A different consent is refused: nothing is saved for the other account, and the default account is left unchanged. `gsuite-mcp accounts` shows the address that actually connected. Pass `account` on every tool call:
 
 ```json
-{"query": "is:unread", "account": "alice@gmail.com"}
+{"query": "is:unread", "account": "name@your-domain.example"}
 ```
 
 ---
@@ -280,11 +277,16 @@ If anything fails, the output includes specific fix instructions.
 
 ### "access_denied" / "not completed verification"
 
-**Cause**: Your app is in "Testing" mode and you are not listed as a test user.
+**Cause**: The app is External and in Testing, and the exact account is not a test user; the audience is Internal and the user is outside that organization; or a Workspace admin blocked the app.
 
-**Fix**: Either:
-- Add your email as a test user: [OAuth consent screen](https://console.cloud.google.com/apis/credentials/consent) > Test users > Add users
-- Or publish the app: [Google Auth Platform](https://console.cloud.google.com/auth/overview) > Publish App
+Google's missing-test-user **Error 403: access_denied** page often stays on the consent screen and never redirects to the localhost callback. That browser-only block is not something gsuite-mcp can detect. The command times out with no callback, which is not by itself a diagnosis. See **[Adding Another Workspace Account](ADDING_WORKSPACE_ACCOUNT.md)**.
+
+When Google does redirect to the callback, the terminal repeats the original `error` and `error_description`. It names an admin-policy block, a Testing/test-user or audience block, or a cancelled consent only when those parameters distinguish the case.
+
+**Fix**:
+- Add the exact email as a test user: [Audience](https://console.cloud.google.com/auth/audience) → Test users → Add users
+- Or, for an admin-policy block, trust the OAuth client ID in the Workspace admin console
+- Publishing the app is a separate decision ([#209](https://github.com/aliwatters/gsuite-mcp/issues/209)). This page does not publish it for you: [Google Auth Platform](https://console.cloud.google.com/auth/overview)
 
 ### "redirect_uri_mismatch"
 

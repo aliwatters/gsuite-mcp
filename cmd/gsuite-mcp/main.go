@@ -55,7 +55,7 @@ func main() {
 			runInit()
 			return
 		case "auth":
-			runAuth()
+			runAuth(os.Args[2:])
 			return
 		case "accounts":
 			runAccounts()
@@ -343,7 +343,7 @@ func printUsage() {
 Usage:
   %s              Start MCP server (for Claude/AI integration)
   %s init         Create initial configuration
-  %s auth         Authenticate a Google account (opens browser)
+  %s auth [email] Authenticate a Google account (opens browser; email is checked after consent)
   %s accounts     List authenticated accounts
   %s check        Verify setup (config, tokens, API access)
   %s call <tool> --account <email> (--args '<json>' | --args-file <path>)
@@ -404,9 +404,35 @@ func runInit() {
 	fmt.Printf("3. Run '%s auth' to authenticate your Google account\n", serverName)
 }
 
-// runAuth authenticates a Google account using dynamic OAuth flow.
-// No pre-configuration required - just opens browser and saves credentials by email.
-func runAuth() {
+// parseAuthTarget reads the optional email for `gsuite-mcp auth [email]`.
+// The email is the account that must consent. It is not a client secret.
+func parseAuthTarget(args []string) (string, error) {
+	switch len(args) {
+	case 0:
+		return "", nil
+	case 1:
+		if strings.HasPrefix(args[0], "-") {
+			return "", fmt.Errorf("usage: %s auth [email]", serverName)
+		}
+		if err := config.ValidateAccount(args[0]); err != nil {
+			return "", err
+		}
+		return args[0], nil
+	default:
+		return "", fmt.Errorf("usage: %s auth [email]", serverName)
+	}
+}
+
+// runAuth authenticates a Google account using the local OAuth callback.
+// An optional email preselects that account and refuses a different consent
+// without saving credentials or changing the default account.
+func runAuth(args []string) {
+	expected, err := parseAuthTarget(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
 	mgr, err := auth.NewManager()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -414,13 +440,14 @@ func runAuth() {
 	}
 
 	ctx := context.Background()
-	email, err := mgr.AuthenticateDynamic(ctx)
+	email, err := mgr.AuthenticateAccount(ctx, expected)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Authentication error: %v\n", err)
 		os.Exit(1)
 	}
 
 	fmt.Printf("Successfully authenticated: %s\n", email)
+	fmt.Printf("Confirm the connected address with '%s accounts'.\n", serverName)
 }
 
 // accountInfo holds per-account display information for the accounts command.
@@ -455,7 +482,7 @@ func runAccounts() {
 			enc.Encode([]accountInfo{}) //nolint:errcheck
 		} else {
 			fmt.Printf("No authenticated accounts found.\n")
-			fmt.Printf("\nRun '%s auth' to authenticate a Google account.\n", serverName)
+			fmt.Printf("\nRun '%s auth [email]' to authenticate a Google account.\n", serverName)
 		}
 		return
 	}
@@ -476,7 +503,7 @@ func runAccounts() {
 			for _, e := range emails {
 				fmt.Printf("  %s  [status unknown — cannot read client_secret.json]\n", e)
 			}
-			fmt.Printf("\nRun '%s auth' to add another account.\n", serverName)
+			fmt.Printf("\nRun '%s auth <email>' to add another account.\n", serverName)
 		}
 		return
 	}
@@ -521,9 +548,9 @@ func runAccounts() {
 		}
 	}
 
-	fmt.Printf("\nRun '%s auth' to add another account.\n", serverName)
+	fmt.Printf("\nRun '%s auth <email>' to add another account.\n", serverName)
 	if needsReauth {
-		fmt.Printf("Run '%s auth' again for each expired account to re-authenticate.\n", serverName)
+		fmt.Printf("Run '%s auth <email>' again for each expired account to re-authenticate.\n", serverName)
 	}
 }
 

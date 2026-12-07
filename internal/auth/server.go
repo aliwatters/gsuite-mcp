@@ -4,10 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -112,36 +113,10 @@ func (s *AuthServer) handleAuth(w http.ResponseWriter, r *http.Request) {
 
 // handleCallback validates the state, exchanges the code, saves the token, and renders the result.
 func (s *AuthServer) handleCallback(w http.ResponseWriter, r *http.Request) {
-	// Check for Google-reported errors first.
+	// Check for Google-reported errors first. Classification uses error and
+	// error_description only, so an authorization code in the same URL is ignored.
 	if errMsg := r.URL.Query().Get("error"); errMsg != "" {
-		errDesc := r.URL.Query().Get("error_description")
-
-		// Detect Workspace unverified-app blocks using the same heuristic as the CLI
-		// auth flow: access_denied with an empty or admin/policy/unverified description.
-		// Do NOT treat user-cancelled consent ("user denied access" etc.) as an admin block.
-		if errMsg == "access_denied" {
-			descLower := strings.ToLower(errDesc)
-			isWorkspaceBlock := strings.Contains(descLower, "admin") ||
-				strings.Contains(descLower, "unverified") ||
-				strings.Contains(descLower, "policy") ||
-				strings.Contains(descLower, "restricted") ||
-				errDesc == "" // access_denied with no description is typically an admin block
-			if isWorkspaceBlock {
-				printUnverifiedAppHelp()
-				if errDesc == "" {
-					errDesc = "Access denied"
-				}
-				sendOAuthError(w, "Access Denied — Unverified App",
-					errDesc+". Your Google Workspace admin may have blocked unverified apps. "+
-						"Check the terminal for options.")
-				return
-			}
-		}
-
-		if errDesc == "" {
-			errDesc = errMsg
-		}
-		sendOAuthError(w, "Authentication Failed", errDesc)
+		reportOAuthCallbackError(w, errMsg, r.URL.Query().Get("error_description"))
 		return
 	}
 
@@ -185,17 +160,26 @@ func (s *AuthServer) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.manager.saveTokenForEmail(email, token); err != nil {
-		sendOAuthError(w, "Authentication Error", fmt.Sprintf("Failed to save token: %v", err))
+	savedAs, err := s.manager.storeConsentedAccount(ps.loginHint, email, token)
+	if err != nil {
+		title := "Authentication Error"
+		if errors.Is(err, ErrWrongAccountConsent) {
+			title = "Wrong Account"
+		}
+		sendOAuthError(w, title, err.Error())
 		return
 	}
 
-	otherAccounts := getOtherAuthenticatedEmails(email)
+	otherAccounts := getOtherAuthenticatedEmails(savedAs)
+	if len(otherAccounts) > 0 {
+		log.Printf("[oauth] authenticated account=%s; default account was not changed", savedAs)
+	}
 
 	w.Header().Set("Content-Type", "text/html")
 	if err := successTmpl.Execute(w, successPageData{
-		Email:         email,
+		Email:         savedAs,
 		OtherAccounts: otherAccounts,
+		KeptDefault:   len(otherAccounts) > 0,
 	}); err != nil {
 		http.Error(w, "Failed to render success page", http.StatusInternalServerError)
 	}

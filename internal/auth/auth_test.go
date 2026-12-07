@@ -91,12 +91,16 @@ func TestHandleOAuthCallback_SuccessResultShowsSuccessPage(t *testing.T) {
 	if !strings.Contains(body, "user@example.com") {
 		t.Errorf("expected email in success page, got: %s", body)
 	}
+	if !strings.Contains(body, "The default account was not changed.") {
+		t.Errorf("expected default-account note when other accounts exist, got: %s", body)
+	}
 }
 
 // === Unverified app / Workspace domain tests ===
 
-func TestHandleOAuthCallback_AccessDeniedNoDesc_IsUnverifiedApp(t *testing.T) {
-	// access_denied with no error_description is typically an admin-policy block.
+func TestHandleOAuthCallback_AccessDeniedNoDesc_IsUnclassified(t *testing.T) {
+	// access_denied with no error_description does not say whether the cause was
+	// admin policy, Testing/audience, or a cancelled consent.
 	state := "test-state"
 	codeCh := make(chan string, 1)
 	errCh := make(chan error, 1)
@@ -105,7 +109,7 @@ func TestHandleOAuthCallback_AccessDeniedNoDesc_IsUnverifiedApp(t *testing.T) {
 	handler := handleOAuthCallback(state, codeCh, errCh, resultCh)
 
 	req := httptest.NewRequest(http.MethodGet,
-		"/oauth2callback?state=test-state&error=access_denied",
+		"/oauth2callback?state=test-state&error=access_denied&code=authcode-should-not-leak",
 		nil)
 	w := httptest.NewRecorder()
 
@@ -116,19 +120,36 @@ func TestHandleOAuthCallback_AccessDeniedNoDesc_IsUnverifiedApp(t *testing.T) {
 		t.Errorf("expected 400, got %d", resp.StatusCode)
 	}
 
-	// Should propagate ErrUnverifiedApp
 	select {
 	case err := <-errCh:
-		if !errors.Is(err, ErrUnverifiedApp) {
-			t.Errorf("expected ErrUnverifiedApp, got %v", err)
+		if !errors.Is(err, ErrOAuthAccessDenied) {
+			t.Errorf("expected ErrOAuthAccessDenied, got %v", err)
+		}
+		if errors.Is(err, ErrUnverifiedApp) || errors.Is(err, ErrOAuthAudience) || errors.Is(err, ErrOAuthConsentCancelled) {
+			t.Errorf("empty description was classified as a specific denial: %v", err)
+		}
+		if !strings.Contains(err.Error(), "error=access_denied") {
+			t.Errorf("original error was not preserved: %v", err)
+		}
+		if strings.Contains(err.Error(), "authcode-should-not-leak") {
+			t.Errorf("authorization code leaked into error: %v", err)
 		}
 	default:
 		t.Error("expected an error on errCh")
 	}
 
 	body := w.Body.String()
-	if !strings.Contains(body, "Unverified App") {
-		t.Errorf("expected unverified-app message in error page, got: %s", body)
+	if strings.Contains(body, "Unverified App") {
+		t.Errorf("empty description must not be labeled an unverified-app admin block: %s", body)
+	}
+	if !strings.Contains(body, "error=access_denied") {
+		t.Errorf("expected verbatim error in page, got: %s", body)
+	}
+	if strings.Contains(body, "authcode-should-not-leak") {
+		t.Errorf("authorization code leaked into page: %s", body)
+	}
+	if !strings.Contains(body, "not detected automatically") {
+		t.Errorf("expected the undetectable-403 note, got: %s", body)
 	}
 }
 
@@ -152,8 +173,16 @@ func TestHandleOAuthCallback_AccessDeniedWithAdminDesc_IsUnverifiedApp(t *testin
 		if !errors.Is(err, ErrUnverifiedApp) {
 			t.Errorf("expected ErrUnverifiedApp, got %v", err)
 		}
+		if !strings.Contains(err.Error(), "error=access_denied") || !strings.Contains(err.Error(), "Admin policy restricts access") {
+			t.Errorf("original error was not preserved: %v", err)
+		}
 	default:
 		t.Error("expected an error on errCh")
+	}
+
+	body := w.Body.String()
+	if !strings.Contains(body, "Unverified App") || !strings.Contains(body, "Admin policy restricts access") {
+		t.Errorf("expected admin diagnosis and original description, got: %s", body)
 	}
 }
 
@@ -177,6 +206,12 @@ func TestHandleOAuthCallback_AccessDeniedUserCancelled_IsNotUnverifiedApp(t *tes
 	case err := <-errCh:
 		if errors.Is(err, ErrUnverifiedApp) {
 			t.Errorf("user-denied access_denied should NOT be ErrUnverifiedApp, got %v", err)
+		}
+		if !errors.Is(err, ErrOAuthConsentCancelled) {
+			t.Errorf("expected ErrOAuthConsentCancelled, got %v", err)
+		}
+		if !strings.Contains(err.Error(), "User denied access") {
+			t.Errorf("original description was not preserved: %v", err)
 		}
 	default:
 		t.Error("expected an error on errCh")
