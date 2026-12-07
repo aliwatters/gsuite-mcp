@@ -58,7 +58,7 @@ func TestDriveUploadFilePathStreamsAndReportsSizeMD5(t *testing.T) {
 		t.Errorf("parents = %v", gotParents)
 	}
 	text := resultText(t, res)
-	for _, want := range []string{`"id":"id1"`, `"size":6000`, wantMD5, "md5Checksum", `"name":"ep.mp3"`} {
+	for _, want := range []string{`"id":"id1"`, `"size":6000`, wantMD5, `"md5_checksum":`, `"md5Checksum":`, `"name":"ep.mp3"`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("result missing %q: %s", want, text)
 		}
@@ -217,16 +217,16 @@ func TestDriveListAndSearchExactNameFilter(t *testing.T) {
 		t.Errorf("list query = %q", q)
 	}
 	text := resultText(t, res)
-	if !strings.Contains(text, "deadbeef") || !strings.Contains(text, `"size":9`) {
-		t.Errorf("list result lacks size/md5: %s", text)
+	if !strings.Contains(text, `"md5_checksum":"deadbeef"`) || !strings.Contains(text, `"md5Checksum":"deadbeef"`) || !strings.Contains(text, `"size":9`) {
+		t.Errorf("list result lacks size/md5_checksum: %s", text)
 	}
 
 	res, _ = TestableDriveSearch(context.Background(), common.CreateMCPRequest(map[string]any{"name": "a.mp3", "parent_id": "fold"}), f.Deps)
 	if res.IsError || !strings.Contains(q, "name = 'a.mp3'") || !strings.Contains(q, "'fold' in parents") {
 		t.Errorf("search query = %q", q)
 	}
-	if !strings.Contains(resultText(t, res), "deadbeef") {
-		t.Error("search result lacks md5Checksum")
+	if !strings.Contains(resultText(t, res), `"md5_checksum":"deadbeef"`) || !strings.Contains(resultText(t, res), `"md5Checksum":"deadbeef"`) {
+		t.Error("search result lacks md5_checksum and deprecated md5Checksum")
 	}
 
 	res, _ = TestableDriveSearch(context.Background(), common.CreateMCPRequest(map[string]any{}), f.Deps)

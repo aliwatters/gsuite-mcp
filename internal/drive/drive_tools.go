@@ -107,6 +107,8 @@ func formatFile(file *drive.File) map[string]any {
 	}
 
 	if file.Md5Checksum != "" {
+		// md5_checksum is canonical. md5Checksum is a deprecated alias kept for one release.
+		result["md5_checksum"] = file.Md5Checksum
 		result["md5Checksum"] = file.Md5Checksum
 	}
 

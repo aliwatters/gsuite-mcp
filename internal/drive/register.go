@@ -18,7 +18,7 @@ func RegisterTools(s *server.MCPServer) {
 func registerDriveCoreTools(s *server.MCPServer) {
 	// drive_search - Search files with query syntax
 	s.AddTool(mcp.NewTool("drive_search",
-		mcp.WithDescription("Search Google Drive files including shared drives. Supports metadata queries like \"name contains 'report'\" and full-text content search with \"fullText contains 'keyword'\" (searches inside PDFs, Docs, Sheets, Slides, Office files). Combine with \"and\"/\"or\" operators. Use file_type for easy filtering by type."),
+		mcp.WithDescription("Search Google Drive files including shared drives. Supports metadata queries like \"name contains 'report'\" and full-text content search with \"fullText contains 'keyword'\" (searches inside PDFs, Docs, Sheets, Slides, Office files). Combine with \"and\"/\"or\" operators. Use file_type for easy filtering by type. Each file includes id and, when Drive provides one, md5_checksum (md5Checksum is a deprecated alias kept for one release)."),
 		mcp.WithString("query", mcp.Description("Drive search query (optional if name or parent_id is given). Examples: \"name contains 'budget'\", \"fullText contains 'keyword'\" (searches file content), \"fullText contains 'quarterly' and mimeType = 'application/pdf'\"")),
 		mcp.WithString("name", mcp.Description("Exact file name match (combined with query and parent_id using AND)")),
 		mcp.WithString("parent_id", mcp.Description("Restrict to direct children of this folder ID")),
@@ -31,7 +31,7 @@ func registerDriveCoreTools(s *server.MCPServer) {
 
 	// drive_get - Get file metadata
 	s.AddTool(mcp.NewTool("drive_get",
-		mcp.WithDescription("Get detailed metadata for a Google Drive file."),
+		mcp.WithDescription("Get detailed metadata for a Google Drive file. Includes id and, when Drive provides one, md5_checksum (md5Checksum is a deprecated alias kept for one release)."),
 		mcp.WithString("file_id", mcp.Required(), mcp.Description("File ID or Google Drive URL")),
 		common.WithAccountParam(),
 	), HandleDriveGet)
@@ -45,7 +45,7 @@ func registerDriveCoreTools(s *server.MCPServer) {
 
 	// drive_upload - Upload new file
 	s.AddTool(mcp.NewTool("drive_upload",
-		mcp.WithDescription("Upload a new file to Google Drive. Provide exactly one of content (inline text/base64, max 10MB) or file_path (absolute path to a local regular file, streamed with resumable upload, no size cap). Returns id, name, size and md5Checksum."),
+		mcp.WithDescription("Upload a new file to Google Drive. Provide exactly one of content (inline text/base64, max 10MB) or file_path (absolute path to a local regular file, streamed with resumable upload, no size cap). Returns id, name, size, and md5_checksum. md5Checksum is a deprecated alias of md5_checksum kept for one release."),
 		mcp.WithString("name", mcp.Required(), mcp.Description("File name")),
 		mcp.WithString("content", mcp.Description("File content (text or base64-encoded). Exactly one of content or file_path is required.")),
 		mcp.WithString("file_path", mcp.Description("Absolute path to a local regular file to stream (symlinks and directories are rejected). Exactly one of content or file_path is required.")),
@@ -58,7 +58,7 @@ func registerDriveCoreTools(s *server.MCPServer) {
 
 	// drive_update_file - Replace body and/or rename
 	s.AddTool(mcp.NewTool("drive_update_file",
-		mcp.WithDescription("Replace an existing Drive file's body (content or file_path) and/or rename it (name). Nothing is deleted. Returns id, name, size and md5Checksum."),
+		mcp.WithDescription("Replace an existing Drive file's body (content or file_path) and/or rename it (name). Nothing is deleted. Returns id, name, size, and md5_checksum. md5Checksum is a deprecated alias of md5_checksum kept for one release."),
 		mcp.WithString("file_id", mcp.Required(), mcp.Description("File ID or Google Drive URL")),
 		mcp.WithString("name", mcp.Description("New file name")),
 		mcp.WithString("content", mcp.Description("New file content (text or base64-encoded); at most one of content or file_path")),
@@ -70,7 +70,7 @@ func registerDriveCoreTools(s *server.MCPServer) {
 
 	// drive_list - List files in folder
 	s.AddTool(mcp.NewTool("drive_list",
-		mcp.WithDescription("List files in a Google Drive folder."),
+		mcp.WithDescription("List files in a Google Drive folder. Each file includes id and, when Drive provides one, md5_checksum (md5Checksum is a deprecated alias kept for one release)."),
 		mcp.WithString("folder_id", mcp.Description("Folder ID (default: root folder)")),
 		mcp.WithString("name", mcp.Description("Exact file name match within the folder")),
 		mcp.WithNumber("max_results", mcp.Description("Maximum results (1-1000, default 100)")),
@@ -81,7 +81,7 @@ func registerDriveCoreTools(s *server.MCPServer) {
 
 	// drive_create_folder - Create new folder
 	s.AddTool(mcp.NewTool("drive_create_folder",
-		mcp.WithDescription("Create a new folder in Google Drive."),
+		mcp.WithDescription("Create a new folder in Google Drive. Returns id (folder_id is a deprecated alias kept for one release), name, created_time, and url."),
 		mcp.WithString("name", mcp.Required(), mcp.Description("Folder name")),
 		mcp.WithString("parent_id", mcp.Description("Parent folder ID (creates in root if omitted)")),
 		mcp.WithString("description", mcp.Description("Folder description")),
