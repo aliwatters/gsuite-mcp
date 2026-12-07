@@ -661,6 +661,12 @@ func TestPinDefaultAccountPreservesKeysAndDoesNotReplace(t *testing.T) {
 	SetConfigDir(dir)
 	t.Cleanup(func() { configDirOverride = orig })
 
+	if err := EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(CredentialPathForEmail("zebra@example.com"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	original := []byte("{\"oauth_port\":9000,\"note\":\"keep-me\"}\n")
 	if err := os.WriteFile(ConfigPath(), original, 0600); err != nil {
 		t.Fatal(err)
