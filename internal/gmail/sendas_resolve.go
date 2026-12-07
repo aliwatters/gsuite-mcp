@@ -655,9 +655,10 @@ func replyRecipientAddresses(msg *gmail.Message) ([]string, error) {
 
 // mailboxesFromHeaderList returns the mailbox addresses in an address-list
 // header. net/mail parses RFC 5322 group syntax and comments first; the custom
-// parser below runs only when net/mail rejects the header, so a malformed header
-// still fails closed. An empty group such as "undisclosed-recipients:;" yields no
-// mailboxes and no error.
+// parser below runs only when net/mail rejects the header. That fallback rejects
+// an unterminated group (a display-name and ':' without ';') instead of treating
+// an angle address inside it as a mailbox. An empty group such as
+// "undisclosed-recipients:;" yields no mailboxes and no error.
 func mailboxesFromHeaderList(value string) ([]string, error) {
 	unfolded := unfoldRFC5322(value)
 	parser := mail.AddressParser{WordDecoder: passthroughWordDecoder()}
@@ -688,6 +689,7 @@ func passthroughWordDecoder() *mime.WordDecoder {
 func mailboxesFromHeaderListFallback(unfolded string) ([]string, error) {
 	var out []string
 	var malformed []string
+	var firstErr error
 	for _, part := range splitAddressList(unfolded) {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -695,13 +697,16 @@ func mailboxesFromHeaderListFallback(unfolded string) ([]string, error) {
 		}
 		addr, err := mailboxInAddressPart(part)
 		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
 			malformed = append(malformed, part)
 			continue
 		}
 		out = append(out, addr)
 	}
 	if len(malformed) > 0 {
-		return nil, fmt.Errorf("unparsed address %q", strings.Join(malformed, ", "))
+		return nil, fmt.Errorf("unparsed address %q: %w", strings.Join(malformed, ", "), firstErr)
 	}
 	if len(out) == 0 && strings.TrimSpace(unfolded) != "" {
 		return nil, errors.New("no mailbox in header")
@@ -776,7 +781,12 @@ func splitAddressList(value string) []string {
 	return parts
 }
 
+var errUnterminatedGroup = errors.New("malformed group address missing ';' terminator")
+
 func mailboxInAddressPart(part string) (string, error) {
+	if unterminatedAddressGroup(part) {
+		return "", errUnterminatedGroup
+	}
 	if strings.Contains(part, "<") {
 		start := strings.LastIndex(part, "<")
 		rest := part[start+1:]
@@ -795,6 +805,69 @@ func mailboxInAddressPart(part string) (string, error) {
 		return "", fmt.Errorf("invalid mailbox %q", addr)
 	}
 	return addr, nil
+}
+
+// unterminatedAddressGroup reports whether part opens an RFC 5322 group
+// (a colon outside quotes, comments, and angle addresses) and never reaches
+// the terminating semicolon. Angle-address extraction must not recover a
+// mailbox from that input.
+func unterminatedAddressGroup(part string) bool {
+	inQuote := false
+	escape := false
+	angle := 0
+	comment := 0
+	group := false
+	for i := 0; i < len(part); i++ {
+		c := part[i]
+		if escape {
+			escape = false
+			continue
+		}
+		if c == '\\' && (inQuote || comment > 0) {
+			escape = true
+			continue
+		}
+		if inQuote {
+			if c == '"' {
+				inQuote = false
+			}
+			continue
+		}
+		if comment > 0 {
+			switch c {
+			case '(':
+				comment++
+			case ')':
+				comment--
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			if angle == 0 {
+				inQuote = true
+			}
+		case '(':
+			if angle == 0 {
+				comment++
+			}
+		case '<':
+			angle++
+		case '>':
+			if angle > 0 {
+				angle--
+			}
+		case ':':
+			if angle == 0 {
+				group = true
+			}
+		case ';':
+			if angle == 0 && group {
+				return false
+			}
+		}
+	}
+	return group
 }
 
 func isMailbox(addr string) bool {

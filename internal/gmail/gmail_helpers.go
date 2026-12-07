@@ -170,12 +170,86 @@ func validateEmailHeaders(msg EmailMessage) error {
 		if name == "" {
 			return fmt.Errorf("invalid header name %q", name)
 		}
-		if err := validateHeaderValue(name, value); err != nil {
+		checked := value
+		if isThreadingHeader(name) {
+			// Unfold before the CR/LF check so a stored RFC 5322 fold is
+			// accepted. A bare CR or LF is left in place and rejected.
+			checked = strings.TrimSpace(unfoldRFC5322(value))
+		}
+		if err := validateHeaderValue(name, checked); err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+func isThreadingHeader(name string) bool {
+	return strings.EqualFold(name, "In-Reply-To") || strings.EqualFold(name, "References")
+}
+
+// rfc5322MaxLineLen is the maximum number of octets on a header line,
+// excluding the CRLF, from RFC 5322 section 2.1.1.
+const rfc5322MaxLineLen = 998
+
+// foldHeaderAtWhitespace folds value so each physical line of "name: value"
+// stays within rfc5322MaxLineLen. Folds are inserted before existing spaces
+// or tabs, which keeps message-ids intact and unfolds back to the same value.
+func foldHeaderAtWhitespace(name, value string) string {
+	value = strings.TrimSpace(unfoldRFC5322(value))
+	prefix := len(name) + len(": ")
+	if prefix >= rfc5322MaxLineLen || prefix+len(value) <= rfc5322MaxLineLen {
+		return value
+	}
+	var b strings.Builder
+	b.Grow(len(value) + 8)
+	rest := value
+	budget := rfc5322MaxLineLen - prefix
+	for {
+		if len(rest) <= budget {
+			b.WriteString(rest)
+			return b.String()
+		}
+		cut := lastWhitespaceFold(rest, budget)
+		if cut <= 0 {
+			// A single token longer than the line cannot be folded without
+			// splitting it. Break at the next whitespace after it.
+			cut = nextWhitespaceFold(rest)
+			if cut <= 0 {
+				b.WriteString(rest)
+				return b.String()
+			}
+		}
+		b.WriteString(rest[:cut])
+		b.WriteString("\r\n")
+		rest = rest[cut:]
+		budget = rfc5322MaxLineLen
+	}
+}
+
+// lastWhitespaceFold returns the last space or tab in s[:budget] that can
+// start a continuation line. Index 0 is not a fold point: leading whitespace
+// already belongs to this line.
+func lastWhitespaceFold(s string, budget int) int {
+	if budget > len(s) {
+		budget = len(s)
+	}
+	for i := budget - 1; i >= 1; i-- {
+		if s[i] == ' ' || s[i] == '\t' {
+			return i
+		}
+	}
+	return -1
+}
+
+func nextWhitespaceFold(s string) int {
+	for i := 1; i < len(s); i++ {
+		if s[i] == ' ' || s[i] == '\t' {
+			return i
+		}
+	}
+	return -1
+}
+
 func validateHeaderValue(field, value string) error {
 	for _, r := range value {
 		if r < 32 && r != '\t' || r == 127 {
@@ -272,6 +346,12 @@ func writeEmailHeaders(w io.Writer, msg EmailMessage) {
 		fmt.Fprintf(w, "Reply-To: %s\r\n", msg.ReplyTo)
 	}
 	for key, value := range msg.ExtraHeaders {
+		if isThreadingHeader(key) {
+			value = strings.TrimSpace(unfoldRFC5322(value))
+		}
+		if strings.EqualFold(key, "References") {
+			value = foldHeaderAtWhitespace(key, value)
+		}
 		fmt.Fprintf(w, "%s: %s\r\n", key, value)
 	}
 }

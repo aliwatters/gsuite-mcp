@@ -130,6 +130,10 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 		)), nil
 	}
 
+	if rejected := rejectMultipleFromHeaders(tool, draftID, resolvedAccountLabel(request, deps), existing.Message); rejected != nil {
+		return rejected, nil
+	}
+
 	var sender OutboundSender
 	if _, present := request.GetArguments()["from"]; present {
 		sender, errResult = resolveSenderForTool(ctx, request, deps, svc, false, nil)
@@ -228,6 +232,10 @@ func TestableGmailSendDraft(ctx context.Context, request mcp.CallToolRequest, de
 	existing, errResult := readDraftBeforeWrite(ctx, svc, tool, draftID)
 	if errResult != nil {
 		return errResult, nil
+	}
+
+	if rejected := rejectMultipleFromHeaders(tool, draftID, resolvedAccountLabel(request, deps), existing.Message); rejected != nil {
+		return rejected, nil
 	}
 
 	sender, errResult := existingDraftSender(ctx, request, deps, svc, tool, draftID, existing.Message)
@@ -433,6 +441,62 @@ func draftHeaderValue(msg *gmail.Message, name string) (value string, present bo
 	return values[0], true, nil
 }
 
+// rejectMultipleFromHeaders refuses a draft that carries more than one From
+// header in its payload or in its decoded raw message. Checking either source
+// happens before sender lookup so the first From is not treated as authoritative.
+func rejectMultipleFromHeaders(tool, draftID, account string, msg *gmail.Message) *mcp.CallToolResult {
+	if msg == nil {
+		return nil
+	}
+	var problems []string
+	if n := countPayloadHeaders(msg, "From"); n > 1 {
+		problems = append(problems, fmt.Sprintf("%d in payload headers", n))
+	}
+	rawCount, err := countRawHeaders(msg.Raw, "From")
+	if err != nil {
+		if len(problems) == 0 {
+			log.Printf("gmail: %s cannot read stored From headers on draft %s for account %s: %v", tool, draftID, accountLabel(account), err)
+			return mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored From headers: %v", tool, draftID, err))
+		}
+		log.Printf("gmail: %s cannot read raw From headers on draft %s for account %s: %v", tool, draftID, accountLabel(account), err)
+	} else if rawCount > 1 {
+		problems = append(problems, fmt.Sprintf("%d in the raw message", rawCount))
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	detail := strings.Join(problems, " and ")
+	log.Printf("gmail: %s refused draft %s for account %s: multiple separate From headers (%s)", tool, draftID, accountLabel(account), detail)
+	return mcp.NewToolResultError(fmt.Sprintf(
+		"%s refused draft %s: found multiple separate From headers (%s). A draft must have one From header so the sender can be verified",
+		tool, draftID, detail,
+	))
+}
+
+func countPayloadHeaders(msg *gmail.Message, name string) int {
+	if msg == nil || msg.Payload == nil {
+		return 0
+	}
+	n := 0
+	for _, h := range msg.Payload.Headers {
+		if h != nil && strings.EqualFold(h.Name, name) {
+			n++
+		}
+	}
+	return n
+}
+
+func countRawHeaders(raw, name string) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	headers, err := rawMessageHeaders(raw)
+	if err != nil {
+		return 0, err
+	}
+	return len(headers[textproto.CanonicalMIMEHeaderKey(name)]), nil
+}
+
 // replyLinkage is the thread state carried from an existing draft into its update.
 type replyLinkage struct {
 	threadID string
@@ -464,7 +528,10 @@ func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string
 		if errResult != nil {
 			return replyLinkage{}, errResult
 		}
-		value = strings.TrimSpace(value)
+		// Unfold before the CR/LF check so a legitimate RFC 5322 fold
+		// (CRLF or LF followed by space or tab) is accepted and a bare
+		// line break is still rejected.
+		value = strings.TrimSpace(unfoldRFC5322(value))
 		if value == "" {
 			continue
 		}
