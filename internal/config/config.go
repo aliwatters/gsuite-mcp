@@ -310,10 +310,9 @@ func matchAuthenticatedEmail(want string, emails []string) string {
 	return ""
 }
 
-// PinDefaultAccount records email as default_account when that field is empty.
-// An existing default_account is left unchanged, and other config.json keys are
-// preserved. auth calls this before it writes a new mailbox so the account used
-// when account is omitted does not switch to the new mailbox.
+// PinDefaultAccount records email as default_account when no configured pin
+// resolves to a saved mailbox. Other config.json keys are preserved. Auth calls
+// this before it writes a new mailbox so the effective default stays the same.
 func PinDefaultAccount(email string) error {
 	if err := ValidateAccount(email); err != nil {
 		return err
@@ -338,7 +337,13 @@ func PinDefaultAccount(email string) error {
 	switch existing := root["default_account"].(type) {
 	case string:
 		if strings.TrimSpace(existing) != "" {
-			return nil
+			emails, err := GetAuthenticatedEmails()
+			if err != nil {
+				return err
+			}
+			if matchAuthenticatedEmail(existing, emails) != "" {
+				return nil
+			}
 		}
 	case nil:
 	default:

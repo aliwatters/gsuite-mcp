@@ -67,7 +67,7 @@ Sign in as `NEW`. The command sends `login_hint` for that address and shows the 
 
 `gsuite-mcp accounts` is the check that the connected mailbox is the one you asked for. `valid` means the token could be used. It is not a send/receive test.
 
-The first authenticated account is the one used when a tool call omits `account`. Adding another mailbox does not switch that default. The first time a second mailbox is saved, the previous default is recorded as `default_account` in `config.json` (other settings are left in place). `auth` does not point `default_account` at the new mailbox. Pass `account` on every call. To choose a different omitted-account mailbox later, set `default_account` to an authenticated email. If that pinned mailbox's credential file is removed, the alphabetically first remaining account is used.
+When a tool call omits `account`, it uses the mailbox pinned by `default_account` in `config.json`. Without a usable pin, it uses the alphabetically first saved mailbox. Adding another mailbox preserves the current default. If the pin is missing or its credential file was removed, onboarding pins the current fallback before saving the new mailbox. To choose a different default, set `default_account` to an authenticated email. Pass `account` on every onboarding call.
 
 A running MCP server may return `http://localhost:<port>/auth?account=NEW` when a tool has no credentials. That URL uses the same callback checks. Prefer `gsuite-mcp auth NEW` so the expected address is verified.
 

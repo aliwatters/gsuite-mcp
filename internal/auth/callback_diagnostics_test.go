@@ -405,3 +405,27 @@ func TestStoreConsentedAccountReusesExistingFilename(t *testing.T) {
 		t.Fatalf("credentials = %v", emails)
 	}
 }
+
+func TestStoreConsentedAccountKeepsFallbackDefaultWhenOldPinReturns(t *testing.T) {
+	m := newTestManager(t, t.TempDir())
+	if err := config.EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigPath(), []byte(`{"default_account":"alice@example.com"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.CredentialPathForEmail("zebra@example.com"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.GetDefaultEmail(); got != "zebra@example.com" {
+		t.Fatalf("default before consent = %q", got)
+	}
+	if _, err := m.storeConsentedAccount("alice@example.com", "alice@example.com", &oauth2.Token{
+		AccessToken: "access", RefreshToken: "refresh",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.GetDefaultEmail(); got != "zebra@example.com" {
+		t.Fatalf("default after consent = %q, want the previous default zebra@example.com", got)
+	}
+}
