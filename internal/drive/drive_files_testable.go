@@ -136,13 +136,38 @@ func TestableDriveDownload(ctx context.Context, request mcp.CallToolRequest, dep
 		return idErrResult, nil
 	}
 
+	outputPath := common.ParseStringArg(request.GetArguments(), "output_path", "")
+	var cleanedOutput string
+	if outputPath != "" {
+		var pathErr error
+		cleanedOutput, pathErr = validateNewOutputPath(outputPath)
+		if pathErr != nil {
+			return mcp.NewToolResultError(pathErr.Error()), nil
+		}
+	}
+
 	file, err := srv.GetFile(ctx, fileID, DriveFileDownloadFields)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Drive API error getting file info: %v", err)), nil
 	}
 
-	if file.Size > common.DriveMaxFileSize {
+	// Inline responses stay capped. output_path streams with no size cap.
+	if cleanedOutput == "" && file.Size > common.DriveMaxFileSize {
 		return mcp.NewToolResultError(fmt.Sprintf("File too large (%d bytes). Maximum supported size is %d bytes", file.Size, common.DriveMaxFileSize)), nil
+	}
+
+	if cleanedOutput != "" {
+		body, exportMimeType, dlErrResult := openDriveContent(ctx, srv, fileID, file)
+		if dlErrResult != nil {
+			return dlErrResult, nil
+		}
+		defer body.Close()
+
+		size, sum, streamErr := streamReaderToFile(body, cleanedOutput)
+		if streamErr != nil {
+			return mcp.NewToolResultError(streamErr.Error()), nil
+		}
+		return finishStreamedDownload(file, exportMimeType, cleanedOutput, size, sum)
 	}
 
 	content, exportMimeType, dlErrResult := downloadFileContent(ctx, srv, fileID, file)

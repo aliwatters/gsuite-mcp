@@ -46,9 +46,9 @@ func readLimited(r io.Reader) ([]byte, error) {
 	return data, nil
 }
 
-// downloadFileContent handles the download or export of a file, returning raw bytes
-// and the export MIME type (empty for non-Workspace files).
-func downloadFileContent(ctx context.Context, srv DriveService, fileID string, file *drive.File) ([]byte, string, *mcp.CallToolResult) {
+// openDriveContent opens a file download or a Workspace export.
+// The export MIME type is empty for non-Workspace files. The caller must Close body.
+func openDriveContent(ctx context.Context, srv DriveService, fileID string, file *drive.File) (io.ReadCloser, string, *mcp.CallToolResult) {
 	if strings.HasPrefix(file.MimeType, "application/vnd.google-apps.") {
 		exportMimeType, ok := googleWorkspaceExportMIME[file.MimeType]
 		if !ok {
@@ -59,18 +59,29 @@ func downloadFileContent(ctx context.Context, srv DriveService, fileID string, f
 		if err != nil {
 			return nil, "", mcp.NewToolResultError(fmt.Sprintf("Drive API error exporting file: %v", err))
 		}
-		defer body.Close()
-
-		content, err := readLimited(body)
-		if err != nil {
-			return nil, "", mcp.NewToolResultError(fmt.Sprintf("Error reading file content: %v", err))
+		if body == nil {
+			return nil, "", mcp.NewToolResultError("Drive API error exporting file: empty response body")
 		}
-		return content, exportMimeType, nil
+		return body, exportMimeType, nil
 	}
 
 	body, err := srv.DownloadFile(ctx, fileID)
 	if err != nil {
 		return nil, "", mcp.NewToolResultError(fmt.Sprintf("Drive API error downloading file: %v", err))
+	}
+	if body == nil {
+		return nil, "", mcp.NewToolResultError("Drive API error downloading file: empty response body")
+	}
+	return body, "", nil
+}
+
+// downloadFileContent handles the download or export of a file, returning raw bytes
+// and the export MIME type (empty for non-Workspace files).
+// Inline downloads stay capped at DriveMaxFileSize. output_path streaming does not use this.
+func downloadFileContent(ctx context.Context, srv DriveService, fileID string, file *drive.File) ([]byte, string, *mcp.CallToolResult) {
+	body, exportMimeType, errResult := openDriveContent(ctx, srv, fileID, file)
+	if errResult != nil {
+		return nil, "", errResult
 	}
 	defer body.Close()
 
@@ -78,5 +89,5 @@ func downloadFileContent(ctx context.Context, srv DriveService, fileID string, f
 	if err != nil {
 		return nil, "", mcp.NewToolResultError(fmt.Sprintf("Error reading file content: %v", err))
 	}
-	return content, "", nil
+	return content, exportMimeType, nil
 }

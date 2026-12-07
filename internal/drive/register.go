@@ -38,8 +38,9 @@ func registerDriveCoreTools(s *server.MCPServer) {
 
 	// drive_download - Download file content
 	s.AddTool(mcp.NewTool("drive_download",
-		mcp.WithDescription("Download file content. Returns text for text files, base64 for binary. Max 10MB. Google Docs/Sheets are exported as text/CSV."),
+		mcp.WithDescription("Download file content. Without output_path, returns text for text files and base64 for binary, capped at 10MB. With output_path, streams to a new absolute file with no size cap and returns file_id, id, name, mime_type, size, md5_checksum, md5Checksum, and output_path without content. md5_checksum is the MD5 of the bytes written; md5Checksum is a deprecated alias kept for one release. When Drive reports md5Checksum it is compared to that MD5. Google Docs/Sheets/Slides are exported (text/CSV/text) and usually have no Drive checksum; the result then notes that the MD5 is of the written bytes only."),
 		mcp.WithString("file_id", mcp.Required(), mcp.Description("File ID or Google Drive URL")),
+		mcp.WithString("output_path", mcp.Description("Optional absolute path of a new file to stream into. The parent directory must already exist and must not be a symlink. Existing files, directories, and symlinks are refused. Omit to return content inline, capped at 10MB.")),
 		common.WithAccountParam(),
 	), common.WithLargeContentHint(HandleDriveDownload))
 

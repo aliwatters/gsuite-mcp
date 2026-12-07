@@ -14,8 +14,10 @@ const (
 	DriveFileListFields = "nextPageToken,files(id,name,mimeType,size,md5Checksum,createdTime,modifiedTime,parents,driveId,webViewLink)"
 	// DriveFileGetFields contains fields for single file retrieval (full metadata)
 	DriveFileGetFields = "id,name,mimeType,size,md5Checksum,createdTime,modifiedTime,parents,driveId,webViewLink,webContentLink,description,starred,trashed,owners,permissions"
-	// DriveFileDownloadFields contains minimal fields for download operations
-	DriveFileDownloadFields = "id,name,mimeType,size"
+	// DriveFileDownloadFields contains fields for download operations.
+	// md5Checksum is included so a streamed download can be checked against Drive
+	// when the file has one (Google Workspace exports usually do not).
+	DriveFileDownloadFields = "id,name,mimeType,size,md5Checksum"
 	// DriveFileCreateFields contains fields for file creation responses
 	DriveFileCreateFields = "id,name,mimeType,createdTime,webViewLink"
 	// DriveFileMoveFields contains fields for move operation responses
