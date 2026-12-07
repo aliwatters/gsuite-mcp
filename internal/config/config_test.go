@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -608,6 +609,130 @@ func getAuthenticatedEmailsFrom(credDir string) ([]string, error) {
 func hasCredentialsAt(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+func TestGetDefaultEmailPrefersPinnedAccount(t *testing.T) {
+	dir := t.TempDir()
+	orig := configDirOverride
+	SetConfigDir(dir)
+	t.Cleanup(func() { configDirOverride = orig })
+
+	if err := os.MkdirAll(CredentialsDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, email := range []string{"alice@example.com", "zebra@example.com"} {
+		if err := os.WriteFile(CredentialPathForEmail(email), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(ConfigPath(), []byte("{\"oauth_port\":9000,\"default_account\":\"zebra@example.com\"}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := GetDefaultEmail(); got != "zebra@example.com" {
+		t.Fatalf("GetDefaultEmail() = %q, want pinned zebra@example.com", got)
+	}
+}
+
+func TestGetDefaultEmailFallsBackWhenPinIsMissing(t *testing.T) {
+	dir := t.TempDir()
+	orig := configDirOverride
+	SetConfigDir(dir)
+	t.Cleanup(func() { configDirOverride = orig })
+
+	if err := os.MkdirAll(CredentialsDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(CredentialPathForEmail("alice@example.com"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ConfigPath(), []byte("{\"default_account\":\"missing@example.com\"}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := GetDefaultEmail(); got != "alice@example.com" {
+		t.Fatalf("GetDefaultEmail() = %q, want alice@example.com", got)
+	}
+}
+
+func TestPinDefaultAccountPreservesKeysAndDoesNotReplace(t *testing.T) {
+	dir := t.TempDir()
+	orig := configDirOverride
+	SetConfigDir(dir)
+	t.Cleanup(func() { configDirOverride = orig })
+
+	if err := EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(CredentialPathForEmail("zebra@example.com"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte("{\"oauth_port\":9000,\"note\":\"keep-me\"}\n")
+	if err := os.WriteFile(ConfigPath(), original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := PinDefaultAccount("zebra@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(ConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "client_secret") || strings.Contains(string(data), "refresh_token") {
+		t.Fatal("config.json contains credential material")
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	if root["default_account"] != "zebra@example.com" || root["note"] != "keep-me" || root["oauth_port"] != float64(9000) {
+		t.Fatalf("config.json = %#v", root)
+	}
+
+	if err := PinDefaultAccount("alice@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.ReadFile(ConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(again) != string(data) {
+		t.Fatal("PinDefaultAccount replaced an existing default_account")
+	}
+}
+
+func TestPinDefaultAccountPreservesSupportedConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		keep string
+	}{
+		{name: "null config", data: "null"},
+		{name: "exact unknown number", data: `{"external_id":1234567890123456789}`, keep: "1234567890123456789"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := configDirOverride
+			SetConfigDir(t.TempDir())
+			t.Cleanup(func() { configDirOverride = orig })
+			if err := os.WriteFile(ConfigPath(), []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadConfig(); err != nil {
+				t.Fatalf("fixture must be supported by LoadConfig: %v", err)
+			}
+			if err := PinDefaultAccount("zebra@example.com"); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(ConfigPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), `"default_account": "zebra@example.com"`) || !strings.Contains(string(data), tc.keep) {
+				t.Fatalf("config = %s", data)
+			}
+		})
+	}
 }
 
 func getDefaultEmailFrom(credDir string) string {

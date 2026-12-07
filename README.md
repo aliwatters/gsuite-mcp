@@ -16,16 +16,18 @@ cd gsuite-mcp
 ./install.sh
 
 # Authenticate
-gsuite-mcp auth personal
+gsuite-mcp auth you@example.com
 
 # Add to your MCP client config
 ```
+
+For an existing OAuth project, see [Adding Another Workspace Account](docs/ADDING_WORKSPACE_ACCOUNT.md).
 
 `install.sh` builds the MCP harness binary to `~/.local/libexec/gsuite-mcp` and also installs a PATH/CLI copy at `~/.local/bin/gsuite-mcp`. It skips a rebuild only when both installed binaries match HEAD. Re-run with `--force` or `FORCE_REBUILD=1` to force a rebuild. Set `INSTALL_PREFIX` to change the install location.
 
 ## Why gsuite-mcp?
 
-- **Multi-account**: Switch accounts per-operation with `"account": "work"`
+- **Multi-account**: Switch accounts per operation with `"account": "you@example.com"`
 - **Complete coverage**: Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Meet, Drive Activity, Chat
 - **Single binary**: No Python, no Node, no runtime dependencies
 - **MCP native**: JSON Schema 2020-12, proper tool descriptions

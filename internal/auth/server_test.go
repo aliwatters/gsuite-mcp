@@ -160,10 +160,35 @@ func TestHandleCallback_MissingCode(t *testing.T) {
 	}
 }
 
-func TestHandleCallback_GoogleError(t *testing.T) {
+func newTestAuthServerWithPendingCallback() *AuthServer {
 	s := newTestAuthServer()
+	s.states.Store("test-state", pendingState{expiresAt: time.Now().Add(time.Minute)})
+	return s
+}
 
-	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?error=access_denied&error_description=User+denied+access", nil)
+func TestHandleCallback_CancelledConsentConsumesState(t *testing.T) {
+	s := newTestAuthServerWithPendingCallback()
+	makeRequest := func() *http.Request {
+		return httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&error_description=User+denied+access", nil)
+	}
+
+	w := httptest.NewRecorder()
+	s.handleCallback(w, makeRequest())
+	if !strings.Contains(w.Body.String(), "Consent Cancelled") {
+		t.Fatalf("first response = %s", w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	s.handleCallback(w, makeRequest())
+	if !strings.Contains(w.Body.String(), "Invalid or expired state") {
+		t.Fatal("refreshing the cancellation page processed a completed attempt again")
+	}
+}
+
+func TestHandleCallback_GoogleError(t *testing.T) {
+	s := newTestAuthServerWithPendingCallback()
+
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&error_description=User+denied+access", nil)
 	w := httptest.NewRecorder()
 
 	s.handleCallback(w, req)
@@ -176,6 +201,63 @@ func TestHandleCallback_GoogleError(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, "User denied access") {
 		t.Errorf("expected Google error description, got: %s", body)
+	}
+	if strings.Contains(body, "Workspace Admin Policy") {
+		t.Errorf("cancelled consent was labeled an admin block: %s", body)
+	}
+}
+
+func TestHandleCallback_AccessDeniedEmptyIsUnclassified(t *testing.T) {
+	s := newTestAuthServerWithPendingCallback()
+
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&code=authcode-should-not-leak", nil)
+	w := httptest.NewRecorder()
+	s.handleCallback(w, req)
+
+	body := w.Body.String()
+	if w.Result().StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Result().StatusCode)
+	}
+	if strings.Contains(body, "Workspace Admin Policy") {
+		t.Errorf("empty description was labeled an admin block: %s", body)
+	}
+	if !strings.Contains(body, "error=access_denied") || !strings.Contains(body, "not detected automatically") {
+		t.Errorf("expected verbatim unclassified denial, got: %s", body)
+	}
+	if strings.Contains(body, "authcode-should-not-leak") {
+		t.Errorf("authorization code leaked into page: %s", body)
+	}
+}
+
+func TestHandleCallback_TestingAudiencePreservesDescription(t *testing.T) {
+	s := newTestAuthServerWithPendingCallback()
+	desc := "The app is currently being tested, and can only be accessed by developer-approved testers."
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&error_description="+url.QueryEscape(desc), nil)
+	w := httptest.NewRecorder()
+	s.handleCallback(w, req)
+
+	body := w.Body.String()
+	if !strings.Contains(body, "Testing or Audience") || !strings.Contains(body, desc) {
+		t.Errorf("expected testing diagnosis with original description, got: %s", body)
+	}
+	if strings.Contains(body, "Workspace Admin Policy") {
+		t.Errorf("testing block was labeled an admin block: %s", body)
+	}
+}
+
+func TestHandleCallback_RedactsClientSecret(t *testing.T) {
+	s := newTestAuthServerWithPendingCallback()
+	secret := "super-secret-value"
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&error_description="+url.QueryEscape("client_secret="+secret), nil)
+	w := httptest.NewRecorder()
+	s.handleCallback(w, req)
+
+	body := w.Body.String()
+	if strings.Contains(body, secret) {
+		t.Fatal("client secret leaked into the callback page")
+	}
+	if !strings.Contains(body, "client_secret=[redacted]") || !strings.Contains(body, "error=access_denied") {
+		t.Fatalf("expected redacted original error, got: %s", body)
 	}
 }
 

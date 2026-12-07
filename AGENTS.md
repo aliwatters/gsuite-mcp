@@ -17,10 +17,10 @@ See **[docs/AGENTS.md](docs/AGENTS.md)** for full development guidelines, archit
 When an account token expires or gets revoked:
 
 ```bash
-./gsuite-mcp auth <label>
+./gsuite-mcp auth you@example.com
 ```
 
-This opens a browser for Google OAuth. Replace `<label>` with the account label (e.g., `personal`, `work`). Run once per account that needs re-auth.
+Replace `you@example.com` with the full email address of the account that needs re-auth. If the MCP server is running, follow the [browser authentication steps](docs/ADDING_WORKSPACE_ACCOUNT.md#4-authenticate-then-read-back-the-connected-email).
 
 To check which accounts are authenticated:
 

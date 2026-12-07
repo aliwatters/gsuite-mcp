@@ -47,10 +47,14 @@ type Features struct {
 
 // Config holds the application configuration loaded from config.json.
 type Config struct {
-	OAuthPort   int             `json:"oauth_port"`
-	DriveAccess *DriveAccess    `json:"drive_access,omitempty"`
-	Features    *Features       `json:"features,omitempty"`
-	Citation    *CitationConfig `json:"citation,omitempty"`
+	OAuthPort int `json:"oauth_port"`
+	// DefaultAccount is the mailbox used when a call omits account.
+	// Empty means the alphabetically first authenticated account.
+	// auth sets it only to keep that mailbox when a new account is added.
+	DefaultAccount string          `json:"default_account,omitempty"`
+	DriveAccess    *DriveAccess    `json:"drive_access,omitempty"`
+	Features       *Features       `json:"features,omitempty"`
+	Citation       *CitationConfig `json:"citation,omitempty"`
 }
 
 // Validate checks the configuration for errors.
@@ -274,11 +278,116 @@ func HasCredentialsForEmail(email string) bool {
 	return err == nil
 }
 
-// GetDefaultEmail returns the first authenticated email, or empty if none.
+// GetDefaultEmail returns the account used when a call omits account.
+// A default_account value in config.json wins when that mailbox still has
+// credentials. Otherwise the alphabetically first authenticated email is used.
 func GetDefaultEmail() string {
 	emails, err := GetAuthenticatedEmails()
 	if err != nil || len(emails) == 0 {
 		return ""
 	}
+	cfg, err := LoadConfig()
+	if err == nil {
+		if pinned := matchAuthenticatedEmail(cfg.DefaultAccount, emails); pinned != "" {
+			return pinned
+		}
+	}
 	return emails[0]
+}
+
+// matchAuthenticatedEmail returns the on-disk spelling of want when it matches
+// an authenticated account, ignoring surrounding space and case.
+func matchAuthenticatedEmail(want string, emails []string) string {
+	want = strings.TrimSpace(want)
+	if want == "" {
+		return ""
+	}
+	for _, email := range emails {
+		if strings.EqualFold(email, want) {
+			return email
+		}
+	}
+	return ""
+}
+
+// PinDefaultAccount records email as default_account when no configured pin
+// resolves to a saved mailbox. Other config.json keys are preserved. Auth calls
+// this before it writes a new mailbox so the effective default stays the same.
+func PinDefaultAccount(email string) error {
+	if err := ValidateAccount(email); err != nil {
+		return err
+	}
+	if err := EnsureConfigDir(); err != nil {
+		return err
+	}
+
+	path := ConfigPath()
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("reading config: %w", err)
+	}
+
+	root := map[string]json.RawMessage{}
+	if strings.TrimSpace(string(data)) != "" {
+		if err := json.Unmarshal(data, &root); err != nil {
+			return fmt.Errorf("parsing config.json: %w", err)
+		}
+	}
+
+	if raw, present := root["default_account"]; present {
+		var existing string
+		if err := json.Unmarshal(raw, &existing); err != nil {
+			return fmt.Errorf("decoding config.json default_account: %w", err)
+		}
+		if strings.TrimSpace(existing) != "" {
+			emails, err := GetAuthenticatedEmails()
+			if err != nil {
+				return err
+			}
+			if matchAuthenticatedEmail(existing, emails) != "" {
+				return nil
+			}
+		}
+	}
+
+	if root == nil {
+		root = make(map[string]json.RawMessage)
+	}
+	pin, err := json.Marshal(email)
+	if err != nil {
+		return fmt.Errorf("marshaling default account: %w", err)
+	}
+	root["default_account"] = pin
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshaling config.json: %w", err)
+	}
+	out = append(out, '\n')
+	return writeConfigAtomic(path, out)
+}
+
+// writeConfigAtomic replaces path with data, mode 0600, via a temp file in the same directory.
+func writeConfigAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.json")
+	if err != nil {
+		return fmt.Errorf("creating config temp file: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if err := tmp.Chmod(configFileMode); err != nil {
+		tmp.Close()
+		return fmt.Errorf("setting config permissions: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("writing config temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("closing config temp file: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("replacing config.json: %w", err)
+	}
+	return nil
 }

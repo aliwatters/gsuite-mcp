@@ -17,6 +17,28 @@ import (
 	gmailapi "google.golang.org/api/gmail/v1"
 )
 
+func TestParseAuthTarget(t *testing.T) {
+	email, err := parseAuthTarget(nil)
+	if err != nil || email != "" {
+		t.Fatalf("no args = %q, %v", email, err)
+	}
+
+	email, err = parseAuthTarget([]string{"New.User@Workspace.example"})
+	if err != nil || email != "New.User@Workspace.example" {
+		t.Fatalf("email = %q, %v", email, err)
+	}
+
+	if _, err := parseAuthTarget([]string{"not an email"}); err == nil {
+		t.Fatal("expected invalid email to be rejected")
+	}
+	if _, err := parseAuthTarget([]string{"--json"}); err == nil {
+		t.Fatal("expected a flag to be rejected")
+	}
+	if _, err := parseAuthTarget([]string{"a@example.com", "b@example.com"}); err == nil {
+		t.Fatal("expected extra arguments to be rejected")
+	}
+}
+
 func TestExecuteCallWritesOnlyJSONToStdout(t *testing.T) {
 	registry := server.NewMCPServer("test", "test")
 	registry.AddTool(mcp.NewTool("example"), func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

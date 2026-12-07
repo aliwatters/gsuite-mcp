@@ -73,5 +73,5 @@ func ResolveAccountFromRequestWithDeps(request mcp.CallToolRequest, d *Deps) (st
 	if d != nil && d.AuthManager.AuthServerURL != "" {
 		return "", fmt.Errorf("no credentials for %s; open %s?account=%s to authenticate", accountParam, d.AuthManager.AuthServerURL, url.QueryEscape(accountParam))
 	}
-	return "", fmt.Errorf("no credentials for %s; run 'gsuite-mcp auth' and sign in with that account", accountParam)
+	return "", fmt.Errorf("no credentials for %s; run 'gsuite-mcp auth %s'", accountParam, accountParam)
 }
