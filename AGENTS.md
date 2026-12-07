@@ -1,4 +1,4 @@
-# Claude Code Guidelines for gsuite-mcp
+# Agent Guidelines for gsuite-mcp
 
 See **[docs/AGENTS.md](docs/AGENTS.md)** for full development guidelines, architecture, and patterns.
 
