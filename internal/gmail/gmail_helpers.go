@@ -28,27 +28,14 @@ const (
 
 // parseBodyFormat parses the "body_format" argument from a request and returns
 // the corresponding BodyFormat. Missing or empty defaults to BodyFormatText.
+// Values are trimmed, then matched exactly against the lowercase tokens text, html, and full.
 func parseBodyFormat(args map[string]any) (BodyFormat, *mcp.CallToolResult) {
-	raw, present := args["body_format"]
-	if !present || raw == nil {
-		return BodyFormatText, nil
+	value, errResult := common.ParseEnumArg(args, "body_format", string(BodyFormatText),
+		string(BodyFormatText), string(BodyFormatHTML), string(BodyFormatFull))
+	if errResult != nil {
+		return "", errResult
 	}
-
-	bf, ok := raw.(string)
-	if !ok {
-		return "", mcp.NewToolResultError(fmt.Sprintf("body_format: expected a string (%q, %q, or %q), got %T", BodyFormatText, BodyFormatHTML, BodyFormatFull, raw))
-	}
-
-	switch bf {
-	case "", string(BodyFormatText):
-		return BodyFormatText, nil
-	case string(BodyFormatHTML):
-		return BodyFormatHTML, nil
-	case string(BodyFormatFull):
-		return BodyFormatFull, nil
-	default:
-		return "", mcp.NewToolResultError(fmt.Sprintf("body_format: unsupported value %q (expected %q, %q, or %q)", bf, BodyFormatText, BodyFormatHTML, BodyFormatFull))
-	}
+	return BodyFormat(value), nil
 }
 
 // parseHeaderMode parses the "headers" argument from a request and returns the
@@ -58,27 +45,16 @@ func parseBodyFormat(args map[string]any) (BodyFormat, *mcp.CallToolResult) {
 // payload_headers from a caller who asked for it, which is exactly the kind of
 // silent failure the repo's engineering standard forbids.
 func parseHeaderMode(args map[string]any) (HeaderMode, *mcp.CallToolResult) {
-	raw, present := args["headers"]
-	if !present || raw == nil {
-		return HeaderModeSummary, nil
+	// common.ParseEnumArg rejects a non-string instead of collapsing it to the
+	// default. The server is constructed without input-schema validation, so a
+	// caller really can send headers: 123; ParseStringArg would hand back ""
+	// and silently serve summary to a caller who may have meant raw.
+	value, errResult := common.ParseEnumArg(args, "headers", string(HeaderModeSummary),
+		string(HeaderModeSummary), string(HeaderModeRaw))
+	if errResult != nil {
+		return "", errResult
 	}
-	// Inspect the argument directly rather than via common.ParseStringArg,
-	// which collapses a type mismatch into the default. The server is
-	// constructed without input-schema validation, so a caller really can
-	// send headers: 123; routing that through ParseStringArg would hand back
-	// "" and silently serve summary to a caller who may have meant raw.
-	hm, ok := raw.(string)
-	if !ok {
-		return "", mcp.NewToolResultError(fmt.Sprintf("headers: expected a string (%q or %q), got %T", HeaderModeSummary, HeaderModeRaw, raw))
-	}
-	switch hm {
-	case "", string(HeaderModeSummary):
-		return HeaderModeSummary, nil
-	case string(HeaderModeRaw):
-		return HeaderModeRaw, nil
-	default:
-		return "", mcp.NewToolResultError(fmt.Sprintf("headers: unsupported value %q (expected %q or %q)", hm, HeaderModeSummary, HeaderModeRaw))
-	}
+	return HeaderMode(value), nil
 }
 
 // extractAddRemoveLabels extracts "add_labels" and "remove_labels" string arrays
