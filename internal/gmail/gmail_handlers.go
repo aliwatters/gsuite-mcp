@@ -37,3 +37,6 @@ var DefaultGmailHandlerDeps = common.NewDefaultHandlerDeps(NewGmailService)
 func ResolveGmailServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (GmailService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultGmailHandlerDeps)
 }
+
+// HandleGmailGetThreads is the MCP handler for gmail_get_threads.
+var HandleGmailGetThreads = common.WrapHandler[GmailService](TestableGmailGetThreads)

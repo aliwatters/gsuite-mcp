@@ -73,6 +73,18 @@ func TestBodyFormatValidationOnReadSurfaces(t *testing.T) {
 			call: TestableGmailGetThread,
 		},
 		{
+			name:       "threads",
+			method:     "GetThread",
+			validValue: "text",
+			args: func(bodyFormat any) map[string]any {
+				return map[string]any{"thread_ids": []any{"thread1"}, "body_format": bodyFormat}
+			},
+			setup: func(service *MockGmailService) {
+				service.AddThread(&gmail.Thread{Id: "thread1"})
+			},
+			call: TestableGmailGetThreads,
+		},
+		{
 			name:       "draft",
 			method:     "GetDraft",
 			validValue: "html",
