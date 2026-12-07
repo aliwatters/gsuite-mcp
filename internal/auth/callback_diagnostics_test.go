@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -477,5 +479,43 @@ func TestStoreConsentedAccountKeepsFallbackDefaultWhenOldPinReturns(t *testing.T
 	}
 	if got := config.GetDefaultEmail(); got != "zebra@example.com" {
 		t.Fatalf("default after consent = %q, want the previous default zebra@example.com", got)
+	}
+}
+
+func TestStoreConsentedAccountConcurrentFirstConsentsKeepDefault(t *testing.T) {
+	dir := t.TempDir()
+	m := newTestManager(t, dir)
+	for attempt := range 10 {
+		config.SetConfigDir(filepath.Join(dir, strconv.Itoa(attempt)))
+		if err := config.EnsureConfigDir(); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		done := make(chan error, 2)
+		for _, email := range []string{"zebra@example.com", "alice@example.com"} {
+			go func() {
+				<-start
+				_, err := m.storeConsentedAccount(email, email, &oauth2.Token{
+					AccessToken: "fixture-access", RefreshToken: "fixture-refresh",
+				})
+				done <- err
+			}()
+		}
+		close(start)
+		for range 2 {
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}
+		if t.Failed() {
+			return
+		}
+		cfg, err := config.LoadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.DefaultAccount == "" || config.GetDefaultEmail() != cfg.DefaultAccount {
+			t.Fatalf("attempt %d: second consent did not pin the first mailbox", attempt)
+		}
 	}
 }

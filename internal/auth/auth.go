@@ -267,6 +267,8 @@ type Manager struct {
 	oauthConfig *oauth2.Config
 	// authMu prevents concurrent authentication attempts
 	authMu sync.Mutex
+	// consentMu serializes account selection, default pinning, and grant saving.
+	consentMu sync.Mutex
 	// sources caches one cachedTokenSource per email so that concurrent callers
 	// for the same account share a single underlying TokenSource and its refresh
 	// state instead of each constructing a new one.
@@ -1022,6 +1024,9 @@ func existingAccountEmail(actual string) string {
 // Adding a new mailbox pins the previous default account first so omitting
 // account on later calls keeps using that mailbox.
 func (m *Manager) storeConsentedAccount(requested, actual string, oauth2Token *oauth2.Token) (string, error) {
+	m.consentMu.Lock()
+	defer m.consentMu.Unlock()
+
 	saveAs, err := consentSaveEmail(requested, actual)
 	if err != nil {
 		log.Printf("[oauth] wrong-account consent: %s", err.Error())
