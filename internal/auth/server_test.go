@@ -177,6 +177,63 @@ func TestHandleCallback_GoogleError(t *testing.T) {
 	if !strings.Contains(body, "User denied access") {
 		t.Errorf("expected Google error description, got: %s", body)
 	}
+	if strings.Contains(body, "Unverified App") {
+		t.Errorf("cancelled consent was labeled an admin block: %s", body)
+	}
+}
+
+func TestHandleCallback_AccessDeniedEmptyIsUnclassified(t *testing.T) {
+	s := newTestAuthServer()
+
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?error=access_denied&code=authcode-should-not-leak", nil)
+	w := httptest.NewRecorder()
+	s.handleCallback(w, req)
+
+	body := w.Body.String()
+	if w.Result().StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Result().StatusCode)
+	}
+	if strings.Contains(body, "Unverified App") {
+		t.Errorf("empty description was labeled an admin block: %s", body)
+	}
+	if !strings.Contains(body, "error=access_denied") || !strings.Contains(body, "not detected automatically") {
+		t.Errorf("expected verbatim unclassified denial, got: %s", body)
+	}
+	if strings.Contains(body, "authcode-should-not-leak") {
+		t.Errorf("authorization code leaked into page: %s", body)
+	}
+}
+
+func TestHandleCallback_TestingAudiencePreservesDescription(t *testing.T) {
+	s := newTestAuthServer()
+	desc := "The app is currently being tested, and can only be accessed by developer-approved testers."
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?error=access_denied&error_description="+url.QueryEscape(desc), nil)
+	w := httptest.NewRecorder()
+	s.handleCallback(w, req)
+
+	body := w.Body.String()
+	if !strings.Contains(body, "Testing or Audience") || !strings.Contains(body, desc) {
+		t.Errorf("expected testing diagnosis with original description, got: %s", body)
+	}
+	if strings.Contains(body, "Unverified App") {
+		t.Errorf("testing block was labeled an admin block: %s", body)
+	}
+}
+
+func TestHandleCallback_RedactsClientSecret(t *testing.T) {
+	s := newTestAuthServer()
+	secret := "super-secret-value"
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?error=access_denied&error_description="+url.QueryEscape("client_secret="+secret), nil)
+	w := httptest.NewRecorder()
+	s.handleCallback(w, req)
+
+	body := w.Body.String()
+	if strings.Contains(body, secret) {
+		t.Fatal("client secret leaked into the callback page")
+	}
+	if !strings.Contains(body, "client_secret=[redacted]") || !strings.Contains(body, "error=access_denied") {
+		t.Fatalf("expected redacted original error, got: %s", body)
+	}
 }
 
 func TestHandleCallback_MissingState(t *testing.T) {

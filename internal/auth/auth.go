@@ -93,6 +93,9 @@ type errorPageData struct {
 type successPageData struct {
 	Email         string
 	OtherAccounts []string
+	// KeptDefault is true when other accounts already existed, so this consent
+	// did not become the account used when a call omits account.
+	KeptDefault bool
 }
 
 // ScopesByService documents the OAuth scopes required per Google service.
@@ -398,6 +401,22 @@ func bindOAuthPort(port int) (net.Listener, error) {
 // It opens the browser, lets the user choose any Google account, and saves the credential
 // using the authenticated email as the identifier. Returns the authenticated email.
 func (m *Manager) AuthenticateDynamic(ctx context.Context) (string, error) {
+	return m.AuthenticateAccount(ctx, "")
+}
+
+// AuthenticateAccount runs the local OAuth callback flow.
+// expectedEmail preselects that account with login_hint. After consent, the
+// connected email must match. A different account is not saved and does not
+// change the default account. An empty expectedEmail accepts whichever account
+// the user consents, still without switching the default when other accounts exist.
+func (m *Manager) AuthenticateAccount(ctx context.Context, expectedEmail string) (string, error) {
+	expectedEmail = strings.TrimSpace(expectedEmail)
+	if expectedEmail != "" {
+		if err := config.ValidateAccount(expectedEmail); err != nil {
+			return "", err
+		}
+	}
+
 	oauthPort, err := resolveOAuthPort()
 	if err != nil {
 		return "", err
@@ -429,14 +448,32 @@ func (m *Manager) AuthenticateDynamic(ctx context.Context) (string, error) {
 		server.Shutdown(shutdownCtx)
 	}()
 
-	authURL := oauthCfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.ApprovalForce)
-	printAuthInstructions(authURL)
+	authURL := oauthCfg.AuthCodeURL(state, authCodeOptions(expectedEmail)...)
+	if isWorkspaceDomain(expectedEmail) {
+		printWorkspaceDomainWarning(expectedEmail)
+	}
+	printAuthInstructions(authURL, expectedEmail)
 
 	if err := openBrowser(authURL); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't open browser automatically: %v\n", err)
 	}
 
-	return m.waitForAuthResult(ctx, codeCh, errCh, &oauthCfg, resultCh)
+	return m.waitForAuthResult(ctx, codeCh, errCh, &oauthCfg, resultCh, expectedEmail)
+}
+
+// authCodeOptions builds the OAuth authorize parameters.
+// With an expected email, login_hint preselects it and the account chooser is shown
+// so a browser already signed in as the Cloud project owner can switch.
+// prompt is set once: "consent select_account" must not be overwritten by ApprovalForce.
+func authCodeOptions(expectedEmail string) []oauth2.AuthCodeOption {
+	if expectedEmail == "" {
+		return []oauth2.AuthCodeOption{oauth2.AccessTypeOffline, oauth2.ApprovalForce}
+	}
+	return []oauth2.AuthCodeOption{
+		oauth2.AccessTypeOffline,
+		oauth2.SetAuthURLParam("login_hint", expectedEmail),
+		oauth2.SetAuthURLParam("prompt", "consent select_account"),
+	}
 }
 
 // saveTokenForEmail saves a new authorization grant. If the exchange response
@@ -646,7 +683,7 @@ func (m *Manager) authExpiredError(email string, cause error) error {
 		// The persistent HTTP auth server is running; surface the browser URL directly.
 		reAuthInstr = fmt.Sprintf("open %s?account=%s in your browser", m.AuthServerURL, url.QueryEscape(email))
 	} else {
-		reAuthInstr = fmt.Sprintf("run: gsuite-mcp auth  (then sign in as %s)", email)
+		reAuthInstr = fmt.Sprintf("run: gsuite-mcp auth %s", email)
 	}
 	msg := fmt.Sprintf("OAuth token for %s has expired or been revoked — to re-authenticate: %s (no MCP server restart needed)",
 		email, reAuthInstr)
@@ -785,20 +822,17 @@ func (m *Manager) GetClientOrAuthenticate(ctx context.Context, email string, int
 			if m.AuthServerURL != "" {
 				return nil, fmt.Errorf("no credentials for %s; open %s?account=%s to authenticate", email, m.AuthServerURL, url.QueryEscape(email))
 			}
-			return nil, fmt.Errorf("no credentials for %s; run 'gsuite-mcp auth' and sign in with that account", email)
+			return nil, fmt.Errorf("no credentials for %s; run 'gsuite-mcp auth %s'", email, email)
 		}
 		// Trigger authentication
 		m.authMu.Lock()
 		defer m.authMu.Unlock()
-		_, err = m.AuthenticateDynamic(ctx)
+		saved, err := m.AuthenticateAccount(ctx, email)
 		if err != nil {
 			return nil, fmt.Errorf("authentication failed: %w", err)
 		}
-		// Check if user authenticated with requested email
-		if config.HasCredentialsForEmail(email) {
-			return m.GetClientForEmail(ctx, email)
-		}
-		return nil, fmt.Errorf("authenticated with different account; need credentials for %s", email)
+		// saved is the on-disk spelling. A mismatched consent returns before any write.
+		return m.GetClientForEmail(ctx, saved)
 	}
 
 	// No email specified - try to use first available account
@@ -890,24 +924,25 @@ func printWorkspaceDomainWarning(email string) {
 	fmt.Fprintf(os.Stderr, "   If authentication fails with 'access denied', see the options below.\n\n")
 }
 
-// printUnverifiedAppHelp prints actionable guidance when Google blocks an unverified app.
-func printUnverifiedAppHelp() {
-	fmt.Fprintln(os.Stderr, "\n"+strings.Repeat("=", 60))
-	fmt.Fprintln(os.Stderr, "ACCESS DENIED — Unverified app blocked by Google Workspace")
-	fmt.Fprintln(os.Stderr, strings.Repeat("=", 60))
-	fmt.Fprintln(os.Stderr, "Your Google Workspace admin has restricted OAuth access to")
-	fmt.Fprintln(os.Stderr, "verified applications only. You have three options:")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "  1. Ask your admin to allow the app:")
-	fmt.Fprintln(os.Stderr, "     Admin Console → Security → API Controls → App Access Control")
-	fmt.Fprintln(os.Stderr, "     → Add the OAuth client ID to the trusted apps list")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "  2. Complete OAuth app verification (if you own the app):")
-	fmt.Fprintln(os.Stderr, "     https://support.google.com/cloud/answer/13463073")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "  3. Use a personal Google account (gmail.com) instead:")
-	fmt.Fprintln(os.Stderr, "     Run 'gsuite-mcp auth' again and sign in with a personal account")
-	fmt.Fprintln(os.Stderr, strings.Repeat("=", 60)+"\n")
+// printUnverifiedAppHelp prints actionable guidance when Google Workspace admin
+// policy blocks an unverified app. w receives the text; production passes os.Stderr.
+func printUnverifiedAppHelp(w io.Writer) {
+	fmt.Fprintln(w, "\n"+strings.Repeat("=", 60))
+	fmt.Fprintln(w, "ACCESS DENIED — Unverified app blocked by Google Workspace")
+	fmt.Fprintln(w, strings.Repeat("=", 60))
+	fmt.Fprintln(w, "Your Google Workspace admin has restricted OAuth access to")
+	fmt.Fprintln(w, "verified applications only. You have three options:")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "  1. Ask your admin to allow the app:")
+	fmt.Fprintln(w, "     Admin Console → Security → API Controls → App Access Control")
+	fmt.Fprintln(w, "     → Add the OAuth client ID to the trusted apps list")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "  2. Complete OAuth app verification (if you own the app):")
+	fmt.Fprintln(w, "     https://support.google.com/cloud/answer/13463073")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "  3. Use a personal Google account (gmail.com) instead:")
+	fmt.Fprintln(w, "     Run 'gsuite-mcp auth <email>' again and sign in with a personal account")
+	fmt.Fprintln(w, strings.Repeat("=", 60))
 }
 
 // handleOAuthCallback returns a handler function for the OAuth2 callback.
@@ -920,29 +955,9 @@ func handleOAuthCallback(state string, codeCh chan<- string, errCh chan<- error,
 		}
 
 		if errMsg := r.URL.Query().Get("error"); errMsg != "" {
-			errDesc := r.URL.Query().Get("error_description")
-
-			// Detect unverified-app blocks: Google returns error=access_denied and an
-			// error_description mentioning admin policy or app verification.
-			if errMsg == "access_denied" {
-				descLower := strings.ToLower(errDesc)
-				isWorkspaceBlock := strings.Contains(descLower, "admin") ||
-					strings.Contains(descLower, "unverified") ||
-					strings.Contains(descLower, "policy") ||
-					strings.Contains(descLower, "restricted") ||
-					errDesc == "" // access_denied with no description is also typically an admin block
-				if isWorkspaceBlock {
-					printUnverifiedAppHelp()
-					errCh <- fmt.Errorf("%w: %s", ErrUnverifiedApp, errDesc)
-					sendOAuthError(w, "Access Denied — Unverified App",
-						"Your Google Workspace admin has blocked access to unverified apps. "+
-							"Check the terminal for options.")
-					return
-				}
-			}
-
-			errCh <- fmt.Errorf("OAuth error: %s - %s", errMsg, errDesc)
-			sendOAuthError(w, "Authentication Failed", errDesc)
+			// Classify from error and error_description only. Do not read the
+			// authorization code or the rest of the query into logs or the page.
+			errCh <- reportOAuthCallbackError(w, errMsg, r.URL.Query().Get("error_description"))
 			return
 		}
 
@@ -965,6 +980,7 @@ func handleOAuthCallback(state string, codeCh chan<- string, errCh chan<- error,
 			successTmpl.Execute(w, successPageData{
 				Email:         result.email,
 				OtherAccounts: result.otherAccounts,
+				KeptDefault:   len(result.otherAccounts) > 0,
 			})
 
 		case <-time.After(oauthResultTimeout):
@@ -989,8 +1005,78 @@ func startOAuthServer(listener net.Listener, state string, codeCh chan<- string,
 	return server
 }
 
+// consentSaveEmail decides which credential file a completed consent may write.
+// A requested address that does not match the consented account writes nothing.
+// Matching accounts reuse an existing credential filename so a case-only difference
+// cannot create a second file and change the alphabetical default.
+func consentSaveEmail(requested, actual string) (string, error) {
+	actual = strings.TrimSpace(actual)
+	requested = strings.TrimSpace(requested)
+	if actual == "" {
+		return "", fmt.Errorf("authenticated email is empty; no credentials were saved and the default account was not changed")
+	}
+	if requested != "" && !strings.EqualFold(requested, actual) {
+		return "", fmt.Errorf("%w: requested %s but Google consented as %s; no credentials were saved and the default account was not changed", ErrWrongAccountConsent, requested, actual)
+	}
+	if existing := existingAccountEmail(actual); existing != "" {
+		return existing, nil
+	}
+	if requested != "" {
+		return requested, nil
+	}
+	return actual, nil
+}
+
+// existingAccountEmail returns the on-disk account spelling that matches actual,
+// or empty when that mailbox has no credential file yet.
+func existingAccountEmail(actual string) string {
+	emails, err := config.GetAuthenticatedEmails()
+	if err != nil {
+		return ""
+	}
+	for _, email := range emails {
+		if strings.EqualFold(email, actual) {
+			return email
+		}
+	}
+	return ""
+}
+
+// storeConsentedAccount writes the token for the consented mailbox.
+// A mismatch returns ErrWrongAccountConsent and writes no credential file.
+// Adding a new mailbox pins the previous default account first so omitting
+// account on later calls keeps using that mailbox.
+func (m *Manager) storeConsentedAccount(requested, actual string, oauth2Token *oauth2.Token) (string, error) {
+	saveAs, err := consentSaveEmail(requested, actual)
+	if err != nil {
+		log.Printf("[oauth] wrong-account consent: %s", err.Error())
+		return "", err
+	}
+	if err := config.ValidateAccount(saveAs); err != nil {
+		return "", fmt.Errorf("refusing to save consented account: %w", err)
+	}
+	if !config.HasCredentialsForEmail(saveAs) {
+		if current := config.GetDefaultEmail(); current != "" && !strings.EqualFold(current, saveAs) {
+			if pinErr := config.PinDefaultAccount(current); pinErr != nil {
+				return "", fmt.Errorf("preserving default account %s: %w", current, pinErr)
+			}
+		}
+	}
+	if err := m.saveTokenForEmail(saveAs, oauth2Token); err != nil {
+		return "", fmt.Errorf("failed to save token: %w", err)
+	}
+	return saveAs, nil
+}
+
+// oauthCallbackTimeoutError is returned when the local callback never arrives.
+// A Google 403 page that does not redirect is indistinguishable from the user
+// still sitting on the consent screen, so this does not claim that block was detected.
+func oauthCallbackTimeoutError() error {
+	return fmt.Errorf("authentication timed out after %v — no OAuth callback arrived. If Google showed Error 403: access_denied and stayed on the consent screen, that block is not visible here; add the exact account as a test user or check Internal vs External audience, then try again", oauthCallbackTimeout)
+}
+
 // waitForAuthResult waits for the OAuth2 code and exchanges it for a token.
-func (m *Manager) waitForAuthResult(ctx context.Context, codeCh <-chan string, errCh <-chan error, oauthCfg *oauth2.Config, resultCh chan<- authResult) (string, error) {
+func (m *Manager) waitForAuthResult(ctx context.Context, codeCh <-chan string, errCh <-chan error, oauthCfg *oauth2.Config, resultCh chan<- authResult, requestedEmail string) (string, error) {
 	select {
 	case code := <-codeCh:
 		token, err := oauthCfg.Exchange(ctx, code)
@@ -1008,23 +1094,26 @@ func (m *Manager) waitForAuthResult(ctx context.Context, codeCh <-chan string, e
 			return "", emailErr
 		}
 
-		if err := m.saveTokenForEmail(actualEmail, token); err != nil {
-			saveErr := fmt.Errorf("failed to save token: %w", err)
-			resultCh <- authResult{err: saveErr}
-			return "", saveErr
+		savedAs, err := m.storeConsentedAccount(requestedEmail, actualEmail, token)
+		if err != nil {
+			resultCh <- authResult{err: err}
+			return "", err
 		}
 
-		otherAccounts := getOtherAuthenticatedEmails(actualEmail)
-		resultCh <- authResult{email: actualEmail, otherAccounts: otherAccounts}
+		otherAccounts := getOtherAuthenticatedEmails(savedAs)
+		resultCh <- authResult{email: savedAs, otherAccounts: otherAccounts}
 
-		fmt.Fprintf(os.Stderr, "✓ Successfully authenticated: %s\n", actualEmail)
-		return actualEmail, nil
+		fmt.Fprintf(os.Stderr, "✓ Successfully authenticated: %s\n", savedAs)
+		if len(otherAccounts) > 0 {
+			fmt.Fprintf(os.Stderr, "Default account was not changed. Pass account=%s to use this mailbox.\n", savedAs)
+		}
+		return savedAs, nil
 
 	case err := <-errCh:
 		return "", err
 
 	case <-time.After(oauthCallbackTimeout):
-		return "", fmt.Errorf("authentication timed out after %v - please try again", oauthCallbackTimeout)
+		return "", oauthCallbackTimeoutError()
 
 	case <-ctx.Done():
 		return "", ctx.Err()
@@ -1032,8 +1121,13 @@ func (m *Manager) waitForAuthResult(ctx context.Context, codeCh <-chan string, e
 }
 
 // printAuthInstructions prints the authentication URL and instructions to stderr.
-func printAuthInstructions(authURL string) {
+func printAuthInstructions(authURL, expectedEmail string) {
 	fmt.Fprintf(os.Stderr, "\nAuthentication required — opening browser...\n")
-	fmt.Fprintf(os.Stderr, "Choose any Google account to authenticate.\n")
+	if expectedEmail != "" {
+		fmt.Fprintf(os.Stderr, "Sign in as %s.\n", expectedEmail)
+		fmt.Fprintf(os.Stderr, "If you consent with a different account, no credentials are saved and the default account is left unchanged.\n")
+	} else {
+		fmt.Fprintf(os.Stderr, "Choose any Google account to authenticate.\n")
+	}
 	fmt.Fprintf(os.Stderr, "If the browser does not open, visit:\n  %s\n\n", authURL)
 }
