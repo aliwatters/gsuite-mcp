@@ -53,29 +53,28 @@ This runbook does not publish the app or change publishing status. Whether to mo
 
 ## 4. Authenticate, then read back the connected email
 
-`gsuite-mcp auth` listens on the local OAuth callback (`http://localhost:<port>/oauth2callback`, port shown by `gsuite-mcp check`, default `38917`).
+If the MCP server is running, open the authentication URL from its missing-credentials error. It has the form `http://localhost:<port>/auth?account=NEW`, with the exact target email in `account`. The server checks the consenting address before saving the grant.
+
+If the MCP server is stopped, use the CLI to start the local callback. The port appears in `gsuite-mcp check` and defaults to `38917`. The CLI can take over the port by stopping an existing gsuite-mcp process, so use the server's URL when it is available.
 
 ```bash
 gsuite-mcp auth new-user@workspace.example
-gsuite-mcp accounts
 ```
 
-Sign in as `NEW`. The command sends `login_hint` for that address and shows the account chooser so you can leave the project-owner session. When consent finishes, gsuite-mcp reads the connected email from Google.
+Sign in as `NEW`. Both flows send `login_hint` for that address. Use Google's account switcher if a different account is displayed. When consent finishes, gsuite-mcp reads the connected email from Google.
 
 - If that email is `NEW`, credentials are saved only for `NEW`.
-- If Google consented a different account, the command fails and names both addresses. **No credential file is written** for the other account, and the default account is not changed. Run `gsuite-mcp accounts` to confirm the saved address. A different address means the browser consented the wrong user; run `gsuite-mcp auth` again and choose `NEW`.
+- If Google consented a different account, gsuite-mcp fails and names both addresses. **No credential file is written** for the other account, and the default account is not changed. Restart the same flow and choose `NEW`.
 
 `gsuite-mcp accounts` is the check that the connected mailbox is the one you asked for. `valid` means the token could be used. It is not a send/receive test.
 
 When a tool call omits `account`, it uses the mailbox pinned by `default_account` in `config.json`. Without a usable pin, it uses the alphabetically first saved mailbox. Adding another mailbox preserves the current default. If the pin is missing or its credential file was removed, onboarding pins the current fallback before saving the new mailbox. To choose a different default, set `default_account` to an authenticated email. Pass `account` on every onboarding call.
 
-A running MCP server may return `http://localhost:<port>/auth?account=NEW` when a tool has no credentials. That URL uses the same callback checks. Prefer `gsuite-mcp auth NEW` so the expected address is verified.
-
 ## 5. Missing test user: the 403 page often never comes back
 
 Google's **Error 403: access_denied** page for a missing test user (or a similar audience block) usually **stays on the Google consent screen** and does not redirect to the localhost callback.
 
-When that happens, `gsuite-mcp auth` only sees that no callback arrived. It waits, then times out. **That browser-only block is not detected automatically.** The timeout is not proof of a missing test user, an admin policy, or a cancelled consent. Fix the audience or test-user list in the Console (step 3), then run `gsuite-mcp auth NEW` again.
+When that happens, the CLI waits for a callback and eventually times out. **That browser-only block is not detected automatically.** A timeout alone gives no diagnosis. Check the audience and test-user list in the Console (step 3), then restart the flow from step 4.
 
 If Google does redirect to the callback, the terminal repeats the original `error` and `error_description` and classifies them only when those values distinguish the case:
 
@@ -170,7 +169,7 @@ A send-as alias is an identity on `NEW`, not another Workspace user and not anot
 
 Google's refresh-token rules are documented at [OAuth 2.0 token expiration](https://developers.google.com/identity/protocols/oauth2#expiration).
 
-- An **External** app left in **Testing** gets refresh tokens that Google documents as expiring in 7 days. `gsuite-mcp accounts` shows `expired`. Re-run `gsuite-mcp auth NEW` and sign in as that same user.
+- An **External** app left in **Testing** gets refresh tokens that Google documents as expiring in 7 days. `gsuite-mcp accounts` shows `expired`. Follow step 4 and sign in as that same user.
 - Publishing to In production removes that Testing-mode 7-day limit. This runbook does not publish the app or change publishing status. See [#209](https://github.com/aliwatters/gsuite-mcp/issues/209).
 - An **Internal** app is not in that External Testing 7-day program. Revoke, password change, and inactivity can still require re-auth.
 - Unexpected re-auth, including tokens that died sooner than 7 days, is [#208](https://github.com/aliwatters/gsuite-mcp/issues/208). The Testing-mode note in [GCP_SETUP.md](GCP_SETUP.md#2c-set-user-type) covers the refresh-token behavior fixed in v0.2.3.
