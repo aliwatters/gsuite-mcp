@@ -89,7 +89,7 @@ Tokens and the client secret are not written into that output. Publishing status
 
 ## 6. Send, receive, and reply smoke test
 
-Use only `NEW` and `OWNER`. Pass `--account` on every command. Do not omit it, and do not set `from` unless you mean a verified send-as alias (see [Aliases](#7-aliases-are-not-separate-accounts)).
+Use only `NEW` and `OWNER`. Pass `--account` on every call using the spelling shown by `gsuite-mcp accounts`. Set `from` to the sender's primary address so a default send-as or a reply alias cannot change the identity under test.
 
 Keep the four stages separate. A successful tool response is not delivery, a From header, or an SPF/DKIM/DMARC result.
 
@@ -99,27 +99,27 @@ Keep the four stages separate. A successful tool response is not delivery, a Fro
 gsuite-mcp call gmail_get_profile --account "new-user@workspace.example" --args '{}'
 ```
 
-Acceptance is a JSON object whose `email_address` is exactly `NEW`. An error, or any other address, means stop. Do not send mail.
+Acceptance is a JSON object whose `email_address` matches `NEW`, ignoring case. Stop before sending mail if the call fails or returns another mailbox.
 
 ### (b) Recipient delivery
 
 ```bash
 gsuite-mcp call gmail_send \
   --account "new-user@workspace.example" \
-  --args '{"to":"owner@gmail.com","subject":"gsuite-mcp onboarding check","body":"onboarding check"}'
+  --args '{"from":"new-user@workspace.example","to":"owner@gmail.com","subject":"gsuite-mcp onboarding OnboardingR4D82","body":"onboarding check"}'
 ```
 
 A result with `id` means Gmail accepted the send for the `NEW` mailbox. `sender_status` describes the From header stored on that sent message. Neither one means `OWNER` received it.
 
-On the owner mailbox:
+Replace `OnboardingR4D82` with a fresh marker for every attempt. Search the owner's inbox for that same marker and the intended sender and recipient:
 
 ```bash
 gsuite-mcp call gmail_search \
   --account "owner@gmail.com" \
-  --args '{"query":"subject:\"gsuite-mcp onboarding check\" newer_than:1d","max_results":5}'
+  --args '{"query":"in:inbox from:new-user@workspace.example to:owner@gmail.com subject:OnboardingR4D82","max_results":5}'
 ```
 
-Delivery is a message in that result. An empty `messages` list means the send was accepted and not delivered. Do not record (a) as (b).
+A matching recipient message ID confirms inbox delivery for this run. An empty result leaves delivery unconfirmed. Allow time for delivery, then retry the search. Check Spam and filters separately if the message stays out of the inbox.
 
 ### (c) From and reply identity
 
@@ -131,25 +131,25 @@ gsuite-mcp call gmail_get \
   --args '{"message_id":"MESSAGE_ID","format":"metadata","headers":"raw"}'
 ```
 
-`headers.from` on that message must be `NEW` (or the one verified send-as you explicitly selected). `sender_status: confirmed` on the send result is only the sender-side receipt.
+The address in `headers.from` must match `NEW`, and `headers.to` must include `OWNER`. Check both before replying. `sender_status: confirmed` on the send result describes the sender's copy.
 
 Reply from the owner, then back from the Workspace user. Pass `account` each time:
 
 ```bash
 gsuite-mcp call gmail_reply \
   --account "owner@gmail.com" \
-  --args '{"message_id":"MESSAGE_ID","body":"reply from owner"}'
+  --args '{"from":"owner@gmail.com","message_id":"MESSAGE_ID","body":"reply from owner"}'
 ```
 
-Search `NEW` and confirm that reply arrived with From set to `OWNER`. Then:
+Search `NEW` using the same marker with the sender and recipient swapped. Read the resulting message and confirm From is `OWNER` and To includes `NEW` before using its ID:
 
 ```bash
 gsuite-mcp call gmail_reply \
   --account "new-user@workspace.example" \
-  --args '{"message_id":"REPLY_ID","body":"reply from workspace"}'
+  --args '{"from":"new-user@workspace.example","message_id":"REPLY_ID","body":"reply from workspace"}'
 ```
 
-Search `OWNER` again and confirm that return message's From is `NEW`.
+Search `OWNER` again. Read the new, distinct message ID to confirm the From address is `NEW` and the To address includes `OWNER`.
 
 ### (d) SPF, DKIM, and DMARC
 
@@ -163,7 +163,7 @@ Do not collapse these into one "authentication passed" line.
 
 ## 7. Aliases are not separate accounts
 
-A send-as alias is an identity on `NEW`, not another Workspace user and not another credential file. This runbook connects the account. Alias selection is [#242](https://github.com/aliwatters/gsuite-mcp/issues/242). Outbound From provenance is [#243](https://github.com/aliwatters/gsuite-mcp/issues/243). Omit `from` to use the account's default send-as. That does not change which account is selected when `account` is omitted.
+A send-as alias is an identity on `NEW` and uses that mailbox's credentials. Alias selection is [#242](https://github.com/aliwatters/gsuite-mcp/issues/242). Outbound From provenance is [#243](https://github.com/aliwatters/gsuite-mcp/issues/243). With `from` omitted, a new message uses the mailbox's default send-as. A reply can select the verified alias that received the original message. The `account` parameter still selects the mailbox.
 
 ## 8. Token lifetime and re-auth
 
