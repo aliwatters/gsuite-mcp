@@ -475,7 +475,12 @@ func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string
 		return replyLinkage{}, errResult
 	}
 	stored := strings.TrimSpace(decodeSubject(storedRaw))
-	requested := strings.TrimSpace(common.ParseStringArg(args, "subject", ""))
+	requested := common.ParseStringArg(args, "subject", "")
+	if err := validateHeaderValue("subject", requested); err != nil {
+		log.Printf("gmail: %s refused draft %s: %v", tool, draftID, err)
+		return replyLinkage{}, mcp.NewToolResultError(err.Error())
+	}
+	requested = strings.TrimSpace(requested)
 	linked := link.threadID != "" || link.headers != nil
 	switch {
 	case requested == "":

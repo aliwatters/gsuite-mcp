@@ -591,6 +591,16 @@ func TestGmailUpdateDraft_ThreadOnlyDraftAllowsSubjectChange(t *testing.T) {
 	}
 }
 
+func TestGmailUpdateDraft_RejectsSubjectControlsBeforeTrimming(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	storedFromDraft(fx.MockService, "draft1", "thread1", "")
+	result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(map[string]any{"subject": "Updated\r\n"}), fx.Deps)
+	requireToolFailure(t, result, err, "invalid subject", "line breaks or control characters")
+	if fx.MockService.WasMethodCalled("UpdateDraft") {
+		t.Fatal("draft updated with a subject containing a line break")
+	}
+}
+
 func TestDraftTools_BlankStoredFromFailsClosed(t *testing.T) {
 	sources := map[string]func(m *MockGmailService){
 		"payload": func(m *MockGmailService) {
