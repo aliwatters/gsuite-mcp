@@ -393,8 +393,9 @@ gmail_forward({"message_id": "18c3...", "to": "abuse@example.net", "as_attachmen
   block (original From, Date, Subject, To and Cc) to the original `text/plain` and
   `text/html` bodies. HTML text is escaped. Inline images (`Content-ID` parts), named
   attachments and their MIME headers are kept unchanged. Bodies are re-encoded as
-  UTF-8 quoted-printable. Supported body charsets are UTF-8, US-ASCII, ISO-8859-1 and
-  windows-1252.
+  UTF-8 quoted-printable. Supported body charsets are UTF-8, US-ASCII, ISO-8859-1, and
+  windows-1252. `ISO-8859-1` inline bodies are decoded using `windows-1252` per WHATWG
+  Encoding conventions.
 - Inline mode refuses, before sending, messages that are malformed, larger than 25 MiB,
   nested more than 16 multipart levels, have more than 256 MIME parts, or use an
   unsupported charset or transfer encoding. Retry those with `as_attachment: true`.
@@ -576,7 +577,7 @@ Google requires a [Workspace service account with domain-wide delegation](https:
 
 ### Choosing a From address
 
-`gmail_send`, `gmail_reply`, `gmail_draft`, and `gmail_update_draft` take an optional `from` address. `account` chooses which authenticated mailbox's credentials to use. `from` chooses the visible From address on that message. It must be that mailbox's primary address or a send-as alias whose verification status is `accepted`.
+`gmail_send`, `gmail_reply`, `gmail_forward`, `gmail_draft`, and `gmail_update_draft` take an optional `from` address. `account` chooses which authenticated mailbox's credentials to use. `from` chooses the visible From address on that message. It must be that mailbox's primary address or a send-as alias whose verification status is `accepted`.
 
 A primary mailbox can send as a free "Send mail as" alias (for example `support@yourdomain`) and as verified domain aliases configured on that same account. Gmail accepts only an address that is listed and verified for the authenticated account. A catch-all recipient, or any address that merely receives mail at the domain, is not authorized for outbound mail until it is added and verified under Settings > Accounts > "Send mail as".
 
