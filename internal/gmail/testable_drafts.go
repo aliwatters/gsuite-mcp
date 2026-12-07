@@ -405,7 +405,8 @@ func isMultipartType(value string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "multipart/")
 }
 
-// draftHeaderValue returns a header from the draft and whether it is present.
+// draftHeaderValue returns a singleton header from the draft and whether it
+// is present. Repeated fields leave the stored value ambiguous.
 // A header present in the payload is authoritative, even when blank; the
 // decoded raw message is consulted only when the payload does not carry it.
 func draftHeaderValue(msg *gmail.Message, name string) (value string, present bool, err error) {
@@ -415,8 +416,14 @@ func draftHeaderValue(msg *gmail.Message, name string) (value string, present bo
 	if msg.Payload != nil {
 		for _, h := range msg.Payload.Headers {
 			if h != nil && strings.EqualFold(h.Name, name) {
-				return h.Value, true, nil
+				if present {
+					return "", false, fmt.Errorf("multiple stored %s headers", name)
+				}
+				value, present = h.Value, true
 			}
+		}
+		if present {
+			return value, true, nil
 		}
 	}
 	if msg.Raw == "" {
@@ -426,9 +433,12 @@ func draftHeaderValue(msg *gmail.Message, name string) (value string, present bo
 	if err != nil {
 		return "", false, err
 	}
-	values, ok := headers[textproto.CanonicalMIMEHeaderKey(name)]
-	if !ok || len(values) == 0 {
+	values := headers[textproto.CanonicalMIMEHeaderKey(name)]
+	if len(values) == 0 {
 		return "", false, nil
+	}
+	if len(values) > 1 {
+		return "", false, fmt.Errorf("multiple stored %s headers", name)
 	}
 	return values[0], true, nil
 }

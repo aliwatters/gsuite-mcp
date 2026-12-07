@@ -614,6 +614,40 @@ func TestDraftTools_BlankStoredFromFailsClosed(t *testing.T) {
 	}
 }
 
+func TestDraftTools_RefuseDuplicateStoredFrom(t *testing.T) {
+	messages := map[string]*gmail.Message{
+		"payload": {Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+			{Name: "From", Value: "support@example.com"},
+			{Name: "from", Value: "pending@example.com"},
+		}}},
+		"raw": {Raw: rawPlainMessage("From: support@example.com\r\nfrom: pending@example.com\r\n")},
+	}
+	for source, message := range messages {
+		t.Run(source, func(t *testing.T) {
+			fx := NewGmailTestFixtures()
+			seedMailbox(fx.MockService)
+			fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: message})
+			logs := captureLogs(t)
+
+			result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(nil), fx.Deps)
+			requireToolFailure(t, result, err, "multiple stored From headers")
+			result, err = TestableGmailSendDraft(t.Context(), makeRequest(map[string]any{"draft_id": "draft1"}), fx.Deps)
+			requireToolFailure(t, result, err, "multiple stored From headers")
+
+			for _, call := range []string{"ListSendAs", "UpdateDraft", "SendDraft"} {
+				if fx.MockService.WasMethodCalled(call) {
+					t.Errorf("%s ran with ambiguous stored From", call)
+				}
+			}
+			for _, tool := range []string{"gmail_update_draft", "gmail_send_draft"} {
+				if !strings.Contains(logs.String(), tool+" cannot read stored From on draft draft1") {
+					t.Errorf("missing %s refusal in log: %q", tool, logs.String())
+				}
+			}
+		})
+	}
+}
+
 func TestGmailUpdateDraft_SubjectWithCRLFRefused(t *testing.T) {
 	for name, seed := range map[string]func(m *MockGmailService){
 		"reply draft": func(m *MockGmailService) { replyDraft(m, "Re: Quarterly plan") },
