@@ -777,14 +777,17 @@ func splitAddressList(value string) []string {
 }
 
 func mailboxInAddressPart(part string) (string, error) {
-	if strings.Contains(part, "<") {
-		start := strings.LastIndex(part, "<")
-		rest := part[start+1:]
-		end := strings.IndexByte(rest, '>')
-		if end < 0 {
+	if phrase, rest, hasAngle := strings.Cut(part, "<"); hasAngle {
+		addr, tail, closed := strings.Cut(rest, ">")
+		if !closed {
 			return "", errors.New("unclosed angle address")
 		}
-		addr := strings.TrimSpace(rest[:end])
+		// The fallback tolerates legacy display names, but it cannot recover
+		// a mailbox from a rejected group or ignore text after the address.
+		if strings.ContainsAny(phrase, ">@:;") || strings.TrimSpace(tail) != "" {
+			return "", errors.New("invalid text outside the angle address")
+		}
+		addr = strings.TrimSpace(addr)
 		if !isMailbox(addr) {
 			return "", fmt.Errorf("invalid mailbox %q", addr)
 		}

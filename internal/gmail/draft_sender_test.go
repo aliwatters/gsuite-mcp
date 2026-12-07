@@ -434,6 +434,9 @@ func TestMailboxesFromHeaderList(t *testing.T) {
 		{value: "a@elsewhere.test,\r\n b@elsewhere.test", want: []string{"a@elsewhere.test", "b@elsewhere.test"}},
 		{value: "not an address :::", wantErr: true},
 		{value: "<unclosed@example.com", wantErr: true},
+		{value: "Team: Support <support@example.com>", wantErr: true},
+		{value: "Support <support@example.com> unexpected", wantErr: true},
+		{value: "<other@example.com> <support@example.com>", wantErr: true},
 	}
 	for _, tc := range cases {
 		got, err := mailboxesFromHeaderList(tc.value)
