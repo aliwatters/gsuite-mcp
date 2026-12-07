@@ -69,6 +69,20 @@ func registerDriveCoreTools(s *server.MCPServer) {
 		common.WithAccountParam(),
 	), HandleDriveUpdateFile)
 
+	// drive_sync_dir - Sync a local directory with a Drive folder.
+	s.AddTool(mcp.NewTool("drive_sync_dir",
+		mcp.WithDescription(driveSyncDirDescription),
+		mcp.WithString("direction", mcp.Required(), mcp.Enum("up", "down"), mcp.Description("Required direction: up (local directory to Drive) or down (Drive folder to local). No default and no bidirectional sync.")),
+		mcp.WithString("local_dir", mcp.Required(), mcp.Description("Absolute path of the local directory. The path itself must not be a symlink. up requires an existing directory. down creates it when missing and refuses a file or symlink.")),
+		mcp.WithString("drive_folder_id", mcp.Required(), mcp.Description("Existing Drive folder ID or folder URL. Path names are rejected. The target must be a folder.")),
+		mcp.WithArray("include", mcp.Description("Optional relative POSIX globs to include. Empty includes everything not excluded. A pattern without wildcards matches that path and its descendants. A wildcard uses path.Match on the relative path, and also on the base name when the pattern has no slash."), mcp.WithStringItems()),
+		mcp.WithArray("exclude", mcp.Description("Optional relative POSIX globs applied after include. Matches are skipped and are not deleted."), mcp.WithStringItems()),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, return planned actions and planned_bytes without changing local disk or Drive (default false).")),
+		mcp.WithBoolean("delete_extraneous", mcp.Description("When true, up trashes extraneous in-scope Drive files (never permanent delete, never Workspace files) and down deletes extraneous regular files inside local_dir. Default false.")),
+		mcp.WithNumber("concurrency", mcp.Description("Parallel transfers, an integer from 1 to 8 (default 4).")),
+		common.WithAccountParam(),
+	), HandleDriveSyncDir)
+
 	// drive_list - List files in folder
 	s.AddTool(mcp.NewTool("drive_list",
 		mcp.WithDescription("List files in a Google Drive folder. Each file includes id and, when Drive provides one, md5_checksum (md5Checksum is a deprecated alias kept for one release)."),

@@ -26,7 +26,7 @@ const (
 var ServiceToolCounts = map[string]int{
 	"gmail":    56,
 	"calendar": 12,
-	"drive":    24,
+	"drive":    25,
 	"docs":     29,
 	"sheets":   16,
 	"slides":   5,

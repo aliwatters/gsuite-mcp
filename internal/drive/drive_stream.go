@@ -97,7 +97,7 @@ func pathKind(info os.FileInfo) string {
 // is published with a no-clobber hard link and the temp name is removed.
 // On any error the temp file is removed and outputPath is left untouched.
 // Callers should pass a path already accepted by validateNewOutputPath.
-// drive_sync_dir (#207) can reuse this helper.
+// drive_sync_dir replaces existing files with streamReaderAtomic instead.
 func streamReaderToFile(r io.Reader, outputPath string) (size int64, md5Hex string, err error) {
 	if r == nil {
 		return 0, "", fmt.Errorf("writing %q: empty response body", outputPath)
@@ -161,6 +161,102 @@ func streamReaderToFile(r io.Reader, outputPath string) (size int64, md5Hex stri
 	}
 	committed = true
 	return n, hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// streamReaderAtomic copies r to a temporary sibling of outputPath, hashing MD5
+// while writing. On success it renames the temp file onto outputPath, replacing
+// a regular file when one already exists. A symlink or directory at outputPath
+// is refused and left unchanged. When expectedMD5 is non-empty it must match
+// the bytes written; a mismatch removes the temp file and leaves outputPath
+// untouched. The parent directory must already exist and must not be a symlink.
+func streamReaderAtomic(r io.Reader, outputPath, expectedMD5 string) (size int64, md5Hex string, err error) {
+	if r == nil {
+		return 0, "", fmt.Errorf("writing %q: empty response body", outputPath)
+	}
+	if !filepath.IsAbs(outputPath) {
+		return 0, "", fmt.Errorf("output path %q must be an absolute path", outputPath)
+	}
+	dir := filepath.Dir(outputPath)
+	if err := rejectSymlinkParent(outputPath, dir); err != nil {
+		return 0, "", err
+	}
+	if err := rejectReplaceTarget(outputPath); err != nil {
+		return 0, "", err
+	}
+
+	tmp, err := os.CreateTemp(dir, ".drive-sync-*")
+	if err != nil {
+		return 0, "", fmt.Errorf("creating temporary file for %q: %w", outputPath, err)
+	}
+	tmpName := tmp.Name()
+	committed := false
+	defer func() {
+		_ = tmp.Close()
+		if !committed {
+			if rmErr := os.Remove(tmpName); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				log.Printf("drive: removing temporary sync file %q: %v", tmpName, rmErr)
+			}
+		}
+	}()
+
+	hash := md5.New()
+	n, err := io.Copy(io.MultiWriter(tmp, hash), r)
+	if err != nil {
+		return 0, "", fmt.Errorf("writing %q: %w", outputPath, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return 0, "", fmt.Errorf("syncing temporary file for %q: %w", outputPath, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return 0, "", fmt.Errorf("closing temporary file for %q: %w", outputPath, err)
+	}
+
+	info, err := os.Lstat(tmpName)
+	if err != nil {
+		return 0, "", fmt.Errorf("checking temporary file for %q: %w", outputPath, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return 0, "", fmt.Errorf("temporary file for %q is not a regular file", outputPath)
+	}
+
+	sum := hex.EncodeToString(hash.Sum(nil))
+	if expected := strings.TrimSpace(expectedMD5); expected != "" && !strings.EqualFold(expected, sum) {
+		return 0, "", fmt.Errorf("integrity check failed for %q: Drive md5Checksum %q does not match MD5 %q of the bytes written", outputPath, expected, sum)
+	}
+	if err := rejectSymlinkParent(outputPath, dir); err != nil {
+		return 0, "", err
+	}
+	if err := rejectReplaceTarget(outputPath); err != nil {
+		return 0, "", err
+	}
+	if err := os.Rename(tmpName, outputPath); err != nil {
+		return 0, "", fmt.Errorf("publishing %q: %w", outputPath, err)
+	}
+	committed = true
+	return n, sum, nil
+}
+
+// rejectReplaceTarget allows a missing path or a regular file. Symlinks are
+// not replaced, because replacing one would drop the link, and directories
+// are not files this sync can overwrite.
+func rejectReplaceTarget(outputPath string) error {
+	info, err := os.Lstat(outputPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("checking %q: %w", outputPath, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to replace symlink %q", outputPath)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("refusing to replace directory %q", outputPath)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("refusing to replace non-regular file %q", outputPath)
+	}
+	return nil
 }
 
 // finishStreamedDownload builds the output_path result. When Drive's md5Checksum
