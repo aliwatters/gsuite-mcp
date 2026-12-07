@@ -123,9 +123,9 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 		return mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s before update: cannot inspect the draft MIME structure: %v", tool, draftID, err)), nil
 	}
 	if multipart {
-		log.Printf("gmail: %s refused multipart draft %s (%s)", tool, draftID, reason)
+		log.Printf("gmail: %s refused multipart or attachment draft %s (%s)", tool, draftID, reason)
 		return mcp.NewToolResultError(fmt.Sprintf(
-			"%s refuses multipart draft %s (%s): updating it would rebuild the draft as plain text and silently drop its attachments and parts. Edit this draft in Gmail, or create a new draft with gmail_draft (which accepts attachments) and delete this one.",
+			"%s refuses multipart or attachment draft %s (%s): updating it would rebuild the draft as plain text and silently drop its attachments and parts. Edit this draft in Gmail, or create a new draft with gmail_draft (which accepts attachments) and delete this one.",
 			tool, draftID, reason,
 		)), nil
 	}
@@ -133,6 +133,9 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 	var sender OutboundSender
 	if _, present := request.GetArguments()["from"]; present {
 		sender, errResult = resolveSenderForTool(ctx, request, deps, svc, false, nil)
+		if errResult != nil {
+			log.Printf("gmail: %s refused explicit from for draft %s on account %s: %s", tool, draftID, accountLabel(resolvedAccountLabel(request, deps)), toolResultText(errResult))
+		}
 	} else {
 		sender, errResult = existingDraftSender(ctx, request, deps, svc, tool, draftID, existing.Message)
 	}
@@ -346,8 +349,9 @@ func existingFromHint(tool string) string {
 	return "; set a verified From on the draft (gmail_update_draft with from, or in Gmail for multipart drafts), then send it"
 }
 
-// draftIsMultipart reports whether a draft message is multipart, from either its
-// parsed payload or its raw RFC 822 form. The reason names the evidence.
+// draftIsMultipart reports whether a draft message is multipart or a single-part
+// attachment, from either its parsed payload or its raw RFC 822 form. Rebuilding
+// either as plain text would drop content. The reason names the evidence.
 func draftIsMultipart(msg *gmail.Message) (bool, string, error) {
 	if msg == nil {
 		return false, "", nil
@@ -359,9 +363,18 @@ func draftIsMultipart(msg *gmail.Message) (bool, string, error) {
 		if len(p.Parts) > 0 {
 			return true, fmt.Sprintf("payload has %d MIME parts", len(p.Parts)), nil
 		}
+		if strings.TrimSpace(p.Filename) != "" {
+			return true, fmt.Sprintf("single-part attachment %q", p.Filename), nil
+		}
 		for _, h := range p.Headers {
-			if h != nil && strings.EqualFold(h.Name, "Content-Type") && isMultipartType(h.Value) {
+			if h == nil {
+				continue
+			}
+			if strings.EqualFold(h.Name, "Content-Type") && isMultipartType(h.Value) {
 				return true, fmt.Sprintf("Content-Type %s", strings.TrimSpace(h.Value)), nil
+			}
+			if strings.EqualFold(h.Name, "Content-Disposition") && isAttachmentDisposition(h.Value) {
+				return true, fmt.Sprintf("Content-Disposition %s", strings.TrimSpace(h.Value)), nil
 			}
 		}
 	}
@@ -375,7 +388,17 @@ func draftIsMultipart(msg *gmail.Message) (bool, string, error) {
 	if ct := headers.Get("Content-Type"); isMultipartType(ct) {
 		return true, fmt.Sprintf("raw Content-Type %s", strings.TrimSpace(ct)), nil
 	}
+	if cd := headers.Get("Content-Disposition"); isAttachmentDisposition(cd) {
+		return true, fmt.Sprintf("raw Content-Disposition %s", strings.TrimSpace(cd)), nil
+	}
 	return false, "", nil
+}
+
+// isAttachmentDisposition reports whether a Content-Disposition value declares
+// an attachment, ignoring case and parameters such as filename.
+func isAttachmentDisposition(value string) bool {
+	disposition, _, _ := strings.Cut(value, ";")
+	return strings.EqualFold(strings.TrimSpace(disposition), "attachment")
 }
 
 func isMultipartType(value string) bool {
@@ -459,7 +482,12 @@ func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string
 		return replyLinkage{}, errResult
 	}
 	stored := strings.TrimSpace(decodeSubject(storedRaw))
-	requested := strings.TrimSpace(common.ParseStringArg(args, "subject", ""))
+	rawRequested := common.ParseStringArg(args, "subject", "")
+	if err := validateHeaderValue("subject", rawRequested); err != nil {
+		log.Printf("gmail: %s refused draft %s: supplied subject %q: %v", tool, draftID, rawRequested, err)
+		return replyLinkage{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: %v", tool, draftID, err))
+	}
+	requested := strings.TrimSpace(rawRequested)
 	linked := link.threadID != "" || link.headers != nil
 	switch {
 	case requested == "":

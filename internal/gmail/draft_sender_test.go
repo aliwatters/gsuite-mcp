@@ -79,10 +79,16 @@ func TestGmailUpdateDraft_RefusesMultipart(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]*gmail.Message{
-		"payload mime type": {Id: "m", Payload: &gmail.MessagePart{MimeType: "Multipart/Mixed"}},
-		"payload parts":     {Id: "m", Payload: &gmail.MessagePart{MimeType: "text/plain", Parts: []*gmail.MessagePart{{MimeType: "text/plain"}}}},
-		"payload header":    {Id: "m", Payload: &gmail.MessagePart{Headers: []*gmail.MessagePartHeader{{Name: "content-type", Value: "multipart/alternative; boundary=x"}}}},
-		"raw content type":  {Id: "m", Raw: multipartRaw},
+		"payload mime type":        {Id: "m", Payload: &gmail.MessagePart{MimeType: "Multipart/Mixed"}},
+		"payload parts":            {Id: "m", Payload: &gmail.MessagePart{MimeType: "text/plain", Parts: []*gmail.MessagePart{{MimeType: "text/plain"}}}},
+		"payload header":           {Id: "m", Payload: &gmail.MessagePart{Headers: []*gmail.MessagePartHeader{{Name: "content-type", Value: "multipart/alternative; boundary=x"}}}},
+		"raw content type":         {Id: "m", Raw: multipartRaw},
+		"single-part pdf filename": {Id: "m", Payload: &gmail.MessagePart{MimeType: "application/pdf", Filename: "invoice.pdf"}},
+		"single-part payload disposition": {Id: "m", Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+			{Name: "Content-Type", Value: "text/plain"},
+			{Name: "content-disposition", Value: "ATTACHMENT; filename=\"notes.txt\""},
+		}}},
+		"single-part raw disposition": {Id: "m", Raw: base64.URLEncoding.EncodeToString([]byte("From: support@example.com\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"notes.txt\"\r\n\r\nfile body"))},
 	}
 	for name, msg := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -91,11 +97,11 @@ func TestGmailUpdateDraft_RefusesMultipart(t *testing.T) {
 			fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: msg})
 			logs := captureLogs(t)
 			result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(map[string]any{"from": "support@example.com"}), fx.Deps)
-			requireToolFailure(t, result, err, "refuses multipart draft draft1", "attachments")
+			requireToolFailure(t, result, err, "refuses multipart or attachment draft draft1", "attachments")
 			if fx.MockService.WasMethodCalled("UpdateDraft") {
 				t.Fatal("multipart draft was overwritten")
 			}
-			if !strings.Contains(logs.String(), "refused multipart draft draft1") {
+			if !strings.Contains(logs.String(), "refused multipart or attachment draft draft1") {
 				t.Fatalf("log = %q", logs.String())
 			}
 		})
@@ -605,5 +611,61 @@ func TestDraftTools_BlankStoredFromFailsClosed(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestGmailUpdateDraft_SubjectWithCRLFRefused(t *testing.T) {
+	for name, seed := range map[string]func(m *MockGmailService){
+		"reply draft": func(m *MockGmailService) { replyDraft(m, "Re: Quarterly plan") },
+		"plain draft": func(m *MockGmailService) { storedFromDraft(m, "draft1", "thread1", "support@example.com") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := NewGmailTestFixtures()
+			seedMailbox(fx.MockService)
+			seed(fx.MockService)
+			logs := captureLogs(t)
+			result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(map[string]any{"subject": "Re: Quarterly plan\r\n"}), fx.Deps)
+			requireToolFailure(t, result, err, "invalid subject")
+			if fx.MockService.WasMethodCalled("UpdateDraft") {
+				t.Fatal("subject with CRLF was written")
+			}
+			if !strings.Contains(logs.String(), "refused draft draft1") {
+				t.Fatalf("log = %q", logs.String())
+			}
+		})
+	}
+}
+
+func TestGmailUpdateDraft_ExplicitFromRefusalLogged(t *testing.T) {
+	for name, tc := range map[string]struct {
+		from    string
+		listErr error
+		reason  string
+	}{
+		"unknown alias":    {from: "stranger@elsewhere.test", reason: "unknown"},
+		"list send-as err": {from: "support@example.com", listErr: errors.New("settings backend down"), reason: "settings backend down"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := NewGmailTestFixtures()
+			seedMailbox(fx.MockService)
+			storedFromDraft(fx.MockService, "draft1", "thread1", "support@example.com")
+			fx.MockService.ListSendAsError = tc.listErr
+			logs := captureLogs(t)
+			result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(map[string]any{"from": tc.from}), fx.Deps)
+			text := requireToolFailure(t, result, err, "cannot send as", tc.reason)
+			if fx.MockService.WasMethodCalled("UpdateDraft") {
+				t.Fatal("refused from still updated the draft")
+			}
+			account := accountLabel(resolvedAccountLabel(makeRequest(nil), fx.Deps))
+			line := logs.String()
+			for _, want := range []string{"refused explicit from for draft draft1", "account " + account, tc.reason} {
+				if !strings.Contains(line, want) {
+					t.Errorf("log missing %q: %q", want, line)
+				}
+			}
+			if strings.Contains(text, "refused explicit from") {
+				t.Errorf("caller error changed: %q", text)
+			}
+		})
 	}
 }
