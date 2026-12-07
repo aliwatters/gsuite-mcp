@@ -272,8 +272,28 @@ func writeEmailHeaders(w io.Writer, msg EmailMessage) {
 		fmt.Fprintf(w, "Reply-To: %s\r\n", msg.ReplyTo)
 	}
 	for key, value := range msg.ExtraHeaders {
-		fmt.Fprintf(w, "%s: %s\r\n", key, value)
+		writeFoldedExtraHeader(w, key, value)
 	}
+}
+
+// writeFoldedExtraHeader folds a validated value at existing whitespace, so
+// long References lists retain their message IDs without exceeding the RFC
+// 5322 line limit.
+func writeFoldedExtraHeader(w io.Writer, name, value string) {
+	const maxLine = 998
+	fmt.Fprintf(w, "%s:", name)
+	value = " " + value
+	limit := maxLine - len(name) - 1
+	for limit > 0 && len(value) > limit {
+		split := strings.LastIndexAny(value[:limit+1], " \t")
+		if split < 0 || (split == 0 && limit == maxLine) {
+			break
+		}
+		fmt.Fprintf(w, "%s\r\n", value[:split])
+		value = value[split:]
+		limit = maxLine
+	}
+	fmt.Fprintf(w, "%s\r\n", value)
 }
 
 func loadEmailAttachments(value any) ([]emailAttachment, error) {

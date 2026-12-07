@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"slices"
@@ -529,6 +530,49 @@ func TestGmailUpdateDraft_ReplyEncodedStoredSubjectNotDoubleEncoded(t *testing.T
 	result, err = TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{"draft_id": "draft1", "subject": "Re: Café", "body": "Again"}), fx.Deps)
 	requireToolSuccess(t, result, err)
 	assertReplyLinkage(t, fx, "Re: Café")
+}
+
+func TestGmailUpdateDraft_ReplyPreservesLongReferences(t *testing.T) {
+	var ids []string
+	for i := range 27 {
+		ids = append(ids, fmt.Sprintf("<m%02d.%s@example.com>", i, strings.Repeat("a", 32)))
+	}
+	folded := strings.Join(ids, "\r\n ")
+	for _, source := range []string{"payload", "raw"} {
+		t.Run(source, func(t *testing.T) {
+			fx := NewGmailTestFixtures()
+			seedMailbox(fx.MockService)
+			message := &gmail.Message{Id: "m1", ThreadId: "thread-orig"}
+			if source == "payload" {
+				message.Payload = &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+					{Name: "From", Value: "support@example.com"},
+					{Name: "Subject", Value: "Re: Quarterly plan"},
+					{Name: "In-Reply-To", Value: ids[len(ids)-1]},
+					{Name: "References", Value: folded},
+				}}
+			} else {
+				message.Raw = rawPlainMessage("From: support@example.com\r\nSubject: Re: Quarterly plan\r\nIn-Reply-To: " + ids[len(ids)-1] + "\r\nReferences: " + folded + "\r\n")
+			}
+			fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: message})
+
+			result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(map[string]any{"subject": ""}), fx.Deps)
+			requireToolSuccess(t, result, err)
+			raw := decodeRawEmail(t, lastMethodCall(t, fx, "UpdateDraft").Args[1].(*gmail.Draft).Message.Raw)
+			headerBlock, _, _ := strings.Cut(raw, "\r\n\r\n")
+			for line := range strings.SplitSeq(headerBlock, "\r\n") {
+				if len(line) > 998 {
+					t.Errorf("header line is %d bytes, want at most 998", len(line))
+				}
+			}
+			headers := rawHeaders(t, raw)
+			if got := headers.Get("References"); got != strings.Join(ids, " ") {
+				t.Errorf("References lost message IDs: %q", got)
+			}
+			if got := headers.Get("In-Reply-To"); got != ids[len(ids)-1] {
+				t.Errorf("In-Reply-To = %q", got)
+			}
+		})
+	}
 }
 
 func TestGmailUpdateDraft_ReplySameSubjectSucceeds(t *testing.T) {

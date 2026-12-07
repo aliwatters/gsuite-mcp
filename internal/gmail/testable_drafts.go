@@ -467,7 +467,7 @@ func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string
 			log.Printf("gmail: %s refused draft %s: cannot read stored %s: %v", tool, draftID, name, err)
 			return "", false, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored %s header: %v", tool, draftID, name, err))
 		}
-		return value, present, nil
+		return unfoldRFC5322(value), present, nil
 	}
 	for _, name := range []string{"In-Reply-To", "References"} {
 		value, _, errResult := readHeader(name)
