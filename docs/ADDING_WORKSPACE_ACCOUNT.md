@@ -153,11 +153,11 @@ Search `OWNER` again. Read the new, distinct message ID to confirm the From addr
 
 ### (d) SPF, DKIM, and DMARC
 
-On the same recipient `gmail_get` result (`headers=raw`), record three separate lines from `Authentication-Results`, `Received-SPF`, and `payload_headers`. The summary `headers` map includes `authentication-results`, `received-spf`, and `dkim-signature`.
+On the same recipient `gmail_get` result (`headers=raw`), find the receiving provider's `Authentication-Results` in `payload_headers`. Use the recipient's own result if several mail servers added headers. Record three separate results for this message:
 
-- SPF: pass, fail, or absent (`received-spf`)
-- DKIM: pass or fail is in `Authentication-Results`. `dkim-signature=present` only means a signature existed
-- DMARC: pass, fail, none, or **absent**. DMARC is missing until a DMARC DNS record is published. Absence is not a pass
+- SPF records the reported `spf=` result. The receiver's `Received-SPF` can also report this result. Record it as absent if the receiver reported neither.
+- DKIM records the reported `dkim=` result for the sending domain, or absent. `dkim-signature=present` means a signature existed.
+- DMARC records the reported `dmarc=` result, such as pass, fail, or none. Record it as absent if the receiver omitted it. An omitted result does not establish whether a DNS policy exists, including one inherited from the organizational domain.
 
 Do not collapse these into one "authentication passed" line.
 
