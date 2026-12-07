@@ -43,7 +43,7 @@ On [Audience](https://console.cloud.google.com/auth/audience), still signed in a
 
 | Audience | Who can consent |
 | --- | --- |
-| Internal | Only users in the same Cloud organization as the project. A Workspace user on another domain cannot consent. Use External for that user. |
+| Internal | Only members of the project's Cloud organization can consent. Check organization membership, including any secondary domains, before considering an External audience. |
 | External, Testing | Only listed test users. Add the exact `NEW` address. An alias is not a substitute. |
 | External, In production | Any Google account can attempt consent. An unverified-app warning may appear. |
 
@@ -80,7 +80,7 @@ If Google does redirect to the callback, the terminal repeats the original `erro
 
 | Callback evidence | What it means |
 | --- | --- |
-| `admin_policy_enforced`, or a description of an admin or Workspace policy | An administrator blocked the app. Ask them to trust the OAuth client ID. |
+| `admin_policy_enforced`, or a description that explicitly identifies an admin restriction | Workspace policy blocked the request. Ask your administrator to review the OAuth client ID and the requested services. |
 | `org_internal`, or a description that the app is being tested, is limited to test users, or has not completed verification | Audience or Testing-mode test users. Add the exact email, or switch an Internal client to External if the user is outside that organization. |
 | A description that the user denied or cancelled | Consent was cancelled. No credentials were saved. |
 | `access_denied` with an empty or unrecognized description | The cause is not distinguished. The original text is still printed. Do not treat it as an admin block. |

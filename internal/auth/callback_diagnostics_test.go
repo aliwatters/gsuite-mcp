@@ -33,17 +33,17 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			name:     "admin policy description",
 			code:     "access_denied",
 			desc:     "Admin policy restricts access",
-			want:     ErrUnverifiedApp,
+			want:     ErrOAuthAdminPolicy,
 			unwant:   []error{ErrOAuthAudience, ErrOAuthConsentCancelled},
-			title:    "Unverified App",
+			title:    "Workspace Admin Policy",
 			contains: []string{"error=access_denied", "error_description=Admin policy restricts access"},
 		},
 		{
 			name:     "admin policy error code",
 			code:     "admin_policy_enforced",
 			desc:     "",
-			want:     ErrUnverifiedApp,
-			title:    "Unverified App",
+			want:     ErrOAuthAdminPolicy,
+			title:    "Workspace Admin Policy",
 			contains: []string{"error=admin_policy_enforced"},
 			excludes: []string{"error_description="},
 		},
@@ -52,7 +52,7 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			code:     "org_internal",
 			desc:     "",
 			want:     ErrOAuthAudience,
-			unwant:   []error{ErrUnverifiedApp, ErrOAuthConsentCancelled},
+			unwant:   []error{ErrOAuthAdminPolicy, ErrOAuthConsentCancelled},
 			title:    "Testing or Audience",
 			contains: []string{"error=org_internal"},
 			helpContains: []string{
@@ -66,7 +66,7 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			code:   "access_denied",
 			desc:   "The app is currently being tested, and can only be accessed by developer-approved testers.",
 			want:   ErrOAuthAudience,
-			unwant: []error{ErrUnverifiedApp},
+			unwant: []error{ErrOAuthAdminPolicy},
 			title:  "Testing or Audience",
 			contains: []string{
 				"error=access_denied",
@@ -79,7 +79,7 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			code:     "access_denied",
 			desc:     "gsuite-mcp has not completed the Google verification process",
 			want:     ErrOAuthAudience,
-			unwant:   []error{ErrUnverifiedApp},
+			unwant:   []error{ErrOAuthAdminPolicy},
 			contains: []string{"has not completed the Google verification process"},
 		},
 		{
@@ -87,7 +87,7 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			code:     "access_denied",
 			desc:     "User denied access",
 			want:     ErrOAuthConsentCancelled,
-			unwant:   []error{ErrUnverifiedApp, ErrOAuthAudience, ErrOAuthAccessDenied},
+			unwant:   []error{ErrOAuthAdminPolicy, ErrOAuthAudience, ErrOAuthAccessDenied},
 			title:    "Consent Cancelled",
 			contains: []string{"error_description=User denied access"},
 		},
@@ -99,11 +99,32 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			contains: []string{"The user canceled the request"},
 		},
 		{
+			name:     "standard access denied wording leaves the actor unknown",
+			code:     "access_denied",
+			desc:     "The resource owner or authorization server denied the request.",
+			want:     ErrOAuthAccessDenied,
+			contains: []string{"The resource owner or authorization server denied the request."},
+		},
+		{
+			name:     "explicit organization error wins over generic guidance",
+			code:     "org_internal",
+			desc:     "Contact your administrator for details.",
+			want:     ErrOAuthAudience,
+			contains: []string{"Contact your administrator for details."},
+		},
+		{
+			name:     "generic instructions to contact an administrator are inconclusive",
+			code:     "access_denied",
+			desc:     "Contact your administrator for details.",
+			want:     ErrOAuthAccessDenied,
+			contains: []string{"Contact your administrator for details."},
+		},
+		{
 			name:   "empty description is not an admin block",
 			code:   "access_denied",
 			desc:   "",
 			want:   ErrOAuthAccessDenied,
-			unwant: []error{ErrUnverifiedApp, ErrOAuthAudience, ErrOAuthConsentCancelled},
+			unwant: []error{ErrOAuthAdminPolicy, ErrOAuthAudience, ErrOAuthConsentCancelled},
 			title:  "Access Denied",
 			contains: []string{
 				"error=access_denied",
@@ -120,7 +141,7 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			code:     "access_denied",
 			desc:     "unverified app",
 			want:     ErrOAuthAccessDenied,
-			unwant:   []error{ErrUnverifiedApp},
+			unwant:   []error{ErrOAuthAdminPolicy},
 			contains: []string{"error_description=unverified app"},
 		},
 		{
@@ -128,21 +149,21 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			code:     "access_denied",
 			desc:     "restricted",
 			want:     ErrOAuthAccessDenied,
-			unwant:   []error{ErrUnverifiedApp},
+			unwant:   []error{ErrOAuthAdminPolicy},
 			contains: []string{"error_description=restricted"},
 		},
 		{
 			name:     "unverified plus admin policy",
 			code:     "access_denied",
 			desc:     "unverified app blocked by admin policy",
-			want:     ErrUnverifiedApp,
+			want:     ErrOAuthAdminPolicy,
 			contains: []string{"unverified app blocked by admin policy"},
 		},
 		{
 			name:     "redirect mismatch stays verbatim",
 			code:     "redirect_uri_mismatch",
 			desc:     "Bad Request",
-			unwant:   []error{ErrUnverifiedApp, ErrOAuthAudience, ErrOAuthConsentCancelled, ErrOAuthAccessDenied},
+			unwant:   []error{ErrOAuthAdminPolicy, ErrOAuthAudience, ErrOAuthConsentCancelled, ErrOAuthAccessDenied},
 			contains: []string{"error=redirect_uri_mismatch", "error_description=Bad Request"},
 		},
 		{
@@ -212,7 +233,7 @@ func TestReportOAuthCallbackErrorLogsOriginalWithoutCodeOrSecret(t *testing.T) {
 		nil)
 	w := httptest.NewRecorder()
 	err := reportOAuthCallbackError(w, req.URL.Query().Get("error"), req.URL.Query().Get("error_description"))
-	if !errors.Is(err, ErrUnverifiedApp) {
+	if !errors.Is(err, ErrOAuthAdminPolicy) {
 		t.Fatalf("error = %v", err)
 	}
 	if !strings.Contains(err.Error(), "Admin policy restricts access") {

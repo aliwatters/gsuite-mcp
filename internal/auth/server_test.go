@@ -177,7 +177,7 @@ func TestHandleCallback_GoogleError(t *testing.T) {
 	if !strings.Contains(body, "User denied access") {
 		t.Errorf("expected Google error description, got: %s", body)
 	}
-	if strings.Contains(body, "Unverified App") {
+	if strings.Contains(body, "Workspace Admin Policy") {
 		t.Errorf("cancelled consent was labeled an admin block: %s", body)
 	}
 }
@@ -193,7 +193,7 @@ func TestHandleCallback_AccessDeniedEmptyIsUnclassified(t *testing.T) {
 	if w.Result().StatusCode != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Result().StatusCode)
 	}
-	if strings.Contains(body, "Unverified App") {
+	if strings.Contains(body, "Workspace Admin Policy") {
 		t.Errorf("empty description was labeled an admin block: %s", body)
 	}
 	if !strings.Contains(body, "error=access_denied") || !strings.Contains(body, "not detected automatically") {
@@ -215,7 +215,7 @@ func TestHandleCallback_TestingAudiencePreservesDescription(t *testing.T) {
 	if !strings.Contains(body, "Testing or Audience") || !strings.Contains(body, desc) {
 		t.Errorf("expected testing diagnosis with original description, got: %s", body)
 	}
-	if strings.Contains(body, "Unverified App") {
+	if strings.Contains(body, "Workspace Admin Policy") {
 		t.Errorf("testing block was labeled an admin block: %s", body)
 	}
 }

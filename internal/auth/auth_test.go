@@ -125,7 +125,7 @@ func TestHandleOAuthCallback_AccessDeniedNoDesc_IsUnclassified(t *testing.T) {
 		if !errors.Is(err, ErrOAuthAccessDenied) {
 			t.Errorf("expected ErrOAuthAccessDenied, got %v", err)
 		}
-		if errors.Is(err, ErrUnverifiedApp) || errors.Is(err, ErrOAuthAudience) || errors.Is(err, ErrOAuthConsentCancelled) {
+		if errors.Is(err, ErrOAuthAdminPolicy) || errors.Is(err, ErrOAuthAudience) || errors.Is(err, ErrOAuthConsentCancelled) {
 			t.Errorf("empty description was classified as a specific denial: %v", err)
 		}
 		if !strings.Contains(err.Error(), "error=access_denied") {
@@ -139,7 +139,7 @@ func TestHandleOAuthCallback_AccessDeniedNoDesc_IsUnclassified(t *testing.T) {
 	}
 
 	body := w.Body.String()
-	if strings.Contains(body, "Unverified App") {
+	if strings.Contains(body, "Workspace Admin Policy") {
 		t.Errorf("empty description must not be labeled an unverified-app admin block: %s", body)
 	}
 	if !strings.Contains(body, "error=access_denied") {
@@ -153,7 +153,7 @@ func TestHandleOAuthCallback_AccessDeniedNoDesc_IsUnclassified(t *testing.T) {
 	}
 }
 
-func TestHandleOAuthCallback_AccessDeniedWithAdminDesc_IsUnverifiedApp(t *testing.T) {
+func TestHandleOAuthCallback_AccessDeniedWithAdminDesc_IsAdminPolicy(t *testing.T) {
 	state := "test-state"
 	codeCh := make(chan string, 1)
 	errCh := make(chan error, 1)
@@ -170,8 +170,8 @@ func TestHandleOAuthCallback_AccessDeniedWithAdminDesc_IsUnverifiedApp(t *testin
 
 	select {
 	case err := <-errCh:
-		if !errors.Is(err, ErrUnverifiedApp) {
-			t.Errorf("expected ErrUnverifiedApp, got %v", err)
+		if !errors.Is(err, ErrOAuthAdminPolicy) {
+			t.Errorf("expected ErrOAuthAdminPolicy, got %v", err)
 		}
 		if !strings.Contains(err.Error(), "error=access_denied") || !strings.Contains(err.Error(), "Admin policy restricts access") {
 			t.Errorf("original error was not preserved: %v", err)
@@ -181,12 +181,12 @@ func TestHandleOAuthCallback_AccessDeniedWithAdminDesc_IsUnverifiedApp(t *testin
 	}
 
 	body := w.Body.String()
-	if !strings.Contains(body, "Unverified App") || !strings.Contains(body, "Admin policy restricts access") {
+	if !strings.Contains(body, "Workspace Admin Policy") || !strings.Contains(body, "Admin policy restricts access") {
 		t.Errorf("expected admin diagnosis and original description, got: %s", body)
 	}
 }
 
-func TestHandleOAuthCallback_AccessDeniedUserCancelled_IsNotUnverifiedApp(t *testing.T) {
+func TestHandleOAuthCallback_AccessDeniedUserCancelled_IsCancellation(t *testing.T) {
 	// access_denied can also happen when the user clicks "Cancel" — not an admin block.
 	state := "test-state"
 	codeCh := make(chan string, 1)
@@ -204,8 +204,8 @@ func TestHandleOAuthCallback_AccessDeniedUserCancelled_IsNotUnverifiedApp(t *tes
 
 	select {
 	case err := <-errCh:
-		if errors.Is(err, ErrUnverifiedApp) {
-			t.Errorf("user-denied access_denied should NOT be ErrUnverifiedApp, got %v", err)
+		if errors.Is(err, ErrOAuthAdminPolicy) {
+			t.Errorf("user-denied access_denied should NOT be ErrOAuthAdminPolicy, got %v", err)
 		}
 		if !errors.Is(err, ErrOAuthConsentCancelled) {
 			t.Errorf("expected ErrOAuthConsentCancelled, got %v", err)
