@@ -966,27 +966,35 @@ func decodeWindows1252(b []byte) string {
 }
 
 // insertHTMLPrefix places prefix just inside <body>, or at the start when the
-// HTML has no body tag.
+// HTML has no body tag. The match is made on the original bytes. strings.ToLower
+// changes UTF-8 length (U+0130 shrinks to one byte; an invalid byte expands to
+// U+FFFD), so an index into that copy does not address doc and can splice the
+// prefix into a tag or panic on a short tail.
 func insertHTMLPrefix(doc, prefix string) string {
-	lower := strings.ToLower(doc)
-	for offset := 0; ; {
-		idx := strings.Index(lower[offset:], "<body")
-		if idx < 0 {
+	const tag = "<body"
+	for offset := 0; offset+len(tag) <= len(doc); offset++ {
+		if !strings.EqualFold(doc[offset:offset+len(tag)], tag) {
+			continue
+		}
+		after := offset + len(tag)
+		if after >= len(doc) || !isHTMLBodyTail(doc[after]) {
+			continue
+		}
+		end := strings.IndexByte(doc[after:], '>')
+		if end < 0 {
 			return prefix + doc
 		}
-		idx += offset
-		after := idx + len("<body")
-		if after < len(lower) {
-			switch lower[after] {
-			case '>', ' ', '\t', '\r', '\n', '/':
-				end := strings.IndexByte(lower[after:], '>')
-				if end < 0 {
-					return prefix + doc
-				}
-				insertAt := after + end + 1
-				return doc[:insertAt] + prefix + doc[insertAt:]
-			}
-		}
-		offset = after
+		insertAt := after + end + 1
+		return doc[:insertAt] + prefix + doc[insertAt:]
+	}
+	return prefix + doc
+}
+
+func isHTMLBodyTail(b byte) bool {
+	switch b {
+	case '>', ' ', '\t', '\r', '\n', '/':
+		return true
+	default:
+		return false
 	}
 }

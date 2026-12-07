@@ -268,16 +268,53 @@ func TestGmailForward_HTMLInlineEscapesNoteAndHeaders(t *testing.T) {
 }
 
 func TestInsertHTMLPrefix(t *testing.T) {
+	istanbul := string(rune(0x0130)) + "stanbul"
+	title := "<html><head><title>" + istanbul + "</title></head><body><p>Merhaba</p></body></html>"
+	invalid := string([]byte{0x92}) + "<body><p>Hi</p>"
+	shortInvalid := strings.Repeat(string([]byte{0x92}), 8) + "<body>x"
 	cases := []struct{ in, want string }{
 		{"<p>x</p>", "P<p>x</p>"},
 		{"<html><body><p>x</p></body></html>", "<html><body>P<p>x</p></body></html>"},
 		{"<bodyguard>x</bodyguard><body\nid=1>y", "<bodyguard>x</bodyguard><body\nid=1>Py"},
 		{"<body", "P<body"},
+		{"<BODY>x", "<BODY>Px"},
+		{string(rune(0x0130)) + "<body>x", string(rune(0x0130)) + "<body>Px"},
+		{title, "<html><head><title>" + istanbul + "</title></head><body>P<p>Merhaba</p></body></html>"},
+		{"<body title=\"" + istanbul + "\">x", "<body title=\"" + istanbul + "\">Px"},
+		{invalid, string([]byte{0x92}) + "<body>P<p>Hi</p>"},
+		{shortInvalid, strings.Repeat(string([]byte{0x92}), 8) + "<body>Px"},
 	}
 	for _, tc := range cases {
 		if got := insertHTMLPrefix(tc.in, "P"); got != tc.want {
 			t.Errorf("insertHTMLPrefix(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestGmailForward_HTMLPrefixKeepsOriginalOffsets(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	title := string(rune(0x0130)) + "stanbul"
+	seedForwardOriginal(fx.MockService, "From: a@example.com\r\n"+
+		"To: b@example.com\r\n"+
+		"Subject: Report\r\n"+
+		"Content-Type: text/html; charset=utf-8\r\n"+
+		"\r\n"+
+		"<html><head><title>"+title+"</title></head><body><p>Merhaba</p></body></html>\r\n")
+	runForward(t, fx, map[string]any{"note": "see"})
+	_, leaves := parseForwardMessage(t, sentForwardRaw(t, fx))
+	doc := string(singleLeaf(t, leaves, "text/html").body)
+	bodyAt := strings.Index(doc, "<body>")
+	if bodyAt < 0 {
+		t.Fatalf("body tag damaged:\n%s", doc)
+	}
+	if !strings.HasPrefix(doc[bodyAt+len("<body>"):], "<div>see</div>") {
+		t.Fatalf("prefix not immediately inside body:\n%s", doc)
+	}
+	if !strings.Contains(doc, "<title>"+title+"</title>") {
+		t.Errorf("title changed:\n%s", doc)
+	}
+	if !strings.Contains(doc, "<p>Merhaba</p>") {
+		t.Errorf("body text changed:\n%s", doc)
 	}
 }
 
