@@ -248,6 +248,27 @@ func TestReportOAuthCallbackErrorLogsOriginalWithoutCodeOrSecret(t *testing.T) {
 	}
 }
 
+func TestReportOAuthCallbackErrorRedactsStructuredCredentials(t *testing.T) {
+	var logs bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	desc := `Consent failed: {"client_secret":"fixture-secret-value", "refresh_token": "fixture-refresh-value"}, access_token: fixture-access-value`
+	w := httptest.NewRecorder()
+	err := reportOAuthCallbackError(w, "access_denied", desc)
+	for _, output := range []string{w.Body.String(), err.Error(), logs.String()} {
+		for _, secret := range []string{"fixture-secret-value", "fixture-refresh-value", "fixture-access-value"} {
+			if strings.Contains(output, secret) {
+				t.Fatal("callback diagnostic exposed credential material")
+			}
+		}
+		if !strings.Contains(output, "Consent failed") || strings.Count(output, "[redacted]") != 3 {
+			t.Fatal("callback diagnostic lost the failure or a redaction marker")
+		}
+	}
+}
+
 func TestOAuthCallbackTimeoutDoesNotClaimBrowserBlockDetected(t *testing.T) {
 	msg := oauthCallbackTimeoutError().Error()
 	if !strings.Contains(msg, "not visible here") || !strings.Contains(msg, "Error 403: access_denied") {

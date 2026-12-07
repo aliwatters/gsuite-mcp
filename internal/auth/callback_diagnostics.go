@@ -60,15 +60,17 @@ type oauthCallbackDiagnosis struct {
 }
 
 var (
-	sensitiveOAuthParam = regexp.MustCompile(`(?i)\b(access_token|refresh_token|client_secret|id_token|code)=([^&\s]+)`)
-	bearerToken         = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9\-._~+/]+=*`)
+	sensitiveOAuthParam    = regexp.MustCompile(`(?i)(\b(?:access_token|refresh_token|client_secret|id_token|authorization_code)\b["']?\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^&\s,;}]+)`)
+	authorizationCodeParam = regexp.MustCompile(`(?i)\b(code=)[^&\s]+`)
+	bearerToken            = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9\-._~+/]+=*`)
 )
 
 // redactSensitiveOAuthText hides OAuth secrets and authorization codes.
 // Ordinary error and error_description text is unchanged.
 func redactSensitiveOAuthText(s string) string {
-	s = sensitiveOAuthParam.ReplaceAllString(s, "$1=[redacted]")
-	return bearerToken.ReplaceAllString(s, "Bearer [redacted]")
+	s = bearerToken.ReplaceAllString(s, "Bearer [redacted]")
+	s = sensitiveOAuthParam.ReplaceAllString(s, "${1}[redacted]")
+	return authorizationCodeParam.ReplaceAllString(s, "${1}[redacted]")
 }
 
 // originalOAuthCallbackError formats the callback fields without adding tokens.
