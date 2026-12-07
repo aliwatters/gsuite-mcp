@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -604,6 +608,7 @@ func TestFormatFile(t *testing.T) {
 		Name:        "Test File.txt",
 		MimeType:    "text/plain",
 		Size:        1024,
+		Md5Checksum: "abc123",
 		CreatedTime: "2024-02-01T12:00:00Z",
 	}
 
@@ -620,6 +625,17 @@ func TestFormatFile(t *testing.T) {
 	}
 	if result["size"] != int64(1024) {
 		t.Errorf("got size %v, want 1024", result["size"])
+	}
+	if result["md5_checksum"] != "abc123" || result["md5Checksum"] != "abc123" {
+		t.Errorf("got md5_checksum %v md5Checksum %v, want abc123 for both", result["md5_checksum"], result["md5Checksum"])
+	}
+
+	empty := formatFile(&drive.File{Id: "n", Name: "n", MimeType: "text/plain"})
+	if _, ok := empty["md5_checksum"]; ok {
+		t.Error("md5_checksum must be omitted when Drive has no checksum")
+	}
+	if _, ok := empty["md5Checksum"]; ok {
+		t.Error("deprecated md5Checksum must be omitted when Drive has no checksum")
 	}
 }
 
@@ -1055,4 +1071,223 @@ func TestCreateFileWithBytesReader(t *testing.T) {
 	if result.Size != int64(len(binaryData)) {
 		t.Errorf("got size %d, want %d", result.Size, len(binaryData))
 	}
+}
+
+// TestDriveCreateFolderReturnsCanonicalID checks that drive_create_folder emits
+// the shared Drive id and keeps folder_id as a deprecated alias of that same id.
+func TestDriveCreateFolderReturnsCanonicalID(t *testing.T) {
+	fixtures := NewDriveTestFixtures()
+	var created *drive.File
+	fixtures.MockService.CreateFileFunc = func(_ context.Context, file *drive.File, _ io.Reader) (*drive.File, error) {
+		file.Id = "created-folder"
+		file.CreatedTime = "2024-02-01T12:00:00Z"
+		file.WebViewLink = "https://drive.google.com/drive/folders/created-folder"
+		created = file
+		return file, nil
+	}
+
+	result, err := TestableDriveCreateFolder(context.Background(), common.CreateMCPRequest(map[string]any{
+		"name": "Notes",
+	}), fixtures.Deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError {
+		t.Fatalf("create folder error: %s", result.Content[0].(mcp.TextContent).Text)
+	}
+
+	payload := parseResult(t, result)
+	if payload["id"] != created.Id || payload["folder_id"] != created.Id {
+		t.Fatalf("id = %v, folder_id = %v, want both %q", payload["id"], payload["folder_id"], created.Id)
+	}
+}
+
+// deprecatedOutputAliases are camelCase (or otherwise non-canonical) keys kept for one release.
+// folder_id is already snake_case; drive_create_folder asserts it as the alias of id directly.
+var deprecatedOutputAliases = map[string]string{
+	"md5Checksum": "md5_checksum",
+}
+
+// TestDriveOutputKeySchema pins the output keys of drive_list, drive_search,
+// drive_get, and drive_create_folder. The file fixtures are fully populated so
+// every conditional metadata key is present. Non-deprecated keys must be
+// snake_case, and canonical id / md5_checksum must sit beside their aliases.
+func TestDriveOutputKeySchema(t *testing.T) {
+	fixtures := NewDriveTestFixtures()
+	fixtures.MockService.ListFilesFunc = func(context.Context, *ListFilesOptions) (*drive.FileList, error) {
+		return &drive.FileList{Files: []*drive.File{outputSchemaFile()}, NextPageToken: "next-page"}, nil
+	}
+	fixtures.MockService.GetFileFunc = func(_ context.Context, fileID string, _ string) (*drive.File, error) {
+		switch fileID {
+		case "file-schema":
+			return outputSchemaFile(), nil
+		case "parent-folder":
+			return &drive.File{Id: "parent-folder", Name: "Projects"}, nil
+		default:
+			return nil, fmt.Errorf("unexpected file %s", fileID)
+		}
+	}
+
+	listKeys := []string{"count", "files", "folder_id", "next_page_token", "truncated"}
+	searchKeys := []string{"count", "files", "next_page_token", "truncated"}
+	fileKeys := []string{
+		"created_time", "id", "md5Checksum", "md5_checksum", "mime_type",
+		"modified_time", "name", "path", "size", "url",
+	}
+	getKeys := []string{
+		"created_time", "description", "download_url", "id", "md5Checksum", "md5_checksum",
+		"mime_type", "modified_time", "name", "owners", "parents", "path", "size",
+		"starred", "trashed", "url",
+	}
+	folderKeys := []string{"created_time", "folder_id", "id", "name", "url"}
+
+	t.Run("drive_list", func(t *testing.T) {
+		payload := callDriveTool(t, TestableDriveList, fixtures, map[string]any{"folder_id": "parent-folder"})
+		assertExactKeys(t, payload, listKeys)
+		assertSnakeCaseOutputKeys(t, payload)
+		file := firstFile(t, payload)
+		assertExactKeys(t, file, fileKeys)
+		assertCanonicalFileKeys(t, file)
+	})
+
+	t.Run("drive_search", func(t *testing.T) {
+		payload := callDriveTool(t, TestableDriveSearch, fixtures, map[string]any{"query": "schema"})
+		assertExactKeys(t, payload, searchKeys)
+		assertSnakeCaseOutputKeys(t, payload)
+		file := firstFile(t, payload)
+		assertExactKeys(t, file, fileKeys)
+		assertCanonicalFileKeys(t, file)
+	})
+
+	t.Run("drive_get", func(t *testing.T) {
+		payload := callDriveTool(t, TestableDriveGet, fixtures, map[string]any{"file_id": "file-schema"})
+		assertExactKeys(t, payload, getKeys)
+		assertSnakeCaseOutputKeys(t, payload)
+		assertCanonicalFileKeys(t, payload)
+		owners, ok := payload["owners"].([]any)
+		if !ok || len(owners) != 1 {
+			t.Fatalf("owners = %#v", payload["owners"])
+		}
+		owner, ok := owners[0].(map[string]any)
+		if !ok {
+			t.Fatalf("owner type = %T", owners[0])
+		}
+		assertExactKeys(t, owner, []string{"display_name", "email"})
+	})
+
+	t.Run("drive_create_folder", func(t *testing.T) {
+		payload := callDriveTool(t, TestableDriveCreateFolder, fixtures, map[string]any{"name": "Notes"})
+		assertExactKeys(t, payload, folderKeys)
+		assertSnakeCaseOutputKeys(t, payload)
+		if payload["id"] != "newfile001" || payload["folder_id"] != payload["id"] {
+			t.Fatalf("id = %v, folder_id = %v, want both newfile001", payload["id"], payload["folder_id"])
+		}
+	})
+}
+
+func outputSchemaFile() *drive.File {
+	return &drive.File{
+		Id:             "file-schema",
+		Name:           "schema.bin",
+		MimeType:       "application/octet-stream",
+		Size:           42,
+		Md5Checksum:    "abc123deadbeef",
+		CreatedTime:    "2024-02-01T12:00:00Z",
+		ModifiedTime:   "2024-02-02T12:00:00Z",
+		WebViewLink:    "https://drive.google.com/file/d/file-schema/view",
+		WebContentLink: "https://drive.google.com/uc?id=file-schema",
+		Description:    "schema fixture",
+		Starred:        true,
+		Trashed:        true,
+		Parents:        []string{"parent-folder"},
+		Owners: []*drive.User{{
+			EmailAddress: "owner@example.com",
+			DisplayName:  "Owner",
+		}},
+	}
+}
+
+func callDriveTool(t *testing.T, fn func(context.Context, mcp.CallToolRequest, *DriveHandlerDeps) (*mcp.CallToolResult, error), fixtures *DriveTestFixtures, args map[string]any) map[string]any {
+	t.Helper()
+	result, err := fn(context.Background(), common.CreateMCPRequest(args), fixtures.Deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError {
+		t.Fatalf("tool error: %s", result.Content[0].(mcp.TextContent).Text)
+	}
+	return parseResult(t, result)
+}
+
+func firstFile(t *testing.T, payload map[string]any) map[string]any {
+	t.Helper()
+	files, ok := payload["files"].([]any)
+	if !ok || len(files) != 1 {
+		t.Fatalf("files = %#v", payload["files"])
+	}
+	file, ok := files[0].(map[string]any)
+	if !ok {
+		t.Fatalf("file type = %T", files[0])
+	}
+	return file
+}
+
+func assertCanonicalFileKeys(t *testing.T, file map[string]any) {
+	t.Helper()
+	if file["id"] != "file-schema" {
+		t.Errorf("id = %v, want file-schema", file["id"])
+	}
+	if _, ok := file["md5_checksum"]; !ok {
+		t.Error("missing canonical md5_checksum")
+	}
+	if file["md5Checksum"] != file["md5_checksum"] {
+		t.Errorf("md5Checksum = %v, want %v", file["md5Checksum"], file["md5_checksum"])
+	}
+}
+
+func assertExactKeys(t *testing.T, payload map[string]any, want []string) {
+	t.Helper()
+	got := slices.Sorted(maps.Keys(payload))
+	wantKeys := slices.Clone(want)
+	slices.Sort(wantKeys)
+	if !slices.Equal(got, wantKeys) {
+		t.Errorf("keys = %q, want %q", got, wantKeys)
+	}
+}
+
+func assertSnakeCaseOutputKeys(t *testing.T, v any) {
+	t.Helper()
+	switch val := v.(type) {
+	case map[string]any:
+		for key, child := range val {
+			if canonical, ok := deprecatedOutputAliases[key]; ok {
+				if _, present := val[canonical]; !present {
+					t.Errorf("deprecated key %q present without canonical %q", key, canonical)
+				}
+			} else if !isSnakeCaseKey(key) {
+				t.Errorf("non-deprecated key %q is not snake_case", key)
+			}
+			assertSnakeCaseOutputKeys(t, child)
+		}
+	case []any:
+		for _, child := range val {
+			assertSnakeCaseOutputKeys(t, child)
+		}
+	}
+}
+
+func isSnakeCaseKey(key string) bool {
+	if key == "" || strings.Contains(key, "__") {
+		return false
+	}
+	for i, r := range key {
+		switch {
+		case r == '_' && i > 0:
+		case unicode.IsDigit(r) && i > 0:
+		case unicode.IsLower(r) && unicode.IsLetter(r):
+		default:
+			return false
+		}
+	}
+	return true
 }

@@ -224,15 +224,17 @@ func resolveUploadBody(args map[string]any, required bool) (io.Reader, func(), *
 	return bytes.NewReader(data), noop, nil
 }
 
-// formatUploadResult formats an upload/update result, including size and md5Checksum.
+// formatUploadResult formats an upload/update result, including size and checksum.
+// id and md5_checksum are canonical. file_id and md5Checksum are deprecated aliases kept for one release.
 func formatUploadResult(f *drive.File) map[string]any {
 	return map[string]any{
 		"id":           f.Id,
-		"file_id":      f.Id,
+		"file_id":      f.Id, // deprecated alias of id
 		"name":         f.Name,
 		"mime_type":    f.MimeType,
 		"size":         f.Size,
-		"md5Checksum":  f.Md5Checksum,
+		"md5_checksum": f.Md5Checksum,
+		"md5Checksum":  f.Md5Checksum, // deprecated alias of md5_checksum
 		"created_time": f.CreatedTime,
 		"url":          f.WebViewLink,
 	}
@@ -415,7 +417,8 @@ func TestableDriveCreateFolder(ctx context.Context, request mcp.CallToolRequest,
 	}
 
 	result := map[string]any{
-		"folder_id":    created.Id,
+		"id":           created.Id,
+		"folder_id":    created.Id, // deprecated alias of id; remove after one release
 		"name":         created.Name,
 		"created_time": created.CreatedTime,
 		"url":          created.WebViewLink,
