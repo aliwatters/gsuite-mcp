@@ -113,14 +113,8 @@ func (s *AuthServer) handleAuth(w http.ResponseWriter, r *http.Request) {
 
 // handleCallback validates the state, exchanges the code, saves the token, and renders the result.
 func (s *AuthServer) handleCallback(w http.ResponseWriter, r *http.Request) {
-	// Check for Google-reported errors first. Classification uses error and
-	// error_description only, so an authorization code in the same URL is ignored.
-	if errMsg := r.URL.Query().Get("error"); errMsg != "" {
-		reportOAuthCallbackError(w, errMsg, r.URL.Query().Get("error_description"))
-		return
-	}
-
-	state := r.URL.Query().Get("state")
+	query := r.URL.Query()
+	state := query.Get("state")
 	if state == "" {
 		sendOAuthError(w, "Authentication Error", "Missing state parameter")
 		return
@@ -139,7 +133,12 @@ func (s *AuthServer) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	code := r.URL.Query().Get("code")
+	if errMsg := query.Get("error"); errMsg != "" {
+		reportOAuthCallbackError(w, errMsg, query.Get("error_description"))
+		return
+	}
+
+	code := query.Get("code")
 	if code == "" {
 		sendOAuthError(w, "Authentication Error", "No authorization code received from Google")
 		return

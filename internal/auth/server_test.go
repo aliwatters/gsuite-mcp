@@ -160,10 +160,35 @@ func TestHandleCallback_MissingCode(t *testing.T) {
 	}
 }
 
-func TestHandleCallback_GoogleError(t *testing.T) {
+func newTestAuthServerWithPendingCallback() *AuthServer {
 	s := newTestAuthServer()
+	s.states.Store("test-state", pendingState{expiresAt: time.Now().Add(time.Minute)})
+	return s
+}
 
-	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?error=access_denied&error_description=User+denied+access", nil)
+func TestHandleCallback_CancelledConsentConsumesState(t *testing.T) {
+	s := newTestAuthServerWithPendingCallback()
+	makeRequest := func() *http.Request {
+		return httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&error_description=User+denied+access", nil)
+	}
+
+	w := httptest.NewRecorder()
+	s.handleCallback(w, makeRequest())
+	if !strings.Contains(w.Body.String(), "Consent Cancelled") {
+		t.Fatalf("first response = %s", w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	s.handleCallback(w, makeRequest())
+	if !strings.Contains(w.Body.String(), "Invalid or expired state") {
+		t.Fatal("refreshing the cancellation page processed a completed attempt again")
+	}
+}
+
+func TestHandleCallback_GoogleError(t *testing.T) {
+	s := newTestAuthServerWithPendingCallback()
+
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&error_description=User+denied+access", nil)
 	w := httptest.NewRecorder()
 
 	s.handleCallback(w, req)
@@ -183,9 +208,9 @@ func TestHandleCallback_GoogleError(t *testing.T) {
 }
 
 func TestHandleCallback_AccessDeniedEmptyIsUnclassified(t *testing.T) {
-	s := newTestAuthServer()
+	s := newTestAuthServerWithPendingCallback()
 
-	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?error=access_denied&code=authcode-should-not-leak", nil)
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&code=authcode-should-not-leak", nil)
 	w := httptest.NewRecorder()
 	s.handleCallback(w, req)
 
@@ -205,9 +230,9 @@ func TestHandleCallback_AccessDeniedEmptyIsUnclassified(t *testing.T) {
 }
 
 func TestHandleCallback_TestingAudiencePreservesDescription(t *testing.T) {
-	s := newTestAuthServer()
+	s := newTestAuthServerWithPendingCallback()
 	desc := "The app is currently being tested, and can only be accessed by developer-approved testers."
-	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?error=access_denied&error_description="+url.QueryEscape(desc), nil)
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&error_description="+url.QueryEscape(desc), nil)
 	w := httptest.NewRecorder()
 	s.handleCallback(w, req)
 
@@ -221,9 +246,9 @@ func TestHandleCallback_TestingAudiencePreservesDescription(t *testing.T) {
 }
 
 func TestHandleCallback_RedactsClientSecret(t *testing.T) {
-	s := newTestAuthServer()
+	s := newTestAuthServerWithPendingCallback()
 	secret := "super-secret-value"
-	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?error=access_denied&error_description="+url.QueryEscape("client_secret="+secret), nil)
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=access_denied&error_description="+url.QueryEscape("client_secret="+secret), nil)
 	w := httptest.NewRecorder()
 	s.handleCallback(w, req)
 
