@@ -327,15 +327,18 @@ func PinDefaultAccount(email string) error {
 		return fmt.Errorf("reading config: %w", err)
 	}
 
-	root := map[string]any{}
+	root := map[string]json.RawMessage{}
 	if strings.TrimSpace(string(data)) != "" {
 		if err := json.Unmarshal(data, &root); err != nil {
 			return fmt.Errorf("parsing config.json: %w", err)
 		}
 	}
 
-	switch existing := root["default_account"].(type) {
-	case string:
+	if raw, present := root["default_account"]; present {
+		var existing string
+		if err := json.Unmarshal(raw, &existing); err != nil {
+			return fmt.Errorf("decoding config.json default_account: %w", err)
+		}
 		if strings.TrimSpace(existing) != "" {
 			emails, err := GetAuthenticatedEmails()
 			if err != nil {
@@ -345,12 +348,16 @@ func PinDefaultAccount(email string) error {
 				return nil
 			}
 		}
-	case nil:
-	default:
-		return fmt.Errorf("config.json default_account must be a string")
 	}
 
-	root["default_account"] = email
+	if root == nil {
+		root = make(map[string]json.RawMessage)
+	}
+	pin, err := json.Marshal(email)
+	if err != nil {
+		return fmt.Errorf("marshaling default account: %w", err)
+	}
+	root["default_account"] = pin
 	out, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshaling config.json: %w", err)
