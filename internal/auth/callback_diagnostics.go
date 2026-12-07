@@ -16,8 +16,8 @@ import (
 // The original OAuth error and error_description are included in the error text.
 var ErrOAuthConsentCancelled = errors.New("oauth consent cancelled by user")
 
-// ErrOAuthAudience means Testing-mode test-user rules or an Internal/External
-// audience mismatch blocked consent. The original OAuth error text is included.
+// ErrOAuthAudience means Testing-mode test-user rules or the project's OAuth
+// audience blocked consent. The original OAuth error text is included.
 var ErrOAuthAudience = errors.New("oauth testing or audience restriction blocked consent")
 
 // ErrOAuthAdminPolicy means a Google Workspace policy blocked consent.
@@ -107,6 +107,12 @@ func diagnoseOAuthCallback(errCode, errDesc string) oauthCallbackDiagnosis {
 		d.Title = "Access Denied — Workspace Admin Policy"
 		d.BrowserMessage = original + ". Google Workspace policy blocked this request. Check the terminal for options."
 		d.Err = fmt.Errorf("%w: %s", ErrOAuthAdminPolicy, original)
+	case code == "client_user_mismatch":
+		d.Kind = oauthDenyAudience
+		d.audienceDetail = "This OAuth project uses a Personal audience. Only the account that created the app can consent. Ask the project owner which Internal or External OAuth project to use for the additional mailbox."
+		d.Title = "Access Denied — Personal Audience"
+		d.BrowserMessage = original + ". This OAuth project only accepts the account that created the app."
+		d.Err = fmt.Errorf("%w: %s", ErrOAuthAudience, original)
 	case isAudienceOrTestingDenial(code, desc):
 		d.Kind = oauthDenyAudience
 		d.audienceDetail = audienceDetail(code, desc)
@@ -129,7 +135,7 @@ func diagnoseOAuthCallback(errCode, errDesc string) oauthCallbackDiagnosis {
 
 func isOAuthDenialCode(code string) bool {
 	switch code {
-	case "access_denied", "admin_policy_enforced", "org_internal":
+	case "access_denied", "admin_policy_enforced", "org_internal", "client_user_mismatch":
 		return true
 	default:
 		return false

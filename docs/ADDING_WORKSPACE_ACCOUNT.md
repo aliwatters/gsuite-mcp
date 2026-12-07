@@ -43,11 +43,12 @@ On [Audience](https://console.cloud.google.com/auth/audience), still signed in a
 
 | Audience | Who can consent |
 | --- | --- |
+| Personal | Only the Google account that created the OAuth app can consent. This project cannot add another mailbox or change its audience. Stop and ask the owner which Internal or External project to use. |
 | Internal | Only members of the project's Cloud organization can consent. Check organization membership, including any secondary domains, before considering an External audience. |
 | External, Testing | Only listed test users. Add the exact `NEW` address. An alias is not a substitute. |
 | External, In production | Any Google account can attempt consent. An unverified-app warning may appear. |
 
-While the app is External and **Testing**, open Test users → Add users and enter `NEW` exactly. The address must match the account that will consent, not a send-as alias.
+While the app is External and **Testing**, open Test users → Add users and enter `NEW` exactly. Enter the sign-in address for the account that will consent. See [Google's audience rules](https://support.google.com/cloud/answer/15549945).
 
 This runbook does not publish the app or change publishing status. Whether to move to In production is [#209](https://github.com/aliwatters/gsuite-mcp/issues/209).
 
@@ -82,6 +83,7 @@ If Google does redirect to the callback, the terminal repeats the original `erro
 | --- | --- |
 | `admin_policy_enforced`, or a description that explicitly identifies an admin restriction | Workspace policy blocked the request. Ask your administrator to review the OAuth client ID and the requested services. |
 | `org_internal`, or a description that the app is being tested, is limited to test users, or has not completed verification | Audience or Testing-mode test users. Add the exact email, or switch an Internal client to External if the user is outside that organization. |
+| `client_user_mismatch` | The project's Personal audience only allows the account that created the app. Ask the owner which project to use for the additional mailbox. |
 | A description that the user denied or cancelled | Consent was cancelled. No credentials were saved. |
 | `access_denied` with an empty or unrecognized description | The cause is not distinguished. The original text is still printed. Do not treat it as an admin block. |
 

@@ -245,6 +245,17 @@ func TestHandleCallback_TestingAudiencePreservesDescription(t *testing.T) {
 	}
 }
 
+func TestHandleCallback_PersonalAudience(t *testing.T) {
+	s := newTestAuthServerWithPendingCallback()
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?state=test-state&error=client_user_mismatch", nil)
+	w := httptest.NewRecorder()
+	s.handleCallback(w, req)
+	body := w.Body.String()
+	if !strings.Contains(body, "Personal Audience") || !strings.Contains(body, "error=client_user_mismatch") {
+		t.Fatalf("expected Personal audience diagnosis and original error, got %s", body)
+	}
+}
+
 func TestHandleCallback_RedactsClientSecret(t *testing.T) {
 	s := newTestAuthServerWithPendingCallback()
 	secret := "super-secret-value"
