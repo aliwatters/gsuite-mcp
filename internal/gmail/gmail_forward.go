@@ -966,27 +966,50 @@ func decodeWindows1252(b []byte) string {
 }
 
 // insertHTMLPrefix places prefix just inside <body>, or at the start when the
-// HTML has no body tag.
+// HTML has no body tag. It scans doc's bytes directly (ASCII case-insensitive)
+// so every slice offset is computed on doc itself; case-folding the whole
+// document would change byte lengths for some runes and invalid UTF-8.
 func insertHTMLPrefix(doc, prefix string) string {
-	lower := strings.ToLower(doc)
-	for offset := 0; ; {
-		idx := strings.Index(lower[offset:], "<body")
-		if idx < 0 {
-			return prefix + doc
+	insertAt := htmlBodyContentStart(doc)
+	if insertAt < 0 {
+		return prefix + doc
+	}
+	return doc[:insertAt] + prefix + doc[insertAt:]
+}
+
+// htmlBodyContentStart returns the byte offset just past the opening <body>
+// tag in doc, or -1 when there is no complete <body> tag. A '>' inside a
+// quoted attribute value does not end the tag.
+func htmlBodyContentStart(doc string) int {
+	const tag = "body"
+	for i := 0; i < len(doc); i++ {
+		if doc[i] != '<' {
+			continue
 		}
-		idx += offset
-		after := idx + len("<body")
-		if after < len(lower) {
-			switch lower[after] {
-			case '>', ' ', '\t', '\r', '\n', '/':
-				end := strings.IndexByte(lower[after:], '>')
-				if end < 0 {
-					return prefix + doc
+		nameEnd := i + 1 + len(tag)
+		if nameEnd >= len(doc) || !strings.EqualFold(doc[i+1:nameEnd], tag) {
+			continue
+		}
+		switch doc[nameEnd] {
+		case '>', ' ', '\t', '\r', '\n', '\f', '/':
+		default:
+			continue
+		}
+		var quote byte
+		for j := nameEnd; j < len(doc); j++ {
+			c := doc[j]
+			switch {
+			case quote != 0:
+				if c == quote {
+					quote = 0
 				}
-				insertAt := after + end + 1
-				return doc[:insertAt] + prefix + doc[insertAt:]
+			case c == '"' || c == '\'':
+				quote = c
+			case c == '>':
+				return j + 1
 			}
 		}
-		offset = after
+		return -1
 	}
+	return -1
 }
