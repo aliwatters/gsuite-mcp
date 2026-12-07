@@ -170,21 +170,14 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 
 	updated, err := svc.UpdateDraft(ctx, draftID, &gmail.Draft{Id: draftID, Message: &gmail.Message{Raw: raw, ThreadId: threadID}})
 	if err != nil {
+		logOutboundAPIError(OperationDraftUpdate, resolvedAccountLabel(request, deps), err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
-	result := map[string]any{
-		"id":         updated.Id,
-		"message_id": "",
-		"thread_id":  threadID,
+	result, errResult := finishDraftResult(ctx, request, deps, svc, updated, sender, OperationDraftUpdate, threadID)
+	if errResult != nil {
+		return errResult, nil
 	}
-	if updated.Message != nil {
-		result["message_id"] = updated.Message.Id
-		if updated.Message.ThreadId != "" {
-			result["thread_id"] = updated.Message.ThreadId
-		}
-	}
-	putSenderReceipt(result, ConfirmDraftSender(ctx, svc, updated.Id, sender))
 
 	return common.MarshalToolResult(result)
 }
@@ -245,15 +238,14 @@ func TestableGmailSendDraft(ctx context.Context, request mcp.CallToolRequest, de
 
 	sent, err := svc.SendDraft(ctx, &gmail.Draft{Id: draftID})
 	if err != nil {
+		logOutboundAPIError(OperationSendDraft, resolvedAccountLabel(request, deps), err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
-	result := map[string]any{
-		"id":        sent.Id,
-		"thread_id": sent.ThreadId,
-		"labels":    sent.LabelIds,
+	result, errResult := finishSentResult(ctx, request, deps, svc, sent, sender, OperationSendDraft, draftID)
+	if errResult != nil {
+		return errResult, nil
 	}
-	putSenderReceipt(result, ConfirmSentSender(ctx, svc, sent.Id, sender))
 
 	return common.MarshalToolResult(result)
 }
@@ -281,17 +273,14 @@ func TestableGmailDraft(ctx context.Context, request mcp.CallToolRequest, deps *
 
 	created, err := svc.CreateDraft(ctx, draft)
 	if err != nil {
+		logOutboundAPIError(OperationDraftCreate, resolvedAccountLabel(request, deps), err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
-	result := map[string]any{
-		"id":         created.Id,
-		"message_id": "",
+	result, errResult := finishDraftResult(ctx, request, deps, svc, created, sender, OperationDraftCreate, common.ParseStringArg(request.GetArguments(), "thread_id", ""))
+	if errResult != nil {
+		return errResult, nil
 	}
-	if created.Message != nil {
-		result["message_id"] = created.Message.Id
-	}
-	putSenderReceipt(result, ConfirmDraftSender(ctx, svc, created.Id, sender))
 
 	return common.MarshalToolResult(result)
 }

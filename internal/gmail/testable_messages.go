@@ -168,15 +168,14 @@ func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *G
 
 	sent, err := svc.SendMessage(ctx, message)
 	if err != nil {
+		logOutboundAPIError(OperationSend, resolvedAccountLabel(request, deps), err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
-	result := map[string]any{
-		"id":        sent.Id,
-		"thread_id": sent.ThreadId,
-		"labels":    sent.LabelIds,
+	result, errResult := finishSentResult(ctx, request, deps, svc, sent, sender, OperationSend, "")
+	if errResult != nil {
+		return errResult, nil
 	}
-	putSenderReceipt(result, ConfirmSentSender(ctx, svc, sent.Id, sender))
 
 	return common.MarshalToolResult(result)
 }
@@ -294,15 +293,14 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 
 	sent, err := svc.SendMessage(ctx, message)
 	if err != nil {
+		logOutboundAPIError(OperationReply, resolvedAccountLabel(request, deps), err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
-	result := map[string]any{
-		"id":        sent.Id,
-		"thread_id": sent.ThreadId,
-		"labels":    sent.LabelIds,
+	result, errResult := finishSentResult(ctx, request, deps, svc, sent, sender, OperationReply, "")
+	if errResult != nil {
+		return errResult, nil
 	}
-	putSenderReceipt(result, ConfirmSentSender(ctx, svc, sent.Id, sender))
 
 	return common.MarshalToolResult(result)
 }

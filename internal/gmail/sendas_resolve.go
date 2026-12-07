@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
@@ -31,11 +32,43 @@ const (
 
 	// SenderStatusConfirmed means stored Gmail metadata From matches the selected address,
 	// or Gmail stored a From when the caller left the sender implicit.
+	// A Gmail normalization that still identifies the same mailbox stays confirmed and sets alias_rewritten.
 	SenderStatusConfirmed = "confirmed"
 	// SenderStatusUnconfirmed means the send was accepted but Gmail metadata did not confirm the sender.
+	// This includes a failed or skipped readback and a stored From that is not a mailbox.
+	// It is not used when readback shows a different mailbox; that is SenderStatusMismatch.
 	SenderStatusUnconfirmed = "unconfirmed"
 	// SenderStatusUnknown means metadata returned no From and the caller did not select one.
 	SenderStatusUnknown = "unknown"
+	// SenderStatusMismatch means metadata readback succeeded and Gmail stored a different mailbox
+	// than the one selected for the send. alias_rewritten is also set, and mismatch explains the difference.
+	SenderStatusMismatch = "mismatch"
+
+	// ReadbackStatusVerified means the Gmail metadata read succeeded.
+	// It does not mean the stored sender matched the selected address.
+	ReadbackStatusVerified = "verified"
+	// ReadbackStatusFailed means the metadata read was attempted and failed.
+	// Sender status is never confirmed, and readback status is never verified, in this case.
+	ReadbackStatusFailed = "failed"
+	// ReadbackStatusSkipped means metadata was not read, so the sender was not verified.
+	ReadbackStatusSkipped = "skipped"
+
+	// DeliveryStatusAcceptedByAPI means the Gmail API accepted the write.
+	// It does not mean a recipient inbox delivered or displayed the message.
+	DeliveryStatusAcceptedByAPI = "accepted_by_api"
+
+	// OperationSend is gmail_send.
+	OperationSend = "send"
+	// OperationReply is gmail_reply.
+	OperationReply = "reply"
+	// OperationSendDraft is gmail_send_draft.
+	OperationSendDraft = "send_draft"
+	// OperationForward is gmail_forward.
+	OperationForward = "forward"
+	// OperationDraftCreate is gmail_draft.
+	OperationDraftCreate = "draft_create"
+	// OperationDraftUpdate is gmail_update_draft.
+	OperationDraftUpdate = "draft_update"
 )
 
 // SenderRequest is the input to ResolveOutboundSender.
@@ -64,12 +97,35 @@ type OutboundSender struct {
 }
 
 // SenderReceipt is the sender metadata reported on outbound tool results.
-// EffectiveFrom is taken only from Gmail's stored message, never from the request.
+// EffectiveFrom is taken only from Gmail's stored message, never copied from the request.
+// DeliveryStatus records API acceptance only. ReadbackStatus is verified only after a successful metadata read.
+// The receipt is returned to the caller and is not written to a local store.
 type SenderReceipt struct {
-	RequestedFrom string
-	EffectiveFrom string
-	SenderStatus  string
-	FromSource    string
+	Account          string
+	Operation        string
+	RequestedFrom    string
+	EffectiveFrom    string
+	EffectiveReplyTo string
+	FromSource       string
+	SenderStatus     string
+	AliasRewritten   bool
+	Mismatch         string
+	DeliveryStatus   string
+	Timestamp        string
+	MessageID        string
+	DraftID          string
+	ThreadID         string
+	ReadbackStatus   string
+}
+
+// OutboundReceiptMeta identifies the authenticated mailbox and the Gmail objects
+// an outbound call just accepted. It travels on the tool result and is not stored.
+type OutboundReceiptMeta struct {
+	Account   string
+	Operation string
+	MessageID string
+	DraftID   string
+	ThreadID  string
 }
 
 // SendAsLookupError is a ListSendAs failure while resolving an outbound sender.
@@ -137,40 +193,70 @@ func resolveSuppliedFrom(ctx context.Context, svc GmailSendAsService, req Sender
 }
 
 // ConfirmSentSender reads the From header Gmail stored for a sent message.
-func ConfirmSentSender(ctx context.Context, reader GmailMessageReader, messageID string, sender OutboundSender) SenderReceipt {
-	receipt := newSenderReceipt(sender)
+// A failed or skipped read never reports the sender as confirmed or the readback as verified.
+func ConfirmSentSender(ctx context.Context, reader GmailMessageReader, messageID string, sender OutboundSender, meta OutboundReceiptMeta) SenderReceipt {
+	if strings.TrimSpace(meta.MessageID) == "" {
+		meta.MessageID = strings.TrimSpace(messageID)
+	}
+	if meta.Operation == "" {
+		meta.Operation = OperationSend
+	}
+	receipt := newSenderReceipt(sender, meta)
 	if reader == nil || strings.TrimSpace(messageID) == "" {
-		log.Printf("gmail: stored From metadata for message %q unavailable: missing message id", messageID)
-		receipt.SenderStatus = SenderStatusUnconfirmed
+		log.Printf("gmail: %s metadata readback skipped for account %s message %q: missing message id or reader", receipt.Operation, accountLabel(receipt.Account), messageID)
+		receipt.ReadbackStatus = ReadbackStatusSkipped
+		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
 	}
 	msg, err := reader.GetMessage(ctx, messageID, "metadata")
 	if err != nil {
-		log.Printf("gmail: stored From metadata for message %s: %v", messageID, err)
-		receipt.SenderStatus = SenderStatusUnconfirmed
+		log.Printf("gmail: %s metadata readback failed for account %s message %s: %v", receipt.Operation, accountLabel(receipt.Account), messageID, err)
+		receipt.ReadbackStatus = ReadbackStatusFailed
+		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
+	}
+	receipt.ReadbackStatus = ReadbackStatusVerified
+	if receipt.ThreadID == "" && msg != nil && msg.ThreadId != "" {
+		receipt.ThreadID = msg.ThreadId
 	}
 	return applyStoredFromMessage(receipt, "message", messageID, msg, sender)
 }
 
-// ConfirmDraftSender reads the From header Gmail stored on a created draft.
-func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID string, sender OutboundSender) SenderReceipt {
-	receipt := newSenderReceipt(sender)
+// ConfirmDraftSender reads the From header Gmail stored on a created or updated draft.
+// A failed or skipped read never reports the sender as confirmed or the readback as verified.
+func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID string, sender OutboundSender, meta OutboundReceiptMeta) SenderReceipt {
+	if strings.TrimSpace(meta.DraftID) == "" {
+		meta.DraftID = strings.TrimSpace(draftID)
+	}
+	if meta.Operation == "" {
+		meta.Operation = OperationDraftCreate
+	}
+	receipt := newSenderReceipt(sender, meta)
 	if drafts == nil || strings.TrimSpace(draftID) == "" {
-		log.Printf("gmail: stored From metadata for draft %q unavailable: missing draft id", draftID)
-		receipt.SenderStatus = SenderStatusUnconfirmed
+		log.Printf("gmail: %s metadata readback skipped for account %s draft %q: missing draft id or reader", receipt.Operation, accountLabel(receipt.Account), draftID)
+		receipt.ReadbackStatus = ReadbackStatusSkipped
+		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
 	}
 	draft, err := drafts.GetDraft(ctx, draftID, "metadata")
 	if err != nil {
-		log.Printf("gmail: stored From metadata for draft %s: %v", draftID, err)
-		receipt.SenderStatus = SenderStatusUnconfirmed
+		log.Printf("gmail: %s metadata readback failed for account %s draft %s: %v", receipt.Operation, accountLabel(receipt.Account), draftID, err)
+		receipt.ReadbackStatus = ReadbackStatusFailed
+		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
 	}
 	if draft == nil || draft.Message == nil {
-		log.Printf("gmail: stored From metadata for draft %s: draft has no message", draftID)
-		receipt.SenderStatus = SenderStatusUnconfirmed
+		log.Printf("gmail: %s metadata readback failed for account %s draft %s: draft has no message", receipt.Operation, accountLabel(receipt.Account), draftID)
+		receipt.ReadbackStatus = ReadbackStatusFailed
+		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
+	}
+	receipt.ReadbackStatus = ReadbackStatusVerified
+	if receipt.MessageID == "" {
+		receipt.MessageID = draft.Message.Id
+	}
+	if receipt.ThreadID == "" && draft.Message.ThreadId != "" {
+		receipt.ThreadID = draft.Message.ThreadId
 	}
 	return applyStoredFromMessage(receipt, "draft", draftID, draft.Message, sender)
 }
@@ -283,28 +369,121 @@ func putSenderReceipt(result map[string]any, receipt SenderReceipt) {
 	result["effective_from"] = receipt.EffectiveFrom
 	result["sender_status"] = receipt.SenderStatus
 	result["from_source"] = receipt.FromSource
+	result["account"] = receipt.Account
+	result["operation"] = receipt.Operation
+	result["effective_reply_to"] = receipt.EffectiveReplyTo
+	result["alias_rewritten"] = receipt.AliasRewritten
+	result["mismatch"] = receipt.Mismatch
+	result["delivery_status"] = receipt.DeliveryStatus
+	result["timestamp"] = receipt.Timestamp
+	result["readback_status"] = receipt.ReadbackStatus
+	if receipt.MessageID != "" {
+		result["message_id"] = receipt.MessageID
+	}
+	if receipt.DraftID != "" {
+		result["draft_id"] = receipt.DraftID
+	}
+	if receipt.ThreadID != "" {
+		result["thread_id"] = receipt.ThreadID
+	}
 }
 
-func newSenderReceipt(sender OutboundSender) SenderReceipt {
+// logOutboundAPIError records an outbound Gmail write failure.
+// Callers must pass the API error only, not the message body, raw MIME, or tokens.
+func logOutboundAPIError(operation, account string, err error) {
+	log.Printf("gmail: %s failed for account %s: %v", operation, accountLabel(account), err)
+}
+
+// finishSentResult builds the shared send/reply/forward/send-draft success payload
+// and confirms the sender from stored metadata.
+func finishSentResult(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, reader GmailMessageReader, sent *gmail.Message, sender OutboundSender, operation, draftID string) (map[string]any, *mcp.CallToolResult) {
+	account := resolvedAccountLabel(request, deps)
+	if sent == nil || strings.TrimSpace(sent.Id) == "" {
+		log.Printf("gmail: %s for account %s returned no message id", operation, accountLabel(account))
+		return nil, mcp.NewToolResultError("Gmail accepted the send request but returned no message; check Sent mail before resending")
+	}
+	result := map[string]any{
+		"id":        sent.Id,
+		"thread_id": sent.ThreadId,
+		"labels":    sent.LabelIds,
+	}
+	putSenderReceipt(result, ConfirmSentSender(ctx, reader, sent.Id, sender, OutboundReceiptMeta{
+		Account:   account,
+		Operation: operation,
+		MessageID: sent.Id,
+		ThreadID:  sent.ThreadId,
+		DraftID:   draftID,
+	}))
+	return result, nil
+}
+
+// finishDraftResult builds the shared draft create/update success payload
+// and confirms the sender from stored draft metadata.
+func finishDraftResult(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, drafts GmailDraftService, draft *gmail.Draft, sender OutboundSender, operation, fallbackThreadID string) (map[string]any, *mcp.CallToolResult) {
+	account := resolvedAccountLabel(request, deps)
+	if draft == nil || strings.TrimSpace(draft.Id) == "" {
+		log.Printf("gmail: %s for account %s returned no draft id", operation, accountLabel(account))
+		return nil, mcp.NewToolResultError("Gmail accepted the draft request but returned no draft")
+	}
+	threadID := fallbackThreadID
+	messageID := ""
+	if draft.Message != nil {
+		messageID = draft.Message.Id
+		if draft.Message.ThreadId != "" {
+			threadID = draft.Message.ThreadId
+		}
+	}
+	result := map[string]any{
+		"id":         draft.Id,
+		"message_id": messageID,
+		"thread_id":  threadID,
+	}
+	putSenderReceipt(result, ConfirmDraftSender(ctx, drafts, draft.Id, sender, OutboundReceiptMeta{
+		Account:   account,
+		Operation: operation,
+		MessageID: messageID,
+		DraftID:   draft.Id,
+		ThreadID:  threadID,
+	}))
+	return result, nil
+}
+
+func newSenderReceipt(sender OutboundSender, meta OutboundReceiptMeta) SenderReceipt {
 	source := sender.FromSource
 	if source == "" {
 		source = FromSourceDefault
 	}
 	return SenderReceipt{
-		RequestedFrom: sender.RequestedFrom,
-		FromSource:    source,
-		SenderStatus:  SenderStatusUnknown,
+		Account:        meta.Account,
+		Operation:      meta.Operation,
+		RequestedFrom:  sender.RequestedFrom,
+		FromSource:     source,
+		SenderStatus:   SenderStatusUnknown,
+		DeliveryStatus: DeliveryStatusAcceptedByAPI,
+		Timestamp:      time.Now().UTC().Format(time.RFC3339),
+		MessageID:      meta.MessageID,
+		DraftID:        meta.DraftID,
+		ThreadID:       meta.ThreadID,
+		ReadbackStatus: ReadbackStatusSkipped,
 	}
 }
 
 func applyStoredFromMessage(receipt SenderReceipt, kind, id string, msg *gmail.Message, sender OutboundSender) SenderReceipt {
+	replyTo, replyErr := storedReplyTo(msg)
+	if replyErr != nil {
+		log.Printf("gmail: stored Reply-To metadata for %s %s: %v", kind, id, replyErr)
+	} else {
+		receipt.EffectiveReplyTo = replyTo
+	}
 	stored, err := messageFromAddress(msg)
 	if err != nil {
 		log.Printf("gmail: stored From metadata for %s %s: %v", kind, id, err)
 		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
 	}
-	return applyStoredFrom(receipt, stored, sender)
+	receipt = applyStoredFrom(receipt, stored, sender)
+	noteSenderDivergence(receipt)
+	return receipt
 }
 
 func unparsedSenderStatus(sender OutboundSender) string {
@@ -316,19 +495,72 @@ func unparsedSenderStatus(sender OutboundSender) string {
 
 func applyStoredFrom(receipt SenderReceipt, stored string, sender OutboundSender) SenderReceipt {
 	receipt.EffectiveFrom = stored
+	selected := strings.TrimSpace(sender.Address)
 	switch {
 	case stored == "":
-		if sender.Address != "" {
+		if selected != "" {
 			receipt.SenderStatus = SenderStatusUnconfirmed
 		} else {
 			receipt.SenderStatus = SenderStatusUnknown
 		}
-	case sender.Address == "" || strings.EqualFold(stored, sender.Address):
+	case selected == "" || mailboxesMatch(stored, selected):
 		receipt.SenderStatus = SenderStatusConfirmed
+		if selected != "" {
+			receipt.AliasRewritten, receipt.Mismatch = normalizationNote(stored, selected)
+		}
 	default:
-		receipt.SenderStatus = SenderStatusUnconfirmed
+		receipt.SenderStatus = SenderStatusMismatch
+		receipt.AliasRewritten = true
+		receipt.Mismatch = fmt.Sprintf("Gmail stored From %s, which differs from the selected sender %s", stored, selected)
 	}
 	return receipt
+}
+
+// mailboxesMatch reports whether two mailbox addresses are the same sender.
+// Gmail.com addresses match across case, dots in the local part, and the googlemail.com domain.
+// Plus tags are preserved, so user+tag@gmail.com is not the same identity as user@gmail.com.
+func mailboxesMatch(stored, selected string) bool {
+	stored = strings.TrimSpace(stored)
+	selected = strings.TrimSpace(selected)
+	if strings.EqualFold(stored, selected) {
+		return true
+	}
+	return canonicalMailbox(stored) == canonicalMailbox(selected)
+}
+
+func normalizationNote(stored, selected string) (bool, string) {
+	if stored == selected {
+		return false, ""
+	}
+	return true, fmt.Sprintf("Gmail normalized the sender address from %s to %s", selected, stored)
+}
+
+func canonicalMailbox(addr string) string {
+	addr = strings.ToLower(strings.TrimSpace(addr))
+	local, domain, ok := strings.Cut(addr, "@")
+	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") {
+		return addr
+	}
+	if domain == "googlemail.com" {
+		domain = "gmail.com"
+	}
+	if domain == "gmail.com" {
+		head, tail, plus := strings.Cut(local, "+")
+		if plus {
+			local = strings.ReplaceAll(head, ".", "") + "+" + tail
+		} else {
+			local = strings.ReplaceAll(local, ".", "")
+		}
+	}
+	return local + "@" + domain
+}
+
+func noteSenderDivergence(receipt SenderReceipt) {
+	if receipt.SenderStatus != SenderStatusMismatch && !receipt.AliasRewritten {
+		return
+	}
+	log.Printf("gmail: %s sender readback for account %s message %s draft %s: sender_status=%s alias_rewritten=%t mismatch=%s",
+		receipt.Operation, accountLabel(receipt.Account), receipt.MessageID, receipt.DraftID, receipt.SenderStatus, receipt.AliasRewritten, receipt.Mismatch)
 }
 
 var errUnparseableFrom = errors.New("unparseable from")
@@ -888,6 +1120,21 @@ func messageFromAddress(msg *gmail.Message) (string, error) {
 		return "", fmt.Errorf("stored From header %q does not identify a mailbox: %w", raw, err)
 	}
 	return addr, nil
+}
+
+// storedReplyTo returns the mailbox addresses in the stored Reply-To header.
+// An absent header is empty and not an error. A present header that is not an
+// address list returns an error so the caller can log it instead of inventing a value.
+func storedReplyTo(msg *gmail.Message) (string, error) {
+	raw := strings.TrimSpace(messageHeaderValue(msg, "Reply-To"))
+	if raw == "" {
+		return "", nil
+	}
+	addrs, err := mailboxesFromHeaderList(raw)
+	if err != nil {
+		return "", fmt.Errorf("stored Reply-To header %q: %w", raw, err)
+	}
+	return strings.Join(addrs, ", "), nil
 }
 
 func messageHeaderValue(msg *gmail.Message, name string) string {
