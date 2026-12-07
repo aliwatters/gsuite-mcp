@@ -434,6 +434,9 @@ func TestMailboxesFromHeaderList(t *testing.T) {
 		{value: "a@elsewhere.test,\r\n b@elsewhere.test", want: []string{"a@elsewhere.test", "b@elsewhere.test"}},
 		{value: "not an address :::", wantErr: true},
 		{value: "<unclosed@example.com", wantErr: true},
+		{value: "Team: Support <support@example.com>", wantErr: true},
+		{value: "\"Team: Support\" <support@example.com>", want: []string{"support@example.com"}},
+		{value: "Support (Team: desk) <support@example.com>", want: []string{"support@example.com"}},
 	}
 	for _, tc := range cases {
 		got, err := mailboxesFromHeaderList(tc.value)
@@ -667,5 +670,261 @@ func TestGmailUpdateDraft_ExplicitFromRefusalLogged(t *testing.T) {
 				t.Errorf("caller error changed: %q", text)
 			}
 		})
+	}
+}
+
+func TestMailboxesFromHeaderList_UnterminatedGroupFailsClosed(t *testing.T) {
+	for _, value := range []string{
+		"Team: Support <support@example.com>",
+		"billing@example.com, Team: Support <support@example.com>",
+	} {
+		t.Run(value, func(t *testing.T) {
+			got, err := mailboxesFromHeaderList(value)
+			if !errors.Is(err, errUnterminatedGroup) {
+				t.Fatalf("err = %v, got %v", err, got)
+			}
+			if slices.Contains(got, "support@example.com") || slices.Contains(got, "billing@example.com") {
+				t.Fatalf("fallback returned mailboxes %v", got)
+			}
+		})
+	}
+}
+
+func TestGmailReply_UnterminatedGroupFailsClosed(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	msg := newTestMessage("msg123", "thread123", "Subject", "sender@example.com", "placeholder@example.com", "Body", nil)
+	msg.Payload.Headers = append(msg.Payload.Headers, &gmail.MessagePartHeader{
+		Name: "Cc", Value: "Team: Support <support@example.com>",
+	})
+	fx.MockService.AddMessage(msg)
+	logs := captureLogs(t)
+	result, err := TestableGmailReply(t.Context(), makeRequest(map[string]any{"message_id": "msg123", "body": "Reply"}), fx.Deps)
+	requireToolFailure(t, result, err, "cannot send as", "support@example.com", "missing ';'")
+	if fx.MockService.WasMethodCalled("SendMessage") {
+		t.Fatal("unterminated group matched an alias and sent")
+	}
+	if !strings.Contains(logs.String(), "reply recipient headers") || !strings.Contains(logs.String(), "missing ';'") {
+		t.Fatalf("log = %q", logs.String())
+	}
+}
+
+func TestDraftTools_DuplicateFromHeadersFailClosed(t *testing.T) {
+	sources := map[string]func(m *MockGmailService){
+		"payload": func(m *MockGmailService) {
+			m.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+				Id: "m1", ThreadId: "thread1",
+				Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+					{Name: "From", Value: "Support <support@example.com>"},
+					{Name: "FROM", Value: "Billing <billing@example.com>"},
+				}},
+			}})
+		},
+		"raw": func(m *MockGmailService) {
+			m.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+				Id: "m1", ThreadId: "thread1",
+				Raw: rawPlainMessage("From: support@example.com\r\nFrom: billing@example.com\r\nSubject: Old\r\n"),
+			}})
+		},
+		"raw beneath one payload header": func(m *MockGmailService) {
+			m.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+				Id: "m1", ThreadId: "thread1",
+				Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+					{Name: "From", Value: "Support <support@example.com>"},
+				}},
+				Raw: rawPlainMessage("From: support@example.com\r\nFrom: billing@example.com\r\nSubject: Old\r\n"),
+			}})
+		},
+	}
+	tools := map[string]struct {
+		handler func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+		args    map[string]any
+		write   string
+	}{
+		"gmail_update_draft": {TestableGmailUpdateDraft, map[string]any{"draft_id": "draft1", "to": "r@example.com", "body": "B"}, "UpdateDraft"},
+		"gmail_send_draft":   {TestableGmailSendDraft, map[string]any{"draft_id": "draft1"}, "SendDraft"},
+		"gmail_update_draft explicit from": {TestableGmailUpdateDraft, map[string]any{
+			"draft_id": "draft1", "to": "r@example.com", "body": "B", "from": "support@example.com",
+		}, "UpdateDraft"},
+	}
+	for srcName, seed := range sources {
+		want := "2 in payload headers"
+		if srcName != "payload" {
+			want = "2 in the raw message"
+		}
+		for toolName, tc := range tools {
+			t.Run(toolName+"/"+srcName, func(t *testing.T) {
+				fx := NewGmailTestFixtures()
+				seedMailbox(fx.MockService)
+				seed(fx.MockService)
+				logs := captureLogs(t)
+				result, err := tc.handler(t.Context(), makeRequest(tc.args), fx.Deps)
+				requireToolFailure(t, result, err, "multiple separate From headers", want)
+				if fx.MockService.WasMethodCalled(tc.write) {
+					t.Fatalf("%s ran with duplicate From headers", tc.write)
+				}
+				if fx.MockService.WasMethodCalled("ListSendAs") {
+					t.Fatal("sender lookup ran before duplicate From headers were rejected")
+				}
+				if !strings.Contains(logs.String(), "multiple separate From headers") || !strings.Contains(logs.String(), want) {
+					t.Fatalf("log = %q", logs.String())
+				}
+			})
+		}
+	}
+}
+
+func TestGmailUpdateDraft_SingleFromInPayloadAndRaw(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+		Id: "m1", ThreadId: "thread1",
+		Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+			{Name: "From", Value: "Support <support@example.com>"},
+			{Name: "Subject", Value: "Old"},
+		}},
+		Raw: rawPlainMessage("From: Support <support@example.com>\r\nSubject: Old\r\n"),
+	}})
+	result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(nil), fx.Deps)
+	response := requireToolSuccess(t, result, err)
+	if response["from_source"] != FromSourceExistingDraft || response["effective_from"] != "support@example.com" {
+		t.Fatalf("receipt = %#v", response)
+	}
+}
+
+func TestGmailUpdateDraft_FoldedThreadingHeadersAccepted(t *testing.T) {
+	cases := []struct {
+		name       string
+		inReplyTo  string
+		references string
+		wantRefs   string
+	}{
+		{
+			name:       "crlf space",
+			inReplyTo:  "<orig@example.com>\r\n ",
+			references: "<root@example.com>\r\n <orig@example.com>",
+			wantRefs:   "<root@example.com> <orig@example.com>",
+		},
+		{
+			name:       "crlf tab",
+			inReplyTo:  "<orig@example.com>\r\n\t",
+			references: "<root@example.com>\r\n\t<orig@example.com>",
+			wantRefs:   "<root@example.com>\t<orig@example.com>",
+		},
+		{
+			name:       "lf space",
+			inReplyTo:  "<orig@example.com>\n ",
+			references: "<root@example.com>\n <orig@example.com>",
+			wantRefs:   "<root@example.com> <orig@example.com>",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := NewGmailTestFixtures()
+			seedMailbox(fx.MockService)
+			fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+				Id: "m1", ThreadId: "thread-orig",
+				Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+					{Name: "From", Value: "Support <support@example.com>"},
+					{Name: "Subject", Value: "Re: Quarterly plan"},
+					{Name: "In-Reply-To", Value: tc.inReplyTo},
+					{Name: "References", Value: tc.references},
+				}},
+			}})
+			result, err := TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{
+				"draft_id": "draft1", "to": "sender@example.com", "body": "Edited reply",
+			}), fx.Deps)
+			requireToolSuccess(t, result, err)
+			headers := rawHeaders(t, decodeRawEmail(t, lastMethodCall(t, fx, "UpdateDraft").Args[1].(*gmail.Draft).Message.Raw))
+			if got := headers.Get("In-Reply-To"); got != "<orig@example.com>" {
+				t.Errorf("In-Reply-To = %q", got)
+			}
+			if got := headers.Get("References"); got != tc.wantRefs {
+				t.Errorf("References = %q", got)
+			}
+		})
+	}
+}
+
+func TestGmailUpdateDraft_ThreadingHeaderInjectionRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+	}{
+		{name: "crlf", value: "<root@example.com>\r\nBcc: evil@example.com"},
+		{name: "lf", value: "<root@example.com>\nBcc: evil@example.com"},
+		{name: "cr", value: "<root@example.com>\rBcc: evil@example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := NewGmailTestFixtures()
+			seedMailbox(fx.MockService)
+			fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+				Id: "m1", ThreadId: "thread-orig",
+				Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+					{Name: "From", Value: "Support <support@example.com>"},
+					{Name: "Subject", Value: "Re: Quarterly plan"},
+					{Name: "In-Reply-To", Value: "<orig@example.com>"},
+					{Name: "References", Value: tc.value},
+				}},
+			}})
+			logs := captureLogs(t)
+			result, err := TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{
+				"draft_id": "draft1", "to": "sender@example.com", "body": "Edited reply",
+			}), fx.Deps)
+			requireToolFailure(t, result, err, "stored References header is invalid", "line breaks")
+			if fx.MockService.WasMethodCalled("UpdateDraft") {
+				t.Fatal("injected References header was written")
+			}
+			if !strings.Contains(logs.String(), "refused draft draft1") || !strings.Contains(logs.String(), "References") {
+				t.Fatalf("log = %q", logs.String())
+			}
+		})
+	}
+}
+
+func TestGmailUpdateDraft_LongReferencesFolded(t *testing.T) {
+	id := "<" + strings.Repeat("a", 40) + "@example.com>"
+	ids := make([]string, 30)
+	for i := range ids {
+		ids[i] = id
+	}
+	references := strings.Join(ids, " ")
+	if len("References: ")+len(references) <= rfc5322MaxLineLen {
+		t.Fatalf("fixture is only %d octets", len("References: ")+len(references))
+	}
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+		Id: "m1", ThreadId: "thread-orig",
+		Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+			{Name: "From", Value: "Support <support@example.com>"},
+			{Name: "Subject", Value: "Re: Quarterly plan"},
+			{Name: "In-Reply-To", Value: "<orig@example.com>"},
+			{Name: "References", Value: references},
+		}},
+	}})
+	result, err := TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{
+		"draft_id": "draft1", "to": "sender@example.com", "body": "Edited reply",
+	}), fx.Deps)
+	requireToolSuccess(t, result, err)
+	decoded := decodeRawEmail(t, lastMethodCall(t, fx, "UpdateDraft").Args[1].(*gmail.Draft).Message.Raw)
+	assertHeaderLinesWithin(t, decoded, rfc5322MaxLineLen)
+	if !strings.Contains(decoded, "\r\n ") {
+		t.Fatal("long References header was not folded")
+	}
+	if got := rawHeaders(t, decoded).Get("References"); got != references {
+		t.Fatalf("unfolded References = %q", got)
+	}
+}
+
+func assertHeaderLinesWithin(t *testing.T, raw string, limit int) {
+	t.Helper()
+	for i, line := range strings.Split(raw, "\r\n") {
+		if len(line) > limit {
+			t.Errorf("line %d is %d octets, limit %d: %.80q", i, len(line), limit, line)
+		}
+		if strings.Count(line, "<") != strings.Count(line, ">") {
+			t.Errorf("line %d splits a message-id: %q", i, line)
+		}
 	}
 }
