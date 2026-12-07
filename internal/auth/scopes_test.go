@@ -271,6 +271,8 @@ func TestLoadTokenFromFile_LogsMissingScopesWithoutTokenValues(t *testing.T) {
 }
 
 func TestLogMissingGrantedScopes_QuotesUnsafeAccountLabel(t *testing.T) {
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir("") })
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })

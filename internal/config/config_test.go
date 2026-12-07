@@ -742,3 +742,65 @@ func getDefaultEmailFrom(credDir string) string {
 	}
 	return emails[0]
 }
+
+func TestFeatureFlags(t *testing.T) {
+	t.Run("absent when config is missing", func(t *testing.T) {
+		cfg, err := loadConfigFromPath(filepath.Join(t.TempDir(), "missing.json"))
+		if err != nil {
+			t.Fatalf("loadConfigFromPath: %v", err)
+		}
+		if cfg.Features != nil {
+			t.Fatalf("Features = %#v, want nil", cfg.Features)
+		}
+	})
+
+	t.Run("explicit false stays false", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.json")
+		body := []byte(`{"features":{"chat":false,"meet":false,"drive_activity":false,"large_doc_indexing":false}}`)
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadConfigFromPath(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Features == nil {
+			t.Fatal("features missing")
+		}
+		if cfg.Features.Chat || cfg.Features.Meet || cfg.Features.DriveActivity || cfg.Features.LargeDocIndexing {
+			t.Fatalf("flags = %#v, want all false", cfg.Features)
+		}
+	})
+
+	t.Run("opt-in keys", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.json")
+		body := []byte(`{"features":{"chat":true,"meet":true,"drive_activity":true}}`)
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadConfigFromPath(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Features == nil || !cfg.Features.Chat || !cfg.Features.Meet || !cfg.Features.DriveActivity {
+			t.Fatalf("flags = %#v", cfg.Features)
+		}
+		if cfg.Features.LargeDocIndexing {
+			t.Fatal("large_doc_indexing enabled by another flag")
+		}
+	})
+
+	t.Run("drive activity ignores camelCase", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, []byte(`{"features":{"driveActivity":true}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadConfigFromPath(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Features == nil || cfg.Features.DriveActivity {
+			t.Fatalf("camelCase key was accepted: %#v", cfg.Features)
+		}
+	})
+}

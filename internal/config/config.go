@@ -40,9 +40,13 @@ type CitationConfig struct {
 	Indexes map[string]CitationIndex `json:"indexes,omitempty"`
 }
 
-// Features holds feature flags.
+// Features holds feature flags. Chat, Meet, and Drive Activity default to off
+// so existing tokens keep working without a new consent screen.
 type Features struct {
 	LargeDocIndexing bool `json:"large_doc_indexing,omitempty"`
+	Chat             bool `json:"chat,omitempty"`
+	Meet             bool `json:"meet,omitempty"`
+	DriveActivity    bool `json:"drive_activity,omitempty"`
 }
 
 // Config holds the application configuration loaded from config.json.

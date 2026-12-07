@@ -7,6 +7,14 @@ This project uses a patch-first versioning policy — see [RELEASING.md](RELEASI
 
 ## [Unreleased]
 
+### Changed
+
+- Google Chat, Meet, and Drive Activity tools and their OAuth scopes are opt-in via `config.json` `features` (`chat`, `meet`, `drive_activity`). Enable the matching Google API and run `gsuite-mcp auth <email>` after turning a flag on. Existing tokens are unchanged until then (#221)
+
+### Fixed
+
+- `SECURITY.md` lists the default OAuth scopes, notes that Chat, Meet, and Drive Activity scopes are requested only when those features are enabled, covers the full default untrusted-content surface, and names `gmail_send`, `gmail_draft`, `gmail_send_draft`, `drive_download`, and `gmail_download_attachment` (#221)
+
 ### Added
 
 - `drive_download` accepts an optional absolute `output_path` and streams the body (including Google Workspace exports) with no 10MB cap. The result omits `content` and includes `size` plus `md5_checksum` of the bytes written (`md5Checksum` remains a deprecated alias). Drive's checksum is compared when present and skipped when Drive has none (#241)

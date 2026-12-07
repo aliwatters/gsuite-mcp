@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,5 +161,98 @@ func TestRunCallMissingCredentialsDoesNotStartAuthServer(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(configDir, "oauth-port.pid")); !os.IsNotExist(err) {
 		t.Fatalf("auth server pidfile exists or stat failed: %v", err)
+	}
+}
+
+func TestNewRegisteredServerOptionalFeatures(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+
+	names := registeredToolNames(t, newRegisteredServer())
+	assertPrefixCount(t, names, "chat_", 0)
+	assertPrefixCount(t, names, "meet_", 0)
+	assertPrefixCount(t, names, "driveactivity_", 0)
+	assertPrefixCount(t, names, "citation_", 0)
+
+	body := []byte(`{"features":{"chat":true}}`)
+	if err := os.WriteFile(config.ConfigPath(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	names = registeredToolNames(t, newRegisteredServer())
+	assertPrefixCount(t, names, "chat_", 9)
+	assertPrefixCount(t, names, "meet_", 0)
+	assertPrefixCount(t, names, "driveactivity_", 0)
+
+	body = []byte(`{"features":{"chat":true,"meet":true,"drive_activity":true}}`)
+	if err := os.WriteFile(config.ConfigPath(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	names = registeredToolNames(t, newRegisteredServer())
+	assertPrefixCount(t, names, "chat_", 9)
+	assertPrefixCount(t, names, "meet_", 6)
+	assertPrefixCount(t, names, "driveactivity_", 1)
+	assertPrefixCount(t, names, "citation_", 0)
+}
+
+func TestNewRegisteredServerLogsConfigLoadError(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := os.WriteFile(config.ConfigPath(), []byte(`{`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	names := registeredToolNames(t, newRegisteredServer())
+	assertPrefixCount(t, names, "chat_", 0)
+	assertPrefixCount(t, names, "meet_", 0)
+	assertPrefixCount(t, names, "driveactivity_", 0)
+	logged := buf.String()
+	if !strings.Contains(logged, "parsing config.json") || !strings.Contains(logged, "optional features stay disabled") {
+		t.Fatalf("config load error was not logged: %q", logged)
+	}
+}
+
+func registeredToolNames(t *testing.T, s *server.MCPServer) []string {
+	t.Helper()
+	initMsg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`)
+	s.HandleMessage(context.Background(), initMsg)
+	listMsg := json.RawMessage(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
+	data, err := json.Marshal(s.HandleMessage(context.Background(), listMsg))
+	if err != nil {
+		t.Fatalf("marshal tools/list: %v", err)
+	}
+	var result struct {
+		Result struct {
+			Tools []mcp.Tool `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatalf("unmarshal tools/list: %v", err)
+	}
+	if len(result.Result.Tools) == 0 {
+		t.Fatal("tools/list returned no tools")
+	}
+	names := make([]string, len(result.Result.Tools))
+	for i, tool := range result.Result.Tools {
+		names[i] = tool.Name
+	}
+	return names
+}
+
+func assertPrefixCount(t *testing.T, names []string, prefix string, want int) {
+	t.Helper()
+	got := 0
+	for _, name := range names {
+		if strings.HasPrefix(name, prefix) {
+			got++
+		}
+	}
+	if got != want {
+		t.Errorf("tools with prefix %q = %d, want %d", prefix, got, want)
 	}
 }

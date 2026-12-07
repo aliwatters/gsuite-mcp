@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,9 @@ import (
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
+	chatapi "google.golang.org/api/chat/v1"
+	"google.golang.org/api/driveactivity/v2"
+	meetapi "google.golang.org/api/meet/v2"
 )
 
 //go:embed templates/error.html
@@ -94,24 +98,61 @@ type successPageData struct {
 	KeptDefault bool
 }
 
-// ScopesByService documents the OAuth scopes required per Google service.
-// All scopes are requested together in a single consent screen — this map exists
-// for documentation and debugging, not for selective scoping.
+// ChatScopes is the least-privilege user OAuth set for the registered Chat tools.
+// App, admin, and bot scopes are not requested.
 //
-// | Service      | Scope(s)                                                   | Why                                      |
-// |--------------|-----------------------------------------------------------|------------------------------------------|
-// | Identity     | openid, userinfo.email                                    | Determine the authenticated email        |
-// | Gmail        | gmail.modify, gmail.compose, gmail.labels                 | Read/write messages, manage labels       |
-// |              | gmail.settings.basic                                      | Filters, vacation, list/get/patch send-as |
-// |              | gmail.settings.sharing                                    | Send-as create/delete/verify with domain-wide delegation |
-// | Calendar     | calendar, calendar.events                                 | Full calendar and event access           |
-// | Drive        | drive                                                     | Read/write files and metadata            |
-// | Docs         | documents                                                 | Read/write Google Docs                   |
-// | Sheets       | spreadsheets                                              | Read/write Google Sheets                 |
-// | Slides       | presentations                                             | Read/write Google Slides                 |
-// | Forms        | forms.body, forms.responses.readonly                      | Manage forms and read responses          |
-// | Tasks        | tasks                                                     | Read/write task lists and tasks          |
-// | Contacts     | contacts                                                  | Read/write Google Contacts               |
+//	spaces.list, spaces.get              chat.spaces.readonly
+//	spaces.create                        chat.spaces.create
+//	messages.list, messages.get          chat.messages.readonly
+//	messages.create                       chat.messages.create
+//	reactions.create, reactions.delete   chat.messages.reactions
+//	members.list                         chat.memberships.readonly
+var ChatScopes = []string{
+	chatapi.ChatSpacesReadonlyScope,
+	chatapi.ChatSpacesCreateScope,
+	chatapi.ChatMessagesReadonlyScope,
+	chatapi.ChatMessagesCreateScope,
+	chatapi.ChatMessagesReactionsScope,
+	chatapi.ChatMembershipsReadonlyScope,
+}
+
+// MeetScopes authorizes the read-only Meet tools: conference records,
+// participants, transcripts, and transcript entries. meetings.space.created
+// only covers conferences the app created, so it does not satisfy listing the
+// user's records.
+var MeetScopes = []string{
+	meetapi.MeetingsSpaceReadonlyScope,
+}
+
+// DriveActivityScopes authorizes the read-only Drive Activity query tool.
+var DriveActivityScopes = []string{
+	driveactivity.DriveActivityReadonlyScope,
+}
+
+// ScopesByService documents the OAuth scopes required per Google service.
+// DefaultScopes are requested on every consent. The chat, meet, and
+// driveactivity entries are requested only when the matching feature flag is
+// enabled (see ScopesForConfig). gmail.settings.sharing is documented here and
+// is not part of either consent set.
+//
+// | Service        | Scope(s)                                  | Why                                      |
+// |----------------|-------------------------------------------|------------------------------------------|
+// | Identity       | openid, userinfo.email                    | Determine the authenticated email        |
+// | Gmail          | gmail.modify, gmail.compose, gmail.labels | Read/write messages, manage labels       |
+// |                | gmail.settings.basic                      | Filters, vacation, list/get/patch send-as |
+// |                | gmail.settings.sharing                    | Send-as create/delete/verify via delegation |
+// | Calendar       | calendar, calendar.events                 | Full calendar and event access           |
+// | Drive          | drive                                     | Read/write files and metadata            |
+// | Docs           | documents                                 | Read/write Google Docs                   |
+// | Sheets         | spreadsheets                              | Read/write Google Sheets                 |
+// | Slides         | presentations                             | Read/write Google Slides                 |
+// | Forms          | forms.body, forms.responses.readonly      | Manage forms and read responses          |
+// | Tasks          | tasks                                     | Read/write task lists and tasks          |
+// | Contacts       | contacts                                  | Read/write Google Contacts               |
+// | Chat (opt-in)  | ChatScopes                                | Spaces, messages, reactions, members     |
+// | Meet (opt-in)  | meetings.space.readonly                   | Read conference records and transcripts  |
+// | Drive Activity | drive.activity.readonly                   | Read the Drive activity record           |
+// | (opt-in)       |                                           |                                          |
 var ScopesByService = map[string][]string{
 	"identity": {
 		"openid",
@@ -150,10 +191,15 @@ var ScopesByService = map[string][]string{
 	"contacts": {
 		"https://www.googleapis.com/auth/contacts",
 	},
+	"chat":          ChatScopes,
+	"meet":          MeetScopes,
+	"driveactivity": DriveActivityScopes,
 }
 
-// DefaultScopes aggregates all service scopes for the single-consent OAuth flow.
-// All scopes are requested together to avoid multiple consent screens as users add services.
+// DefaultScopes is the OAuth consent set when no optional feature is enabled.
+// Chat, Meet, and Drive Activity scopes are intentionally absent so existing
+// tokens keep working. ScopesForConfig appends those scopes only when the
+// matching feature flag is set.
 var DefaultScopes = []string{
 	// OpenID Connect scopes (required for getting authenticated user email)
 	"openid",
@@ -181,6 +227,33 @@ var DefaultScopes = []string{
 	"https://www.googleapis.com/auth/forms.responses.readonly",
 	// Contacts scopes (People API)
 	"https://www.googleapis.com/auth/contacts",
+}
+
+// OptionalScopes returns the OAuth scopes for feature flags that are enabled.
+// The order is Chat, then Meet, then Drive Activity. Nil or all-false features
+// return nil.
+func OptionalScopes(cfg config.Config) []string {
+	if cfg.Features == nil {
+		return nil
+	}
+	var scopes []string
+	if cfg.Features.Chat {
+		scopes = append(scopes, ChatScopes...)
+	}
+	if cfg.Features.Meet {
+		scopes = append(scopes, MeetScopes...)
+	}
+	if cfg.Features.DriveActivity {
+		scopes = append(scopes, DriveActivityScopes...)
+	}
+	return scopes
+}
+
+// ScopesForConfig returns DefaultScopes plus OptionalScopes(cfg).
+// DefaultScopes is not modified.
+func ScopesForConfig(cfg config.Config) []string {
+	scopes := slices.Clone(DefaultScopes)
+	return append(scopes, OptionalScopes(cfg)...)
 }
 
 // Token represents a stored OAuth token with metadata.
@@ -329,7 +402,12 @@ func loadOAuthConfig() (*oauth2.Config, error) {
 		return nil, fmt.Errorf("reading client secret: %w", err)
 	}
 
-	cfg, err := google.ConfigFromJSON(data, DefaultScopes...)
+	appCfg, err := config.LoadConfig()
+	if err != nil {
+		return nil, fmt.Errorf("loading config: %w", err)
+	}
+
+	cfg, err := google.ConfigFromJSON(data, ScopesForConfig(appCfg)...)
 	if err != nil {
 		return nil, fmt.Errorf("parsing client secret: %w", err)
 	}

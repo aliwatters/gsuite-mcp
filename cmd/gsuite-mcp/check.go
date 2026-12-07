@@ -12,10 +12,13 @@ import (
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"google.golang.org/api/calendar/v3"
+	chatapi "google.golang.org/api/chat/v1"
 	"google.golang.org/api/docs/v1"
 	"google.golang.org/api/drive/v3"
+	daapi "google.golang.org/api/driveactivity/v2"
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/googleapi"
+	meetapi "google.golang.org/api/meet/v2"
 	"google.golang.org/api/option"
 	"google.golang.org/api/people/v1"
 	"google.golang.org/api/sheets/v4"
@@ -111,6 +114,18 @@ func runCheck() {
 	}
 	report.OAuthPort = port
 
+	cfg, cfgErr := config.LoadConfig()
+	if cfgErr != nil {
+		report.ConfigOK = false
+		report.ConfigError = cfgErr.Error()
+		if jsonMode {
+			outputJSON(report)
+		} else {
+			fmt.Fprintf(os.Stderr, "Configuration error: %v\n", cfgErr)
+		}
+		os.Exit(checkExitConfigError)
+	}
+
 	if !jsonMode {
 		fmt.Println("Checking configuration...")
 		fmt.Printf("  ✓ client_secret.json found\n")
@@ -176,7 +191,7 @@ func runCheck() {
 	}
 
 	// Stage 3: API access
-	apiChecks := buildAPIChecks()
+	apiChecks := buildAPIChecks(cfg)
 	apiIssues := 0
 
 	for _, email := range validEmails {
@@ -185,6 +200,18 @@ func runCheck() {
 		}
 
 		idx := accountIndex[email]
+
+		if res, applicable := optionalScopeCheck(email, cfg); applicable {
+			report.Accounts[idx].APIs = append(report.Accounts[idx].APIs, res)
+			if !res.OK {
+				apiIssues++
+				if !jsonMode {
+					fmt.Printf("  ✗ %s — %s\n", res.Name, res.Error)
+				}
+			} else if !jsonMode {
+				fmt.Printf("  ✓ %s\n", res.Name)
+			}
+		}
 
 		client, clientErr := mgr.GetClientForEmail(ctx, email)
 		if clientErr != nil {
@@ -354,9 +381,38 @@ func makeAPICheck[S any](name, apiID string, newSrv apiCheckFunc[S], probe func(
 	}
 }
 
+// optionalScopeCheck reports whether an enabled opt-in feature's scopes are
+// present on the stored token. applicable is false when no opt-in feature is
+// enabled. Token values are not included in the result.
+func optionalScopeCheck(email string, cfg config.Config) (checkAPIResult, bool) {
+	if len(auth.OptionalScopes(cfg)) == 0 {
+		return checkAPIResult{}, false
+	}
+	const name = "Optional feature scopes"
+	scopes, recorded, err := auth.CredentialScopes(email)
+	if err != nil {
+		return checkAPIResult{Name: name, Error: fmt.Sprintf("reading stored scopes: %v", err)}, true
+	}
+	if !recorded {
+		return checkAPIResult{
+			Name:  name,
+			Error: fmt.Sprintf("granted scopes are not recorded, so optional feature scopes cannot be verified — run '%s auth %s'", serverName, email),
+		}, true
+	}
+	missing := auth.MissingOptionalScopes(scopes, cfg)
+	if len(missing) == 0 {
+		return checkAPIResult{Name: name, OK: true}, true
+	}
+	return checkAPIResult{
+		Name:  name,
+		Error: fmt.Sprintf("missing %s — run '%s auth %s'", strings.Join(missing, ", "), serverName, email),
+	}, true
+}
+
 // buildAPIChecks returns the list of API checks to perform.
-func buildAPIChecks() []apiCheck {
-	return []apiCheck{
+// Chat, Meet, and Drive Activity probes are included only when that feature is enabled.
+func buildAPIChecks(cfg config.Config) []apiCheck {
+	checks := []apiCheck{
 		makeAPICheck("Gmail API", "gmail.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*gmail.Service, error) {
 				return gmail.NewService(ctx, option.WithHTTPClient(client))
@@ -422,6 +478,40 @@ func buildAPIChecks() []apiCheck {
 				return err
 			}, false),
 	}
+	if cfg.Features == nil {
+		return checks
+	}
+	if cfg.Features.Chat {
+		checks = append(checks, makeAPICheck("Google Chat API", "chat.googleapis.com",
+			func(ctx context.Context, client *http.Client) (*chatapi.Service, error) {
+				return chatapi.NewService(ctx, option.WithHTTPClient(client))
+			},
+			func(ctx context.Context, srv *chatapi.Service) error {
+				_, err := srv.Spaces.List().PageSize(1).Context(ctx).Do()
+				return err
+			}, false))
+	}
+	if cfg.Features.Meet {
+		checks = append(checks, makeAPICheck("Google Meet API", "meet.googleapis.com",
+			func(ctx context.Context, client *http.Client) (*meetapi.Service, error) {
+				return meetapi.NewService(ctx, option.WithHTTPClient(client))
+			},
+			func(ctx context.Context, srv *meetapi.Service) error {
+				_, err := srv.ConferenceRecords.List().PageSize(1).Context(ctx).Do()
+				return err
+			}, false))
+	}
+	if cfg.Features.DriveActivity {
+		checks = append(checks, makeAPICheck("Google Drive Activity API", "driveactivity.googleapis.com",
+			func(ctx context.Context, client *http.Client) (*daapi.Service, error) {
+				return daapi.NewService(ctx, option.WithHTTPClient(client))
+			},
+			func(ctx context.Context, srv *daapi.Service) error {
+				_, err := srv.Activity.Query(&daapi.QueryDriveActivityRequest{PageSize: 1}).Context(ctx).Do()
+				return err
+			}, false))
+	}
+	return checks
 }
 
 // isNotFound checks if an error is a 404 Not Found response.
