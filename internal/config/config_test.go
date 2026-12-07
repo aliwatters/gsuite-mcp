@@ -702,6 +702,39 @@ func TestPinDefaultAccountPreservesKeysAndDoesNotReplace(t *testing.T) {
 	}
 }
 
+func TestPinDefaultAccountPreservesSupportedConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		keep string
+	}{
+		{name: "null config", data: "null"},
+		{name: "exact unknown number", data: `{"external_id":1234567890123456789}`, keep: "1234567890123456789"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := configDirOverride
+			SetConfigDir(t.TempDir())
+			t.Cleanup(func() { configDirOverride = orig })
+			if err := os.WriteFile(ConfigPath(), []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadConfig(); err != nil {
+				t.Fatalf("fixture must be supported by LoadConfig: %v", err)
+			}
+			if err := PinDefaultAccount("zebra@example.com"); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(ConfigPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), `"default_account": "zebra@example.com"`) || !strings.Contains(string(data), tc.keep) {
+				t.Fatalf("config = %s", data)
+			}
+		})
+	}
+}
+
 func getDefaultEmailFrom(credDir string) string {
 	emails, err := getAuthenticatedEmailsFrom(credDir)
 	if err != nil || len(emails) == 0 {
