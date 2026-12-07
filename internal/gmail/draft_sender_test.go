@@ -2,6 +2,7 @@ package gmail
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"log"
@@ -442,6 +443,167 @@ func TestMailboxesFromHeaderList(t *testing.T) {
 		}
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%q: got %v want %v", tc.value, got, tc.want)
+		}
+	}
+}
+
+// replyDraft adds a plain-text reply draft carrying threading headers.
+func replyDraft(m *MockGmailService, subject string) {
+	m.AddDraft(&gmail.Draft{
+		Id: "draft1",
+		Message: &gmail.Message{
+			Id:       "draft1-msg",
+			ThreadId: "thread-orig",
+			Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{
+				{Name: "From", Value: "Support <support@example.com>"},
+				{Name: "Subject", Value: subject},
+				{Name: "In-Reply-To", Value: "<orig@example.com>"},
+				{Name: "References", Value: "<root@example.com> <orig@example.com>"},
+			}},
+		},
+	})
+}
+
+func assertReplyLinkage(t *testing.T, fx *GmailTestFixtures, wantSubject string) {
+	t.Helper()
+	update := lastMethodCall(t, fx, "UpdateDraft").Args[1].(*gmail.Draft)
+	if update.Message.ThreadId != "thread-orig" {
+		t.Errorf("ThreadId = %q", update.Message.ThreadId)
+	}
+	headers := rawHeaders(t, decodeRawEmail(t, update.Message.Raw))
+	if got := headers.Get("In-Reply-To"); got != "<orig@example.com>" {
+		t.Errorf("In-Reply-To = %q", got)
+	}
+	if got := headers.Get("References"); got != "<root@example.com> <orig@example.com>" {
+		t.Errorf("References = %q", got)
+	}
+	if got := decodeSubject(headers.Get("Subject")); got != wantSubject {
+		t.Errorf("Subject = %q, want %q", got, wantSubject)
+	}
+}
+
+func TestGmailUpdateDraft_ReplyBodyOnlyPreservesLinkage(t *testing.T) {
+	for _, subject := range []string{"Re: Quarterly plan", "Re: Café — 会議"} {
+		for name, extra := range map[string]map[string]any{
+			"subject omitted": {},
+			"subject blank":   {"subject": "  "},
+		} {
+			t.Run(name+"/"+subject, func(t *testing.T) {
+				fx := NewGmailTestFixtures()
+				seedMailbox(fx.MockService)
+				replyDraft(fx.MockService, subject)
+				args := map[string]any{"draft_id": "draft1", "to": "sender@example.com", "body": "Edited reply"}
+				for k, v := range extra {
+					args[k] = v
+				}
+				result, err := TestableGmailUpdateDraft(t.Context(), makeRequest(args), fx.Deps)
+				requireToolSuccess(t, result, err)
+				assertReplyLinkage(t, fx, subject)
+			})
+		}
+	}
+}
+
+func TestGmailUpdateDraft_ReplyEncodedStoredSubjectNotDoubleEncoded(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+		Id:       "m1",
+		ThreadId: "thread-orig",
+		Raw:      rawPlainMessage("From: support@example.com\r\nSubject: =?utf-8?q?Re:_Caf=C3=A9?=\r\nIn-Reply-To: <orig@example.com>\r\nReferences: <root@example.com> <orig@example.com>\r\n"),
+	}})
+	result, err := TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{"draft_id": "draft1", "body": "Edited"}), fx.Deps)
+	requireToolSuccess(t, result, err)
+	assertReplyLinkage(t, fx, "Re: Café")
+
+	fx.MockService.MethodCalls = nil
+	result, err = TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{"draft_id": "draft1", "subject": "Re: Café", "body": "Again"}), fx.Deps)
+	requireToolSuccess(t, result, err)
+	assertReplyLinkage(t, fx, "Re: Café")
+}
+
+func TestGmailUpdateDraft_ReplySameSubjectSucceeds(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	replyDraft(fx.MockService, "Re: Quarterly plan")
+	result, err := TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{
+		"draft_id": "draft1", "to": "sender@example.com", "subject": " Re: Quarterly plan ", "body": "Edited reply",
+	}), fx.Deps)
+	requireToolSuccess(t, result, err)
+	assertReplyLinkage(t, fx, "Re: Quarterly plan")
+}
+
+func TestGmailUpdateDraft_ReplyChangedSubjectRefused(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	replyDraft(fx.MockService, "Re: Quarterly plan")
+	logs := captureLogs(t)
+	result, err := TestableGmailUpdateDraft(t.Context(), makeRequest(map[string]any{
+		"draft_id": "draft1", "to": "sender@example.com", "subject": "Something else", "body": "Edited reply",
+	}), fx.Deps)
+	requireToolFailure(t, result, err, "breaks Gmail thread linkage", "Re: Quarterly plan", "Something else")
+	if fx.MockService.WasMethodCalled("UpdateDraft") {
+		t.Fatal("subject change on reply draft was written")
+	}
+	if !strings.Contains(logs.String(), "refused reply draft draft1") {
+		t.Fatalf("log = %q", logs.String())
+	}
+}
+
+func TestGmailUpdateDraft_ThreadOnlyDraftAllowsSubjectChange(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	seedMailbox(fx.MockService)
+	storedFromDraft(fx.MockService, "draft1", "thread1", "support@example.com")
+	result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(map[string]any{"subject": "Renamed"}), fx.Deps)
+	requireToolSuccess(t, result, err)
+	update := lastMethodCall(t, fx, "UpdateDraft").Args[1].(*gmail.Draft)
+	if update.Message.ThreadId != "thread1" {
+		t.Errorf("ThreadId = %q", update.Message.ThreadId)
+	}
+	if got := rawHeaders(t, decodeRawEmail(t, update.Message.Raw)).Get("Subject"); got != "Renamed" {
+		t.Errorf("Subject = %q", got)
+	}
+}
+
+func TestDraftTools_BlankStoredFromFailsClosed(t *testing.T) {
+	sources := map[string]func(m *MockGmailService){
+		"payload": func(m *MockGmailService) {
+			m.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+				Id: "m1", ThreadId: "thread1",
+				Payload: &gmail.MessagePart{MimeType: "text/plain", Headers: []*gmail.MessagePartHeader{{Name: "From", Value: "   "}}},
+			}})
+		},
+		"raw": func(m *MockGmailService) {
+			m.AddDraft(&gmail.Draft{Id: "draft1", Message: &gmail.Message{
+				Id: "m1", ThreadId: "thread1",
+				Raw: rawPlainMessage("From: \r\nSubject: Old\r\n"),
+			}})
+		},
+	}
+	tools := map[string]struct {
+		handler func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+		args    map[string]any
+		write   string
+	}{
+		"gmail_update_draft": {TestableGmailUpdateDraft, map[string]any{"draft_id": "draft1", "to": "r@example.com", "body": "B"}, "UpdateDraft"},
+		"gmail_send_draft":   {TestableGmailSendDraft, map[string]any{"draft_id": "draft1"}, "SendDraft"},
+	}
+	for srcName, seed := range sources {
+		for toolName, tc := range tools {
+			t.Run(toolName+"/"+srcName, func(t *testing.T) {
+				fx := NewGmailTestFixtures()
+				seedMailbox(fx.MockService)
+				seed(fx.MockService)
+				logs := captureLogs(t)
+				result, err := tc.handler(t.Context(), makeRequest(tc.args), fx.Deps)
+				requireToolFailure(t, result, err, "present but blank")
+				if fx.MockService.WasMethodCalled(tc.write) {
+					t.Fatalf("%s ran with a blank stored From", tc.write)
+				}
+				if !strings.Contains(logs.String(), toolName+" refused draft draft1") || !strings.Contains(logs.String(), "present but blank") {
+					t.Fatalf("log = %q", logs.String())
+				}
+			})
 		}
 	}
 }

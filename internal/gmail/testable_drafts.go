@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/mail"
+	"net/textproto"
 	"strings"
 
 	"github.com/aliwatters/gsuite-mcp/internal/common"
@@ -139,21 +140,24 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 		return errResult, nil
 	}
 
-	threadID := ""
-	if existing.Message != nil {
-		threadID = existing.Message.ThreadId
+	linkage, errResult := draftReplyLinkage(tool, draftID, existing.Message, request.GetArguments())
+	if errResult != nil {
+		return errResult, nil
 	}
+	threadID := linkage.threadID
 	args := request.GetArguments()
 	raw, err := buildEmailMessage(EmailMessage{
-		To:      common.ParseStringArg(args, "to", ""),
-		Cc:      common.ParseStringArg(args, "cc", ""),
-		Bcc:     common.ParseStringArg(args, "bcc", ""),
-		From:    sender.FromHeader,
-		ReplyTo: sender.ReplyTo,
-		Subject: common.ParseStringArg(args, "subject", ""),
-		Body:    common.ParseStringArg(args, "body", ""),
+		To:           common.ParseStringArg(args, "to", ""),
+		Cc:           common.ParseStringArg(args, "cc", ""),
+		Bcc:          common.ParseStringArg(args, "bcc", ""),
+		From:         sender.FromHeader,
+		ReplyTo:      sender.ReplyTo,
+		Subject:      linkage.subject,
+		Body:         common.ParseStringArg(args, "body", ""),
+		ExtraHeaders: linkage.headers,
 	})
 	if err != nil {
+		log.Printf("gmail: %s refused draft %s: cannot build updated message: %v", tool, draftID, err)
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
@@ -302,14 +306,18 @@ func readDraftBeforeWrite(ctx context.Context, svc GmailService, tool, draftID s
 // ListSendAs failed is refused; it never falls back to the account default.
 func existingDraftSender(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailService, tool, draftID string, msg *gmail.Message) (OutboundSender, *mcp.CallToolResult) {
 	account := resolvedAccountLabel(request, deps)
-	header, err := draftHeaderValue(msg, "From")
+	header, present, err := draftHeaderValue(msg, "From")
 	if err != nil {
 		log.Printf("gmail: %s cannot read stored From on draft %s for account %s: %v", tool, draftID, accountLabel(account), err)
 		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored From header: %v", tool, draftID, err))
 	}
+	if !present {
+		return OutboundSender{FromSource: FromSourceDefault}, nil
+	}
 	header = strings.TrimSpace(header)
 	if header == "" {
-		return OutboundSender{FromSource: FromSourceDefault}, nil
+		log.Printf("gmail: %s refused draft %s for account %s: stored From header is present but blank", tool, draftID, accountLabel(account))
+		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From header is present but blank, so the sender cannot be verified%s", tool, draftID, existingFromHint(tool)))
 	}
 	address, err := mailboxFromHeaderValue(header)
 	if err != nil {
@@ -374,23 +382,100 @@ func isMultipartType(value string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "multipart/")
 }
 
-// draftHeaderValue returns a header from the draft payload, or from the decoded
-// raw message when the payload does not carry it.
-func draftHeaderValue(msg *gmail.Message, name string) (string, error) {
+// draftHeaderValue returns a header from the draft and whether it is present.
+// A header present in the payload is authoritative, even when blank; the
+// decoded raw message is consulted only when the payload does not carry it.
+func draftHeaderValue(msg *gmail.Message, name string) (value string, present bool, err error) {
 	if msg == nil {
-		return "", nil
+		return "", false, nil
 	}
-	if v := messageHeaderValue(msg, name); strings.TrimSpace(v) != "" {
-		return v, nil
+	if msg.Payload != nil {
+		for _, h := range msg.Payload.Headers {
+			if h != nil && strings.EqualFold(h.Name, name) {
+				return h.Value, true, nil
+			}
+		}
 	}
 	if msg.Raw == "" {
-		return "", nil
+		return "", false, nil
 	}
 	headers, err := rawMessageHeaders(msg.Raw)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return headers.Get(name), nil
+	values, ok := headers[textproto.CanonicalMIMEHeaderKey(name)]
+	if !ok || len(values) == 0 {
+		return "", false, nil
+	}
+	return values[0], true, nil
+}
+
+// replyLinkage is the thread state carried from an existing draft into its update.
+type replyLinkage struct {
+	threadID string
+	subject  string
+	headers  map[string]string
+}
+
+// draftReplyLinkage keeps a reply draft in its conversation. Gmail threads a
+// message by In-Reply-To/References plus a matching Subject, so those headers
+// are carried forward, an omitted or blank subject keeps the stored one, and a
+// changed subject on a draft carrying In-Reply-To or References is refused
+// before any write. ThreadId alone does not lock the subject: Gmail assigns a
+// ThreadId to every draft, including ones that are not replies.
+func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string]any) (replyLinkage, *mcp.CallToolResult) {
+	link := replyLinkage{}
+	if msg != nil {
+		link.threadID = msg.ThreadId
+	}
+	readHeader := func(name string) (string, bool, *mcp.CallToolResult) {
+		value, present, err := draftHeaderValue(msg, name)
+		if err != nil {
+			log.Printf("gmail: %s refused draft %s: cannot read stored %s: %v", tool, draftID, name, err)
+			return "", false, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored %s header: %v", tool, draftID, name, err))
+		}
+		return value, present, nil
+	}
+	for _, name := range []string{"In-Reply-To", "References"} {
+		value, _, errResult := readHeader(name)
+		if errResult != nil {
+			return replyLinkage{}, errResult
+		}
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if err := validateHeaderValue(name, value); err != nil {
+			log.Printf("gmail: %s refused draft %s: stored %s %q: %v", tool, draftID, name, value, err)
+			return replyLinkage{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored %s header is invalid: %v", tool, draftID, name, err))
+		}
+		if link.headers == nil {
+			link.headers = map[string]string{}
+		}
+		link.headers[name] = value
+	}
+	storedRaw, _, errResult := readHeader("Subject")
+	if errResult != nil {
+		return replyLinkage{}, errResult
+	}
+	stored := strings.TrimSpace(decodeSubject(storedRaw))
+	requested := strings.TrimSpace(common.ParseStringArg(args, "subject", ""))
+	linked := link.threadID != "" || link.headers != nil
+	switch {
+	case requested == "":
+		if linked {
+			link.subject = stored
+		}
+	case link.headers != nil && requested != stored:
+		log.Printf("gmail: %s refused reply draft %s: subject change %q -> %q would break thread linkage", tool, draftID, stored, requested)
+		return replyLinkage{}, mcp.NewToolResultError(fmt.Sprintf(
+			"%s refused reply draft %s: changing the subject from %q to %q breaks Gmail thread linkage (Gmail threads replies by In-Reply-To/References and a matching Subject). Omit subject to keep it, or create a new draft with gmail_draft for a new conversation.",
+			tool, draftID, stored, requested,
+		))
+	default:
+		link.subject = requested
+	}
+	return link, nil
 }
 
 // rawMessageHeaders decodes a Gmail base64url raw message and parses its headers.
