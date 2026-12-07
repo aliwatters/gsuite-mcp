@@ -117,6 +117,32 @@ func TestGmailUpdateDraft_UndecodableRawFailsClosed(t *testing.T) {
 	}
 }
 
+func TestGmailUpdateDraft_RefusesSinglePartAttachment(t *testing.T) {
+	cases := map[string]*gmail.Message{
+		"payload filename": {Payload: &gmail.MessagePart{
+			MimeType: "application/pdf",
+			Filename: "proposal.pdf",
+			Body:     &gmail.MessagePartBody{AttachmentId: "file-id"},
+		}},
+		"payload disposition": {Payload: &gmail.MessagePart{
+			MimeType: "text/plain",
+			Headers:  []*gmail.MessagePartHeader{{Name: "Content-Disposition", Value: "attachment; filename=proposal.txt"}},
+		}},
+		"raw disposition": {Raw: rawPlainMessage("Content-Disposition: Attachment; filename=proposal.txt\r\n")},
+	}
+	for name, msg := range cases {
+		t.Run(name, func(t *testing.T) {
+			fx := NewGmailTestFixtures()
+			fx.MockService.AddDraft(&gmail.Draft{Id: "draft1", Message: msg})
+			result, err := TestableGmailUpdateDraft(t.Context(), updateDraftRequest(nil), fx.Deps)
+			requireToolFailure(t, result, err, "refuses attachment-only draft draft1")
+			if fx.MockService.WasMethodCalled("UpdateDraft") {
+				t.Fatal("single-part attachment draft was overwritten")
+			}
+		})
+	}
+}
+
 func TestGmailUpdateDraft_GetDraftFailureFailsClosed(t *testing.T) {
 	fx := NewGmailTestFixtures()
 	seedMailbox(fx.MockService)

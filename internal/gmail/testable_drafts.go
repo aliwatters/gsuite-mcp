@@ -97,7 +97,7 @@ func TestableGmailGetDraft(ctx context.Context, request mcp.CallToolRequest, dep
 }
 
 // TestableGmailUpdateDraft replaces the content of an existing plain-text draft.
-// It reads the draft before any write: multipart drafts are refused so
+// It reads the draft before any write: multipart and attachment-only drafts are refused so
 // attachments are never dropped, the thread is preserved, and the stored From is
 // re-validated against the send-as list when from is omitted.
 func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
@@ -117,16 +117,16 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 		return errResult, nil
 	}
 
-	multipart, reason, err := draftIsMultipart(existing.Message)
+	kind, reason, err := draftUpdateRefusal(existing.Message)
 	if err != nil {
 		log.Printf("gmail: %s refused draft %s: cannot inspect MIME structure: %v", tool, draftID, err)
 		return mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s before update: cannot inspect the draft MIME structure: %v", tool, draftID, err)), nil
 	}
-	if multipart {
-		log.Printf("gmail: %s refused multipart draft %s (%s)", tool, draftID, reason)
+	if kind != "" {
+		log.Printf("gmail: %s refused %s draft %s (%s)", tool, kind, draftID, reason)
 		return mcp.NewToolResultError(fmt.Sprintf(
-			"%s refuses multipart draft %s (%s): updating it would rebuild the draft as plain text and silently drop its attachments and parts. Edit this draft in Gmail, or create a new draft with gmail_draft (which accepts attachments) and delete this one.",
-			tool, draftID, reason,
+			"%s refuses %s draft %s (%s): updating it would rebuild the draft as plain text and silently drop its attachments or parts. Edit this draft in Gmail, or create a new draft with gmail_draft (which accepts attachments) and delete this one.",
+			tool, kind, draftID, reason,
 		)), nil
 	}
 
@@ -346,40 +346,56 @@ func existingFromHint(tool string) string {
 	return "; set a verified From on the draft (gmail_update_draft with from, or in Gmail for multipart drafts), then send it"
 }
 
-// draftIsMultipart reports whether a draft message is multipart, from either its
-// parsed payload or its raw RFC 822 form. The reason names the evidence.
-func draftIsMultipart(msg *gmail.Message) (bool, string, error) {
+// draftUpdateRefusal identifies MIME content that a plain-text update would discard.
+func draftUpdateRefusal(msg *gmail.Message) (kind, reason string, err error) {
 	if msg == nil {
-		return false, "", nil
+		return "", "", nil
 	}
 	if p := msg.Payload; p != nil {
 		if isMultipartType(p.MimeType) {
-			return true, fmt.Sprintf("payload MIME type %s", p.MimeType), nil
+			return "multipart", fmt.Sprintf("payload MIME type %s", p.MimeType), nil
 		}
 		if len(p.Parts) > 0 {
-			return true, fmt.Sprintf("payload has %d MIME parts", len(p.Parts)), nil
+			return "multipart", fmt.Sprintf("payload has %d MIME parts", len(p.Parts)), nil
+		}
+		if p.Filename != "" {
+			return "attachment-only", fmt.Sprintf("payload attachment %q", p.Filename), nil
 		}
 		for _, h := range p.Headers {
-			if h != nil && strings.EqualFold(h.Name, "Content-Type") && isMultipartType(h.Value) {
-				return true, fmt.Sprintf("Content-Type %s", strings.TrimSpace(h.Value)), nil
+			if h == nil {
+				continue
+			}
+			switch {
+			case strings.EqualFold(h.Name, "Content-Type") && isMultipartType(h.Value):
+				return "multipart", fmt.Sprintf("Content-Type %s", strings.TrimSpace(h.Value)), nil
+			case strings.EqualFold(h.Name, "Content-Disposition") && isAttachmentDisposition(h.Value):
+				return "attachment-only", "payload Content-Disposition: attachment", nil
 			}
 		}
 	}
 	if msg.Raw == "" {
-		return false, "", nil
+		return "", "", nil
 	}
 	headers, err := rawMessageHeaders(msg.Raw)
 	if err != nil {
-		return false, "", err
+		return "", "", err
 	}
 	if ct := headers.Get("Content-Type"); isMultipartType(ct) {
-		return true, fmt.Sprintf("raw Content-Type %s", strings.TrimSpace(ct)), nil
+		return "multipart", fmt.Sprintf("raw Content-Type %s", strings.TrimSpace(ct)), nil
 	}
-	return false, "", nil
+	if isAttachmentDisposition(headers.Get("Content-Disposition")) {
+		return "attachment-only", "raw Content-Disposition: attachment", nil
+	}
+	return "", "", nil
 }
 
 func isMultipartType(value string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "multipart/")
+}
+
+func isAttachmentDisposition(value string) bool {
+	disposition, _, _ := strings.Cut(value, ";")
+	return strings.EqualFold(strings.TrimSpace(disposition), "attachment")
 }
 
 // draftHeaderValue returns a header from the draft and whether it is present.
