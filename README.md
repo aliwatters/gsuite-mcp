@@ -45,8 +45,8 @@ gsuite-mcp auth personal
 
 ## Tools Overview
 
-### Gmail (54 tools)
-Full inbox management: search, read, send, reply, archive, trash, labels, filters, drafts, threads, batch operations, raw `.eml` export, vacation responder, send-as aliases, delegation.
+### Gmail (55 tools)
+Full inbox management: search, read, send, reply, forward, archive, trash, labels, filters, drafts, threads, batch operations, raw `.eml` export, vacation responder, send-as aliases, delegation.
 
 ### Calendar (12 tools)
 Complete calendar control: list events, create/update/delete, recurring events, free/busy queries, Google Meet integration.
@@ -94,6 +94,7 @@ Google Chat management: list/get/create spaces, list/get/send messages, thread r
 | `gmail_get_thread` | Get full conversation thread |
 | `gmail_send` | Send new email, optionally with local attachments and a verified `from` alias |
 | `gmail_reply` | Reply to existing thread, optionally with local attachments and a verified `from` alias |
+| `gmail_forward` | Forward a message inline or as a `message/rfc822` attachment, with an optional verified `from` alias and post-send labeling/archiving of the original (see [Forwarding mail](#forwarding-mail)) |
 | `gmail_draft` | Create draft, optionally with local attachments and a verified `from` alias |
 | `gmail_list_labels` | List all labels with counts |
 
@@ -370,6 +371,45 @@ file. Earlier tokens keep working — `gmail_download_attachment` passes an
 `attachment_id` it does not recognise straight to the Gmail API rather than rejecting
 it — but `part_id` is what you can hold on to and compare. When a message has exactly
 one attachment, both selectors can be omitted.
+
+</details>
+
+<details>
+<summary>Forwarding mail</summary>
+
+<a id="forwarding-mail"></a>
+
+`gmail_forward` sends an existing message on as a new message in a new thread:
+
+```
+gmail_forward({"message_id": "18c3...", "to": "accounting@example.com", "note": "Please file this."})
+gmail_forward({"message_id": "18c3...", "to": "abuse@example.net", "as_attachment": true, "from": "support@example.com", "add_labels": ["Reported"], "archive_original": true})
+```
+
+- Parameters: `message_id` and `to` (required); `cc`, `bcc`, `note`; `as_attachment`
+  (default `false`); `from` (verified send-as alias, same rules as `gmail_send`);
+  `add_labels` (label IDs or exact names); `archive_original` (default `false`); `account`.
+- Inline mode (default) prepends `note` and a `---------- Forwarded message ---------`
+  block (original From, Date, Subject, To and Cc) to the original `text/plain` and
+  `text/html` bodies. HTML text is escaped. Inline images (`Content-ID` parts), named
+  attachments and their MIME headers are kept unchanged. Bodies are re-encoded as
+  UTF-8 quoted-printable. Supported body charsets are UTF-8, US-ASCII, ISO-8859-1 and
+  windows-1252.
+- Inline mode refuses, before sending, messages that are malformed, larger than 25 MiB,
+  nested more than 16 multipart levels, have more than 256 MIME parts, or use an
+  unsupported charset or transfer encoding. Retry those with `as_attachment: true`.
+- `as_attachment: true` sends `note` (or a short default line) as the body and attaches
+  the original byte-for-byte as `message/rfc822` (`forwarded-message.eml`) with a
+  `7bit`, `8bit` or `binary` transfer encoding.
+- The subject becomes `Fwd: <original>` unless it already starts with `Fwd:` or `Fw:`.
+  Control characters in the original subject are replaced with spaces.
+- `add_labels` is validated against the mailbox labels before sending; an unknown or
+  ambiguous name refuses the forward. Labels and `archive_original` (removes `INBOX`)
+  are applied to the original only after the forward is sent. If that update fails, the
+  result is still a success: it carries the sent `id`/`thread_id`, `original_updated:
+  false`, `original_update_error` and a `warning`. Do not resend in that case.
+- The result includes the sender receipt fields (`requested_from`, `effective_from`,
+  `sender_status`, `from_source`) as for `gmail_send`.
 
 </details>
 
