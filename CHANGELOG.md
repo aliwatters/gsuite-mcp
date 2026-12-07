@@ -9,6 +9,7 @@ This project uses a patch-first versioning policy — see [RELEASING.md](RELEASI
 
 ### Added
 
+- `drive_download` accepts an optional absolute `output_path` and streams the body (including Google Workspace exports) with no 10MB cap. The result omits `content` and includes `size` plus `md5_checksum` of the bytes written (`md5Checksum` remains a deprecated alias). Drive's checksum is compared when present and skipped when Drive has none (#241)
 - `gsuite-mcp call` invokes registered tools non-interactively, prints JSON results to stdout, and uses exit code 2 when authentication is required (#236)
 - `drive_list` and `drive_search` return `truncated` alongside `next_page_token` so callers can detect additional pages (#236)
 

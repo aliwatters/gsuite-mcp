@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +95,32 @@ func TestRunCallArgumentErrorsAndArgsFile(t *testing.T) {
 			t.Fatalf("code=%d stderr=%q", code, stderr.String())
 		}
 	})
+}
+
+func TestRunCallDriveDownloadOutputPathArgsParse(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	configDir := t.TempDir()
+	config.SetConfigDir(configDir)
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := os.WriteFile(filepath.Join(configDir, "client_secret.json"), []byte(`{"installed":{"client_id":"test-client","client_secret":"test-secret","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "episode.mp3")
+	raw, err := json.Marshal(map[string]string{"file_id": "file-id", "output_path": out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := runCall([]string{"drive_download", "--account", "user@example.com", "--args", string(raw)}, &stdout, &stderr)
+	if code != callExitAuthRequired || stdout.Len() != 0 || !strings.Contains(stderr.String(), "gsuite-mcp auth user@example.com") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stderr.String(), "invalid JSON") || strings.Contains(stderr.String(), "flag provided but not defined") {
+		t.Fatalf("output_path args were not accepted: %s", stderr.String())
+	}
+	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("output_path was created before authentication: %v", err)
+	}
 }
 
 func TestRunCallMissingCredentialsDoesNotStartAuthServer(t *testing.T) {
