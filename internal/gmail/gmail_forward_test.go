@@ -283,6 +283,8 @@ func TestInsertHTMLPrefix(t *testing.T) {
 		{"\x92<body><p>Hi</p>", "\x92<body>P<p>Hi</p>"},
 		{"\x92\x92\x92\x92\x92\x92\x92\x92<body>x", "\x92\x92\x92\x92\x92\x92\x92\x92<body>Px"},
 		{"İİİİ\x92\x92<p>no body tag</p>", "Pİİİİ\x92\x92<p>no body tag</p>"},
+		{"<!-- <body> --><body><p>x</p>", "<!-- <body> --><body>P<p>x</p>"},
+		{`<body title="unterminated><body><p>x</p>`, `<body title="unterminated><body>P<p>x</p>`},
 	}
 	for _, tc := range cases {
 		if got := insertHTMLPrefix(tc.in, "P"); got != tc.want {

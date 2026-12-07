@@ -979,11 +979,23 @@ func insertHTMLPrefix(doc, prefix string) string {
 
 // htmlBodyContentStart returns the byte offset just past the opening <body>
 // tag in doc, or -1 when there is no complete <body> tag. A '>' inside a
-// quoted attribute value does not end the tag.
+// quoted attribute value does not end the tag. HTML comments are skipped, so
+// a commented-out tag such as <!-- <body> --> is ignored. A malformed <body
+// candidate whose quote never closes does not abort the scan; a later
+// complete <body> tag is still used.
 func htmlBodyContentStart(doc string) int {
 	const tag = "body"
 	for i := 0; i < len(doc); i++ {
 		if doc[i] != '<' {
+			continue
+		}
+		if strings.HasPrefix(doc[i:], "<!--") {
+			end := strings.Index(doc[i+4:], "-->")
+			if end < 0 {
+				return -1
+			}
+			// Land on the last byte of "-->"; the loop increment steps past it.
+			i += 4 + end + len("-->") - 1
 			continue
 		}
 		nameEnd := i + 1 + len(tag)
@@ -995,21 +1007,31 @@ func htmlBodyContentStart(doc string) int {
 		default:
 			continue
 		}
-		var quote byte
-		for j := nameEnd; j < len(doc); j++ {
-			c := doc[j]
-			switch {
-			case quote != 0:
-				if c == quote {
-					quote = 0
-				}
-			case c == '"' || c == '\'':
-				quote = c
-			case c == '>':
-				return j + 1
-			}
+		if end := htmlOpenTagEnd(doc, nameEnd); end >= 0 {
+			return end
 		}
-		return -1
+	}
+	return -1
+}
+
+// htmlOpenTagEnd returns the byte offset just past the '>' that closes a tag
+// whose name ends at nameEnd. A '>' inside a quoted attribute value does not
+// end the tag. It returns -1 when the tag never closes, including when an
+// attribute quote is left open.
+func htmlOpenTagEnd(doc string, nameEnd int) int {
+	var quote byte
+	for j := nameEnd; j < len(doc); j++ {
+		c := doc[j]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '>':
+			return j + 1
+		}
 	}
 	return -1
 }
