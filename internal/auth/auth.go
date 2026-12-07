@@ -43,10 +43,6 @@ var (
 // ErrNoCredentials indicates that credentials are missing for an account.
 var ErrNoCredentials = errors.New("no credentials")
 
-// ErrUnverifiedApp indicates that the OAuth app has not been verified by Google and the
-// Google Workspace admin has blocked unverified apps for the domain.
-var ErrUnverifiedApp = errors.New("unverified app blocked by Google Workspace admin")
-
 // ErrAuthExpired indicates the OAuth token has expired or been revoked and the user
 // must re-authenticate. MCP clients can detect this sentinel and surface a clean
 // re-auth instruction rather than the raw oauth2 error string.
@@ -922,27 +918,6 @@ func printWorkspaceDomainWarning(email string) {
 	fmt.Fprintf(os.Stderr, "\n⚠  Workspace domain detected (%s)\n", email)
 	fmt.Fprintf(os.Stderr, "   Google Workspace admins can restrict OAuth to verified apps only.\n")
 	fmt.Fprintf(os.Stderr, "   If authentication fails with 'access denied', see the options below.\n\n")
-}
-
-// printUnverifiedAppHelp prints actionable guidance when Google Workspace admin
-// policy blocks an unverified app. w receives the text; production passes os.Stderr.
-func printUnverifiedAppHelp(w io.Writer) {
-	fmt.Fprintln(w, "\n"+strings.Repeat("=", 60))
-	fmt.Fprintln(w, "ACCESS DENIED — Unverified app blocked by Google Workspace")
-	fmt.Fprintln(w, strings.Repeat("=", 60))
-	fmt.Fprintln(w, "Your Google Workspace admin has restricted OAuth access to")
-	fmt.Fprintln(w, "verified applications only. You have three options:")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  1. Ask your admin to allow the app:")
-	fmt.Fprintln(w, "     Admin Console → Security → API Controls → App Access Control")
-	fmt.Fprintln(w, "     → Add the OAuth client ID to the trusted apps list")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  2. Complete OAuth app verification (if you own the app):")
-	fmt.Fprintln(w, "     https://support.google.com/cloud/answer/13463073")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  3. Use a personal Google account (gmail.com) instead:")
-	fmt.Fprintln(w, "     Run 'gsuite-mcp auth <email>' again and sign in with a personal account")
-	fmt.Fprintln(w, strings.Repeat("=", 60))
 }
 
 // handleOAuthCallback returns a handler function for the OAuth2 callback.

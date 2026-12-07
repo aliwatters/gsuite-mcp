@@ -20,6 +20,9 @@ var ErrOAuthConsentCancelled = errors.New("oauth consent cancelled by user")
 // audience mismatch blocked consent. The original OAuth error text is included.
 var ErrOAuthAudience = errors.New("oauth testing or audience restriction blocked consent")
 
+// ErrOAuthAdminPolicy means a Google Workspace policy blocked consent.
+var ErrOAuthAdminPolicy = errors.New("oauth consent blocked by Google Workspace policy")
+
 // ErrOAuthAccessDenied means Google denied the callback and the error text does
 // not distinguish an admin-policy block, a Testing/audience block, or a
 // cancelled consent. The original error text is included.
@@ -97,11 +100,11 @@ func diagnoseOAuthCallback(errCode, errDesc string) oauthCallbackDiagnosis {
 
 	d.classifiedDenial = true
 	switch {
-	case isAdminPolicyDenial(code, desc):
+	case code == "admin_policy_enforced" || (code == "access_denied" && isAdminPolicyDenial(desc)):
 		d.Kind = oauthDenyAdmin
-		d.Title = "Access Denied — Unverified App"
-		d.BrowserMessage = original + ". Your Google Workspace admin blocked this unverified app. Check the terminal for options."
-		d.Err = fmt.Errorf("%w: %s", ErrUnverifiedApp, original)
+		d.Title = "Access Denied — Workspace Admin Policy"
+		d.BrowserMessage = original + ". Google Workspace policy blocked this request. Check the terminal for options."
+		d.Err = fmt.Errorf("%w: %s", ErrOAuthAdminPolicy, original)
 	case isAudienceOrTestingDenial(code, desc):
 		d.Kind = oauthDenyAudience
 		d.audienceDetail = audienceDetail(code, desc)
@@ -131,21 +134,9 @@ func isOAuthDenialCode(code string) bool {
 	}
 }
 
-func isAdminPolicyDenial(code, desc string) bool {
-	if code == "admin_policy_enforced" || strings.Contains(desc, "admin_policy_enforced") {
-		return true
-	}
-	if strings.Contains(desc, "admin policy") || strings.Contains(desc, "administrator") || strings.Contains(desc, "workspace admin") {
-		return true
-	}
-	if strings.Contains(desc, "admin") && (strings.Contains(desc, "policy") || strings.Contains(desc, "restrict") || strings.Contains(desc, "block")) {
-		return true
-	}
-	// "unverified" alone is ambiguous (Testing page vs admin block). Require an admin signal.
-	if strings.Contains(desc, "unverified") && (strings.Contains(desc, "admin") || strings.Contains(desc, "policy") || strings.Contains(desc, "restricted")) {
-		return true
-	}
-	return false
+func isAdminPolicyDenial(desc string) bool {
+	return strings.Contains(desc, "admin_policy_enforced") ||
+		(strings.Contains(desc, "admin") && (strings.Contains(desc, "restrict") || strings.Contains(desc, "block")))
 }
 
 func isAudienceOrTestingDenial(code, desc string) bool {
@@ -162,11 +153,6 @@ func isAudienceOrTestingDenial(code, desc string) bool {
 		"test users",
 		"not completed the google verification",
 		"not completed verification",
-		"has not been verified",
-		"hasn't been verified",
-		"has not completed",
-		"verification process",
-		"currently being tested",
 	}
 	return slices.ContainsFunc(phrases, func(phrase string) bool {
 		return strings.Contains(desc, phrase)
@@ -186,9 +172,6 @@ func isUserCancellation(desc string) bool {
 		"the user canceled",
 		"user cancelled",
 		"user canceled",
-		"consent denied",
-		"consent was denied",
-		"the resource owner or authorization server denied",
 	}
 	return slices.ContainsFunc(phrases, func(phrase string) bool {
 		return strings.Contains(desc, phrase)
@@ -197,8 +180,8 @@ func isUserCancellation(desc string) bool {
 
 func audienceDetail(code, desc string) string {
 	if code == "org_internal" || strings.Contains(desc, "org_internal") || strings.Contains(desc, "within its organization") || strings.Contains(desc, "only be used within") || strings.Contains(desc, "only users within") {
-		return `The OAuth client audience is Internal, so only users in that Cloud organization can consent.
-A Workspace user on another domain needs an External audience. While the app stays in Testing, add the exact target email — not a send-as alias — as a test user:
+		return `The OAuth client audience is Internal, so only users in the project's Cloud organization can consent.
+If the user belongs to another organization, review whether the app should have an External audience. For an External app in Testing, add the exact target email as a test user:
   https://console.cloud.google.com/auth/audience
 This command does not change the app's publishing status.`
 	}
@@ -215,7 +198,8 @@ func (d oauthCallbackDiagnosis) writeHelp(w io.Writer) {
 	fmt.Fprintf(w, "\nOAuth callback error (verbatim): %s\n", d.Original)
 	switch d.Kind {
 	case oauthDenyAdmin:
-		printUnverifiedAppHelp(w)
+		fmt.Fprintln(w, "Ask your Workspace administrator to review the OAuth client ID and requested services.")
+		fmt.Fprintln(w, "Admin Console → Security → Access and data control → API controls → App access control")
 	case oauthDenyAudience:
 		fmt.Fprintln(w, d.audienceDetail)
 	case oauthDenyCancelled:
