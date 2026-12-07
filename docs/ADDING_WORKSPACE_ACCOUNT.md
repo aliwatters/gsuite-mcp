@@ -11,6 +11,8 @@ Use two addresses you control:
 
 ## 1. Identify the existing OAuth project
 
+Use the MCP server's configuration directory for every CLI command below. If the server sets `--config-dir` or `GSUITE_MCP_CONFIG_DIR`, set `GSUITE_MCP_CONFIG_DIR` to that same directory in your terminal before running `check`, `auth`, `accounts`, or `call`. The CLI otherwise reads its own default directory.
+
 `gsuite-mcp check` prints the GCP project number without printing the client secret:
 
 ```text
