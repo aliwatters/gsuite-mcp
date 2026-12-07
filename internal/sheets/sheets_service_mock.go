@@ -35,18 +35,21 @@ type MockSheetsService struct {
 		UpdateValues   []struct {
 			SpreadsheetID, Range string
 			Values               [][]any
+			ValueInputOption     string
 		}
 		AppendValues []struct {
 			SpreadsheetID, Range string
 			Values               [][]any
+			ValueInputOption     string
 		}
 		BatchGetValues []struct {
 			SpreadsheetID string
 			Ranges        []string
 		}
 		BatchUpdateValues []struct {
-			SpreadsheetID string
-			Data          []*sheets.ValueRange
+			SpreadsheetID    string
+			Data             []*sheets.ValueRange
+			ValueInputOption string
 		}
 		ClearValues       []struct{ SpreadsheetID, Range string }
 		CreateSpreadsheet []string
@@ -132,7 +135,13 @@ func (m *MockSheetsService) UpdateValues(ctx context.Context, spreadsheetID, wri
 	m.Calls.UpdateValues = append(m.Calls.UpdateValues, struct {
 		SpreadsheetID, Range string
 		Values               [][]any
-	}{spreadsheetID, writeRange, values})
+		ValueInputOption     string
+	}{
+		SpreadsheetID:    spreadsheetID,
+		Range:            writeRange,
+		Values:           values,
+		ValueInputOption: valueInputOption,
+	})
 
 	if m.Errors.UpdateValues != nil {
 		return nil, m.Errors.UpdateValues
@@ -156,7 +165,13 @@ func (m *MockSheetsService) AppendValues(ctx context.Context, spreadsheetID, app
 	m.Calls.AppendValues = append(m.Calls.AppendValues, struct {
 		SpreadsheetID, Range string
 		Values               [][]any
-	}{spreadsheetID, appendRange, values})
+		ValueInputOption     string
+	}{
+		SpreadsheetID:    spreadsheetID,
+		Range:            appendRange,
+		Values:           values,
+		ValueInputOption: valueInputOption,
+	})
 
 	if m.Errors.AppendValues != nil {
 		return nil, m.Errors.AppendValues
@@ -203,9 +218,14 @@ func (m *MockSheetsService) BatchGetValues(ctx context.Context, spreadsheetID st
 // BatchUpdateValues writes to multiple ranges at once.
 func (m *MockSheetsService) BatchUpdateValues(ctx context.Context, spreadsheetID string, data []*sheets.ValueRange, valueInputOption string) (*sheets.BatchUpdateValuesResponse, error) {
 	m.Calls.BatchUpdateValues = append(m.Calls.BatchUpdateValues, struct {
-		SpreadsheetID string
-		Data          []*sheets.ValueRange
-	}{spreadsheetID, data})
+		SpreadsheetID    string
+		Data             []*sheets.ValueRange
+		ValueInputOption string
+	}{
+		SpreadsheetID:    spreadsheetID,
+		Data:             data,
+		ValueInputOption: valueInputOption,
+	})
 
 	if m.Errors.BatchUpdateValues != nil {
 		return nil, m.Errors.BatchUpdateValues

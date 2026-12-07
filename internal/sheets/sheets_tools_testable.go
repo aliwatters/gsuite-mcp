@@ -20,17 +20,14 @@ func extractRequiredSpreadsheetID(request mcp.CallToolRequest) (string, *mcp.Cal
 	return common.ExtractSpreadsheetID(spreadsheetID), nil
 }
 
-// parseValueInputOption extracts the value_input_option from request args,
-// defaulting to USER_ENTERED. Only RAW and USER_ENTERED are accepted.
-func parseValueInputOption(args map[string]any) string {
-	valueInputOption := common.ValueInputUserEntered
-	if opt, ok := args["value_input_option"].(string); ok && opt != "" {
-		opt = strings.ToUpper(opt)
-		if opt == common.ValueInputRaw || opt == common.ValueInputUserEntered {
-			valueInputOption = opt
-		}
-	}
-	return valueInputOption
+// parseValueInputOption extracts value_input_option from request args.
+// Missing, empty, or whitespace-only defaults to USER_ENTERED. Any other
+// value is trimmed and matched case-insensitively via strings.ToUpper.
+// An unrecognized string or a non-string value is a tool error; it is not
+// silently rewritten to USER_ENTERED.
+func parseValueInputOption(args map[string]any) (string, *mcp.CallToolResult) {
+	return common.ParseEnumArgNormalized(args, "value_input_option", common.ValueInputUserEntered, strings.ToUpper,
+		common.ValueInputRaw, common.ValueInputUserEntered)
 }
 
 // === Testable Sheets Tool Handlers ===
@@ -150,7 +147,10 @@ func TestableSheetsWrite(ctx context.Context, request mcp.CallToolRequest, deps 
 		return mcp.NewToolResultError(fmt.Sprintf("Invalid values format: %v", err)), nil
 	}
 
-	valueInputOption := parseValueInputOption(request.GetArguments())
+	valueInputOption, optErr := parseValueInputOption(request.GetArguments())
+	if optErr != nil {
+		return optErr, nil
+	}
 
 	resp, err := srv.UpdateValues(ctx, spreadsheetID, writeRange, values, valueInputOption)
 	if err != nil {
@@ -197,7 +197,10 @@ func TestableSheetsAppend(ctx context.Context, request mcp.CallToolRequest, deps
 		return mcp.NewToolResultError(fmt.Sprintf("Invalid values format: %v", err)), nil
 	}
 
-	valueInputOption := parseValueInputOption(request.GetArguments())
+	valueInputOption, optErr := parseValueInputOption(request.GetArguments())
+	if optErr != nil {
+		return optErr, nil
+	}
 
 	resp, err := srv.AppendValues(ctx, spreadsheetID, appendRange, values, valueInputOption)
 	if err != nil {
@@ -317,7 +320,10 @@ func TestableSheetsBatchWrite(ctx context.Context, request mcp.CallToolRequest, 
 		return mcp.NewToolResultError("data parameter is required (array of {range, values} objects)"), nil
 	}
 
-	valueInputOption := parseValueInputOption(request.GetArguments())
+	valueInputOption, optErr := parseValueInputOption(request.GetArguments())
+	if optErr != nil {
+		return optErr, nil
+	}
 
 	var data []*sheets.ValueRange
 	for i, entry := range dataRaw {
