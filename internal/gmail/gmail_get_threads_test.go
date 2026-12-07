@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -202,8 +203,11 @@ func TestGmailGetThreads_DedupesPreservingFirstSeenOrder(t *testing.T) {
 			fetches = append(fetches, fmt.Sprint(call.Args[0]))
 		}
 	}
-	if strings.Join(fetches, ",") != "t-b,t-a" {
-		t.Fatalf("GetThread calls = %v, want [t-b t-a]", fetches)
+	// Fetch order follows whichever worker runs first. Dedup is the set of
+	// IDs, each fetched once. Result order is asserted above.
+	slices.Sort(fetches)
+	if !slices.Equal(fetches, []string{"t-a", "t-b"}) {
+		t.Fatalf("GetThread calls = %v, want each of [t-a t-b] once", fetches)
 	}
 }
 
