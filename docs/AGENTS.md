@@ -211,7 +211,7 @@ go build -o gsuite-mcp ./cmd/gsuite-mcp
 
 # CLI commands for setup
 ./gsuite-mcp init           # Create default config
-./gsuite-mcp auth <label>   # Authenticate an account
+./gsuite-mcp auth you@example.com   # Authenticate an account
 ./gsuite-mcp accounts       # List configured accounts
 ./gsuite-mcp check          # Verify config, tokens, and API access
 ```
