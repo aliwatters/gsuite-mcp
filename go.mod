@@ -1,6 +1,6 @@
 module github.com/aliwatters/gsuite-mcp
 
-go 1.26.0
+go 1.27.3
 
 require (
 	github.com/mark3labs/mcp-go v1.7.0
