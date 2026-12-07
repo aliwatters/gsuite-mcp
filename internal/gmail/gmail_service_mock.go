@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/gmail/v1"
@@ -167,6 +168,13 @@ func (m *MockGmailService) ListMessages(ctx context.Context, query string, maxRe
 	if m.Error != nil {
 		return nil, m.Error
 	}
+	// gmail_list_sent_audit queries in:sent. Interpret that operator, from:,
+	// after:, and before: so tests can observe filtering and pagination.
+	// Other queries keep the historical unfiltered slice so gmail_search tests
+	// stay stable.
+	if queryHasTerm(query, "in:sent") {
+		return m.listSentMessages(query, maxResults, pageToken)
+	}
 
 	// Return all messages (simplified - doesn't filter by query)
 	var messages []*gmail.Message
@@ -184,6 +192,79 @@ func (m *MockGmailService) ListMessages(ctx context.Context, query string, maxRe
 		Messages:           messages,
 		ResultSizeEstimate: int64(len(m.Messages)),
 	}, nil
+}
+
+// listSentMessages is the test double for an in:sent search. It keeps messages
+// labelled SENT, applies from/after/before with the same UTC day bounds as a
+// gmail_list_sent_audit message_id lookup, sorts by id, and pages with a numeric token.
+func (m *MockGmailService) listSentMessages(query string, maxResults int64, pageToken string) (*gmail.ListMessagesResponse, error) {
+	from, after, before := parseMockSentQuery(query)
+	ids := make([]string, 0, len(m.Messages))
+	for id, msg := range m.Messages {
+		if msg == nil || !labelListHas(msg.LabelIds, "SENT") {
+			continue
+		}
+		ok, err := sentAuditMessageMatches(msg, from, after, before)
+		if err != nil || !ok {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	start := 0
+	if pageToken != "" {
+		n, err := strconv.Atoi(pageToken)
+		if err != nil || n < 0 || n > len(ids) {
+			return nil, fmt.Errorf("invalid page token: %q", pageToken)
+		}
+		start = n
+	}
+	if maxResults <= 0 {
+		maxResults = int64(len(ids) - start)
+	}
+	end := min(start+int(maxResults), len(ids))
+
+	resp := &gmail.ListMessagesResponse{ResultSizeEstimate: int64(len(ids))}
+	for _, id := range ids[start:end] {
+		msg := m.Messages[id]
+		threadID := ""
+		if msg != nil {
+			threadID = msg.ThreadId
+		}
+		resp.Messages = append(resp.Messages, &gmail.Message{Id: id, ThreadId: threadID})
+	}
+	if end < len(ids) {
+		resp.NextPageToken = strconv.Itoa(end)
+	}
+	return resp, nil
+}
+
+func queryHasTerm(query, term string) bool {
+	for field := range strings.FieldsSeq(query) {
+		if strings.EqualFold(field, term) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseMockSentQuery(query string) (from string, after, before time.Time) {
+	for term := range strings.FieldsSeq(query) {
+		switch {
+		case strings.HasPrefix(term, "from:"):
+			from = strings.TrimPrefix(term, "from:")
+		case strings.HasPrefix(term, "after:"):
+			if parsed, err := time.ParseInLocation("2006/01/02", strings.TrimPrefix(term, "after:"), time.UTC); err == nil {
+				after = parsed
+			}
+		case strings.HasPrefix(term, "before:"):
+			if parsed, err := time.ParseInLocation("2006/01/02", strings.TrimPrefix(term, "before:"), time.UTC); err == nil {
+				before = parsed
+			}
+		}
+	}
+	return from, after, before
 }
 
 // ListMessagesForExport returns stored messages sorted by ID, paginated by a
@@ -255,6 +336,9 @@ func (m *MockGmailService) SendMessage(ctx context.Context, message *gmail.Messa
 		message.ThreadId = fmt.Sprintf("thread-%d", m.nextMessageID)
 	}
 	message.LabelIds = []string{"SENT"}
+	if message.InternalDate == 0 {
+		message.InternalDate = time.Now().UnixMilli()
+	}
 	m.recordOutboundMetadata(message)
 	m.Messages[message.Id] = message
 	return message, nil
@@ -602,6 +686,9 @@ func (m *MockGmailService) SendDraft(ctx context.Context, draft *gmail.Draft) (*
 	m.nextMessageID++
 	msg.Id = fmt.Sprintf("msg-%d", m.nextMessageID)
 	msg.LabelIds = []string{"SENT"}
+	if msg.InternalDate == 0 {
+		msg.InternalDate = time.Now().UnixMilli()
+	}
 	m.recordOutboundMetadata(msg)
 
 	delete(m.Drafts, draft.Id)

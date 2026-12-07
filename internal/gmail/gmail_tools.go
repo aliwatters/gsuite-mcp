@@ -11,15 +11,16 @@ import (
 // === Handle functions - generated via WrapHandler ===
 
 var (
-	HandleGmailSearch      = common.WrapHandler[GmailService](TestableGmailSearch)
-	HandleGmailGetMessage  = common.WrapHandler[GmailService](TestableGmailGetMessage)
-	HandleGmailGetMessages = common.WrapHandler[GmailService](TestableGmailGetMessages)
-	HandleGmailGetThread   = common.WrapHandler[GmailService](TestableGmailGetThread)
-	HandleGmailSend        = common.WrapHandler[GmailService](TestableGmailSend)
-	HandleGmailReply       = common.WrapHandler[GmailService](TestableGmailReply)
-	HandleGmailForward     = common.WrapHandler[GmailService](TestableGmailForward)
-	HandleGmailDraft       = common.WrapHandler[GmailService](TestableGmailDraft)
-	HandleGmailListLabels  = common.WrapHandler[GmailService](TestableGmailListLabels)
+	HandleGmailSearch        = common.WrapHandler[GmailService](TestableGmailSearch)
+	HandleGmailListSentAudit = common.WrapHandler[GmailService](TestableGmailListSentAudit)
+	HandleGmailGetMessage    = common.WrapHandler[GmailService](TestableGmailGetMessage)
+	HandleGmailGetMessages   = common.WrapHandler[GmailService](TestableGmailGetMessages)
+	HandleGmailGetThread     = common.WrapHandler[GmailService](TestableGmailGetThread)
+	HandleGmailSend          = common.WrapHandler[GmailService](TestableGmailSend)
+	HandleGmailReply         = common.WrapHandler[GmailService](TestableGmailReply)
+	HandleGmailForward       = common.WrapHandler[GmailService](TestableGmailForward)
+	HandleGmailDraft         = common.WrapHandler[GmailService](TestableGmailDraft)
+	HandleGmailListLabels    = common.WrapHandler[GmailService](TestableGmailListLabels)
 )
 
 // === Message formatting utilities (used by Testable functions) ===

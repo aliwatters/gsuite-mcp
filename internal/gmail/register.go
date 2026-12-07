@@ -20,6 +20,8 @@ const gmailReplyFromParamDescription = "Optional From address. Must be this acco
 
 const gmailUpdateDraftFromParamDescription = "Optional From address. Must be this account's primary address or a send-as alias whose verification status is accepted. Display name and Reply-To are taken from that alias and cannot be set here. When omitted, the From already stored on the draft is preserved after it is re-validated against the send-as list (refused if no longer accepted); a draft with no stored From keeps the account default. Multipart drafts are refused before any write. Does not change the account default."
 
+const outboundReceiptResultDescription = " Also returns account, operation, effective_reply_to, alias_rewritten, and mismatch when Gmail rewrites or replaces the sender, delivery_status (accepted_by_api means the Gmail API accepted the write, not that a recipient inbox delivered the message), timestamp (RFC3339 UTC), readback_status (verified, failed, or skipped; a failed readback is logged and is never reported as verified), plus message_id, thread_id, and draft_id when that object exists. gmail_send_draft includes draft_id so the sent message can be correlated with the draft."
+
 // simpleMessageTool defines a tool that takes only message_id + account parameters.
 type simpleMessageTool struct {
 	name    string
@@ -120,7 +122,7 @@ func registerCoreTools(s *server.MCPServer) {
 
 	// gmail_send - Send new email
 	s.AddTool(mcp.NewTool("gmail_send",
-		mcp.WithDescription("Send a new email message. For replies, use gmail_reply instead. Optional from selects a verified send-as alias; account selects the authenticated mailbox. Display name and Reply-To come from that alias and are not separate arguments."),
+		mcp.WithDescription("Send a new email message. For replies, use gmail_reply instead. Optional from selects a verified send-as alias; account selects the authenticated mailbox. Display name and Reply-To come from that alias and are not separate arguments."+outboundReceiptResultDescription),
 		mcp.WithString("to", mcp.Required(), mcp.Description("Recipient email address(es), comma-separated")),
 		mcp.WithString("subject", mcp.Required(), mcp.Description("Email subject")),
 		mcp.WithString("body", mcp.Required(), mcp.Description("Email body (plain text)")),
@@ -133,7 +135,7 @@ func registerCoreTools(s *server.MCPServer) {
 
 	// gmail_reply - Reply to an email
 	s.AddTool(mcp.NewTool("gmail_reply",
-		mcp.WithDescription("Reply to an existing email. Keeps the conversation in the same thread with proper headers. Optional from selects a verified send-as alias. When from is omitted and inbound recipients match exactly one accepted non-default alias, the reply uses that alias. When more than one accepted alias matches, including the default alias together with another alias, the reply is refused until from is set. account selects the authenticated mailbox, not the From address. Display name and Reply-To come from the alias settings."),
+		mcp.WithDescription("Reply to an existing email. Keeps the conversation in the same thread with proper headers. Optional from selects a verified send-as alias. When from is omitted and inbound recipients match exactly one accepted non-default alias, the reply uses that alias. When more than one accepted alias matches, including the default alias together with another alias, the reply is refused until from is set. account selects the authenticated mailbox, not the From address. Display name and Reply-To come from the alias settings."+outboundReceiptResultDescription),
 		mcp.WithString("message_id", mcp.Required(), mcp.Description("ID of the message to reply to")),
 		mcp.WithString("body", mcp.Required(), mcp.Description("Reply body (plain text)")),
 		mcp.WithBoolean("reply_all", mcp.Description("Reply to all recipients (default: false)")),
@@ -146,7 +148,7 @@ func registerCoreTools(s *server.MCPServer) {
 
 	// gmail_forward - Forward an existing email
 	s.AddTool(mcp.NewTool("gmail_forward",
-		mcp.WithDescription("Forward an existing email as a new message in a new thread. Inline mode (default) prepends a forwarded-message header (and optional note) to the original text and HTML bodies and keeps inline images and attachments. as_attachment: true attaches the original verbatim as message/rfc822 instead. Malformed, oversized (25 MiB), deeply nested or unsupported-charset messages are refused before sending; retry those with as_attachment: true. Optional from selects a verified send-as alias; account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. add_labels and archive_original update the original message only after the forward is sent; if that update fails, the result is still a success with a warning, and the forward must not be resent."),
+		mcp.WithDescription("Forward an existing email as a new message in a new thread. Inline mode (default) prepends a forwarded-message header (and optional note) to the original text and HTML bodies and keeps inline images and attachments. as_attachment: true attaches the original verbatim as message/rfc822 instead. Malformed, oversized (25 MiB), deeply nested or unsupported-charset messages are refused before sending; retry those with as_attachment: true. Optional from selects a verified send-as alias; account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. add_labels and archive_original update the original message only after the forward is sent; if that update fails, the result is still a success with a warning, and the forward must not be resent."+outboundReceiptResultDescription),
 		mcp.WithString("message_id", mcp.Required(), mcp.Description("ID of the message to forward")),
 		mcp.WithString("to", mcp.Required(), mcp.Description("Recipient email address(es), comma-separated")),
 		mcp.WithString("cc", mcp.Description("CC recipients, comma-separated")),
@@ -159,9 +161,21 @@ func registerCoreTools(s *server.MCPServer) {
 		mcp.WithString("account", mcp.Description(gmailAccountParamDescription)),
 	), HandleGmailForward)
 
+	s.AddTool(mcp.NewTool("gmail_list_sent_audit",
+		mcp.WithDescription("List outbound messages from one authenticated account's Gmail Sent mail using metadata only. Nothing is stored locally: each call reconstructs records from Gmail (source gmail_sent_metadata) and returns them without message bodies, attachments, raw MIME, or tokens. This is not a delivery report; Sent means Gmail stored the message there after API acceptance (delivery_status accepted_by_api on send). Filters: optional from or alias (one sender mailbox), optional message_id lookup, optional after and before calendar dates (YYYY-MM-DD, passed to Gmail list search as after:/before:YYYY/MM/DD), max_results (default 20, maximum 50), and page_token. account selects a single mailbox and uses the default account when omitted. To audit every configured account, call this tool once per account; it does not fan out. message_id cannot be combined with page_token. A message_id lookup applies after/before as UTC calendar bounds (after inclusive, before exclusive) because it reads one message instead of running a search. The result includes count, next_page_token, complete (true when Gmail returns no further list page), and source. Metadata reads that fail are logged and listed in errors; they are not dropped silently. Records contain account, message_id, thread_id, effective_from, sender_header, reply_to, subject, timestamp, and to_count."),
+		mcp.WithString("from", mcp.Description("Optional From mailbox filter (primary address or send-as alias). Not the authenticated account.")),
+		mcp.WithString("alias", mcp.Description("Optional alias of the from filter. If both from and alias are set, they must be the same address.")),
+		mcp.WithString("message_id", mcp.Description("Optional Gmail API message id. Returns that message's Sent metadata when it is in Sent and matches from, after, and before. Cannot be combined with page_token.")),
+		mcp.WithString("after", mcp.Description("Optional start date YYYY-MM-DD. List calls pass it to Gmail as after:YYYY/MM/DD and do not apply a second date filter. message_id lookup treats it as an inclusive UTC calendar day.")),
+		mcp.WithString("before", mcp.Description("Optional end date YYYY-MM-DD. List calls pass it to Gmail as before:YYYY/MM/DD and do not apply a second date filter. message_id lookup treats it as an exclusive UTC calendar day.")),
+		mcp.WithNumber("max_results", mcp.Description("Maximum Sent messages to return (1-50, default 20). Ignored for message_id lookup.")),
+		mcp.WithString("page_token", mcp.Description("Page token from a previous gmail_list_sent_audit response. Cannot be combined with message_id.")),
+		mcp.WithString("account", mcp.Description(gmailAccountParamDescription+" One account per call; repeat the call for each configured mailbox.")),
+	), HandleGmailListSentAudit)
+
 	// gmail_draft - Create draft
 	s.AddTool(mcp.NewTool("gmail_draft",
-		mcp.WithDescription("Create a draft email. Optional from selects a verified send-as alias for the draft From header. account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. Does not change the account default."),
+		mcp.WithDescription("Create a draft email. Optional from selects a verified send-as alias for the draft From header. account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. Does not change the account default."+outboundReceiptResultDescription),
 		mcp.WithString("to", mcp.Description("Recipient email address(es)")),
 		mcp.WithString("subject", mcp.Description("Email subject")),
 		mcp.WithString("body", mcp.Description("Email body (plain text)")),
@@ -348,7 +362,7 @@ func registerExtendedTools(s *server.MCPServer) {
 
 	// gmail_update_draft - Update draft
 	s.AddTool(mcp.NewTool("gmail_update_draft",
-		mcp.WithDescription("Replace the content of an existing plain-text draft. The draft is read first: multipart drafts and single-part attachment drafts are refused before any write so attachments and From headers are never silently dropped. The draft's thread is preserved: threadId, In-Reply-To, and References are carried forward, an omitted subject keeps the stored subject, and changing the subject of a reply draft is refused. Optional from selects a verified send-as alias; when from is omitted, the draft's stored From is re-validated against the primary address and accepted send-as aliases and kept, and the update is refused if that alias is no longer accepted. account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. Returns requested_from, effective_from, sender_status, and from_source (explicit, existing_draft, or default)."),
+		mcp.WithDescription("Replace the content of an existing plain-text draft. The draft is read first: multipart drafts and single-part attachment drafts are refused before any write so attachments and From headers are never silently dropped. The draft's thread is preserved: threadId, In-Reply-To, and References are carried forward, an omitted subject keeps the stored subject, and changing the subject of a reply draft is refused. Optional from selects a verified send-as alias; when from is omitted, the draft's stored From is re-validated against the primary address and accepted send-as aliases and kept, and the update is refused if that alias is no longer accepted. account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. Returns requested_from, effective_from, sender_status, and from_source (explicit, existing_draft, or default)."+outboundReceiptResultDescription),
 		mcp.WithString("draft_id", mcp.Required(), mcp.Description("Draft ID to update")),
 		mcp.WithString("to", mcp.Description("Recipient email address(es)")),
 		mcp.WithString("subject", mcp.Description("Email subject")),
@@ -368,7 +382,7 @@ func registerExtendedTools(s *server.MCPServer) {
 
 	// gmail_send_draft - Send draft
 	s.AddTool(mcp.NewTool("gmail_send_draft",
-		mcp.WithDescription("Send an existing draft. Before sending, the draft's stored From header is re-validated: it must be this account's primary address or a send-as alias whose verification status is accepted. A From that is unknown, pending, unparseable, or cannot be checked blocks the send; it never falls back to the account default and never changes send-as settings. A draft without a stored From sends from the account default. Returns requested_from, effective_from, sender_status, and from_source (existing_draft or default)."),
+		mcp.WithDescription("Send an existing draft. Before sending, the draft's stored From header is re-validated: it must be this account's primary address or a send-as alias whose verification status is accepted. A From that is unknown, pending, unparseable, or cannot be checked blocks the send; it never falls back to the account default and never changes send-as settings. A draft without a stored From sends from the account default. Returns requested_from, effective_from, sender_status, and from_source (existing_draft or default)."+outboundReceiptResultDescription),
 		mcp.WithString("draft_id", mcp.Required(), mcp.Description("Draft ID to send")),
 		common.WithAccountParam(),
 	), HandleGmailSendDraft)
