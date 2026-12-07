@@ -4,7 +4,7 @@ Get from zero to working in under 10 minutes.
 
 ## Prerequisites
 
-- **Go 1.23+** (to build from source) or download a [pre-built binary](https://github.com/aliwatters/gsuite-mcp/releases)
+- **Go 1.27.3+** (to build from source) or download a [pre-built binary](https://github.com/aliwatters/gsuite-mcp/releases)
 - **A Google account** (personal or Workspace)
 
 ## 1. Install gsuite-mcp (30 seconds)

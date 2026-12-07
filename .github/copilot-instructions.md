@@ -17,7 +17,7 @@ alternative to Python-based Google Workspace integrations.
 
 | Component | Technology |
 |-----------|------------|
-| Language | Go 1.25+ |
+| Language | Go 1.27.3+ |
 | MCP Framework | [mcp-go](https://github.com/mark3labs/mcp-go) by mark3labs |
 | Auth | OAuth2 via `golang.org/x/oauth2` with Google provider |
 | APIs | Gmail, Calendar, Docs, Drive, Tasks, Sheets, Slides, Forms, Contacts, Meet, Chat |

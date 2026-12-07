@@ -6,7 +6,7 @@ This document provides AI agents with project-specific context and guidelines fo
 
 | Item | Value |
 |------|-------|
-| **Language** | Go 1.23+ |
+| **Language** | Go 1.27.3+ |
 | **Framework** | [mcp-go](https://github.com/mark3labs/mcp-go) |
 | **Config** | `~/.config/gsuite-mcp/` |
 | **Build** | `go build -o gsuite-mcp ./cmd/gsuite-mcp` |

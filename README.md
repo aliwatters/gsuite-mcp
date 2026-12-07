@@ -1,6 +1,6 @@
 # gsuite-mcp
 
-[![Go 1.23+](https://img.shields.io/badge/Go-1.23+-00ADD8?logo=go)](https://go.dev)
+[![Go 1.27.3+](https://img.shields.io/badge/Go-1.27.3+-00ADD8?logo=go)](https://go.dev)
 [![MCP](https://img.shields.io/badge/MCP-compatible-blue)](https://modelcontextprotocol.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
