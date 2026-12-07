@@ -24,7 +24,7 @@ const (
 // ServiceToolCounts maps each service to its expected tool count.
 // Update these when adding/removing tools.
 var ServiceToolCounts = map[string]int{
-	"gmail":    55,
+	"gmail":    56,
 	"calendar": 12,
 	"drive":    24,
 	"docs":     29,

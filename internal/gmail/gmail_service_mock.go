@@ -53,6 +53,11 @@ type MockGmailService struct {
 	// GetMessageErrors fails GetMessage for specific message IDs.
 	GetMessageErrors map[string]error
 
+	// BeforeGetThread, when set, runs at the start of GetThread after the
+	// call is recorded. Tests use it to observe in-flight concurrency. It may
+	// run on several goroutines at once.
+	BeforeGetThread func(threadID string)
+
 	// GetDraftErrors fails GetDraft for specific draft IDs.
 	GetDraftErrors map[string]error
 
@@ -119,6 +124,7 @@ func (m *MockGmailService) Reset() {
 	m.ModifyMessageError = nil
 	m.GetMessageErrors = nil
 	m.GetDraftErrors = nil
+	m.BeforeGetThread = nil
 	m.StoredFromOverride = ""
 }
 
@@ -342,6 +348,9 @@ func (m *MockGmailService) BatchModifyMessages(ctx context.Context, req *gmail.B
 
 func (m *MockGmailService) GetThread(ctx context.Context, threadID, format string) (*gmail.Thread, error) {
 	m.recordCall("GetThread", threadID, format)
+	if m.BeforeGetThread != nil {
+		m.BeforeGetThread(threadID)
+	}
 	if m.Error != nil {
 		return nil, m.Error
 	}

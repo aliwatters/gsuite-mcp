@@ -108,6 +108,16 @@ func registerCoreTools(s *server.MCPServer) {
 		common.WithAccountParam(),
 	), HandleGmailGetThread)
 
+	// gmail_get_threads - Read a batch of conversations
+	s.AddTool(mcp.NewTool("gmail_get_threads",
+		mcp.WithDescription("Get multiple Gmail threads by ID (max 25). Each result has the same shape as gmail_get_thread (thread_id, messages, count). Threads are fetched concurrently and returned in request order. A failure includes the thread_id and does not discard threads that succeeded. Each message includes a curated convenience headers map. "+defaultGmailHeaderDescription),
+		mcp.WithArray("thread_ids", mcp.Required(), mcp.Description("Array of Gmail thread IDs (max 25). Duplicates are ignored; order is the first occurrence of each ID."), mcp.WithStringItems()),
+		mcp.WithString("format", mcp.Description("Response format: full (default, includes body), metadata, minimal")),
+		mcp.WithString("body_format", mcp.Description("Body content format: text (default, plain-text body only, no MIME multipart scaffolding), html (full HTML), full (both text and html)")),
+		mcp.WithString("headers", mcp.Description(gmailHeaderModeDescription)),
+		common.WithAccountParam(),
+	), HandleGmailGetThreads)
+
 	// gmail_send - Send new email
 	s.AddTool(mcp.NewTool("gmail_send",
 		mcp.WithDescription("Send a new email message. For replies, use gmail_reply instead. Optional from selects a verified send-as alias; account selects the authenticated mailbox. Display name and Reply-To come from that alias and are not separate arguments."),
