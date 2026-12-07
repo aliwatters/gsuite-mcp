@@ -136,9 +136,10 @@ func isOAuthDenialCode(code string) bool {
 	}
 }
 
+var adminPolicyDenial = regexp.MustCompile(`\b(?:admin(?:istrator)?(?:['’]s)?(?: policy)? (?:has )?(?:restrict(?:ed|s)?|block(?:ed|s)?)|(?:restricted|blocked) by (?:your |the |an? )?(?:(?:google )?workspace )?admin(?:istrator)?(?: policy)?)\b`)
+
 func isAdminPolicyDenial(desc string) bool {
-	return strings.Contains(desc, "admin_policy_enforced") ||
-		(strings.Contains(desc, "admin") && (strings.Contains(desc, "restrict") || strings.Contains(desc, "block")))
+	return strings.Contains(desc, "admin_policy_enforced") || adminPolicyDenial.MatchString(desc)
 }
 
 func isAudienceOrTestingDenial(code, desc string) bool {

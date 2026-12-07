@@ -83,6 +83,14 @@ func TestDiagnoseOAuthCallback(t *testing.T) {
 			contains: []string{"has not completed the Google verification process"},
 		},
 		{
+			name:     "testing restriction that mentions an administrator as a contact",
+			code:     "access_denied",
+			desc:     "Access is restricted to developer-approved testers. Contact your administrator for details.",
+			want:     ErrOAuthAudience,
+			unwant:   []error{ErrOAuthAdminPolicy},
+			contains: []string{"Access is restricted to developer-approved testers. Contact your administrator for details."},
+		},
+		{
 			name:     "user denied",
 			code:     "access_denied",
 			desc:     "User denied access",
