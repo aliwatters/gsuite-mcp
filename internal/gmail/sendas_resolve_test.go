@@ -30,7 +30,7 @@ func TestOutboundFromSchema(t *testing.T) {
 	for _, tool := range tools {
 		byName[tool.Name] = tool
 	}
-	for _, name := range []string{"gmail_send", "gmail_reply", "gmail_draft"} {
+	for _, name := range []string{"gmail_send", "gmail_reply", "gmail_draft", "gmail_update_draft"} {
 		tool, ok := byName[name]
 		if !ok {
 			t.Fatalf("missing tool %s", name)
@@ -60,13 +60,25 @@ func TestOutboundFromSchema(t *testing.T) {
 	if strings.Contains(propertyText(byName["gmail_send"].InputSchema.Properties["from"]), "inbound recipients") {
 		t.Error("gmail_send from description picked up reply auto-selection text")
 	}
-	for _, name := range []string{"gmail_update_draft", "gmail_send_draft"} {
-		tool, ok := byName[name]
-		if !ok {
-			t.Fatalf("missing tool %s", name)
+	updateBlob := strings.ToLower(byName["gmail_update_draft"].Description + " " + propertyText(byName["gmail_update_draft"].InputSchema.Properties["from"]))
+	for _, want := range []string{"multipart", "preserved", "re-validated", "existing_draft"} {
+		if !strings.Contains(updateBlob, want) {
+			t.Errorf("gmail_update_draft schema text missing %q\n%s", want, updateBlob)
 		}
-		if _, ok := tool.InputSchema.Properties["from"]; ok {
-			t.Errorf("%s must not gain from until a later change", name)
+	}
+	if _, ok := byName["gmail_update_draft"].InputSchema.Properties["attachments"]; ok {
+		t.Error("gmail_update_draft must not take attachments")
+	}
+	sendDraft, ok := byName["gmail_send_draft"]
+	if !ok {
+		t.Fatal("missing tool gmail_send_draft")
+	}
+	if _, ok := sendDraft.InputSchema.Properties["from"]; ok {
+		t.Error("gmail_send_draft must not take from; it re-validates the stored From")
+	}
+	for _, want := range []string{"re-validated", "accepted", "effective_from", "from_source"} {
+		if !strings.Contains(sendDraft.Description, want) {
+			t.Errorf("gmail_send_draft description missing %q", want)
 		}
 	}
 }

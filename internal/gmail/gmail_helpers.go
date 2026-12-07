@@ -89,44 +89,6 @@ func extractAddRemoveLabels(args map[string]any) (addLabels, removeLabels []stri
 	return
 }
 
-// buildMessageFromArgs builds a gmail.Message with a raw RFC 2822 body from common
-// email arguments (to, subject, body, cc, bcc).
-func buildMessageFromArgs(args map[string]any) (*gmail.Message, error) {
-	raw, err := buildEmailMessage(EmailMessage{
-		To:      common.ParseStringArg(args, "to", ""),
-		Cc:      common.ParseStringArg(args, "cc", ""),
-		Bcc:     common.ParseStringArg(args, "bcc", ""),
-		Subject: common.ParseStringArg(args, "subject", ""),
-		Body:    common.ParseStringArg(args, "body", ""),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &gmail.Message{Raw: raw}, nil
-}
-
-// buildMessageFromArgsWithAttachments builds a gmail.Message from common email
-// arguments and optional local attachment file paths.
-func buildMessageFromArgsWithAttachments(args map[string]any) (*gmail.Message, error) {
-	attachments, err := loadEmailAttachments(args["attachments"])
-	if err != nil {
-		return nil, err
-	}
-
-	raw, err := buildEmailMessageWithAttachments(EmailMessage{
-		To:      common.ParseStringArg(args, "to", ""),
-		Cc:      common.ParseStringArg(args, "cc", ""),
-		Bcc:     common.ParseStringArg(args, "bcc", ""),
-		Subject: common.ParseStringArg(args, "subject", ""),
-		Body:    common.ParseStringArg(args, "body", ""),
-	}, attachments)
-	if err != nil {
-		return nil, err
-	}
-
-	return &gmail.Message{Raw: raw}, nil
-}
-
 // buildOutgoingMessage builds a send or draft message, including a resolved From
 // header when the sender selected one. threadID is set on reply drafts.
 func buildOutgoingMessage(args map[string]any, sender OutboundSender, threadID string) (*gmail.Message, error) {

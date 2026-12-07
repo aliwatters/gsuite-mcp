@@ -18,6 +18,8 @@ const gmailFromParamDescription = "Optional From address. Must be this account's
 
 const gmailReplyFromParamDescription = "Optional From address. Must be this account's primary address or a send-as alias whose verification status is accepted. When from is omitted and inbound recipients (Delivered-To, To, and Cc) match exactly one accepted non-default alias, the reply uses that alias. When more than one accepted alias matches, including the default alias together with another alias, the reply is refused until from is set. Display name and Reply-To are taken from that alias and cannot be set here. Does not change the account default."
 
+const gmailUpdateDraftFromParamDescription = "Optional From address. Must be this account's primary address or a send-as alias whose verification status is accepted. Display name and Reply-To are taken from that alias and cannot be set here. When omitted, the From already stored on the draft is preserved after it is re-validated against the send-as list (refused if no longer accepted); a draft with no stored From keeps the account default. Multipart drafts are refused before any write. Does not change the account default."
+
 // simpleMessageTool defines a tool that takes only message_id + account parameters.
 type simpleMessageTool struct {
 	name    string
@@ -336,13 +338,14 @@ func registerExtendedTools(s *server.MCPServer) {
 
 	// gmail_update_draft - Update draft
 	s.AddTool(mcp.NewTool("gmail_update_draft",
-		mcp.WithDescription("Update an existing draft"),
+		mcp.WithDescription("Replace the content of an existing plain-text draft. The draft is read first: multipart drafts and single-part attachment drafts are refused before any write so attachments and From headers are never silently dropped. The draft's thread is preserved: threadId, In-Reply-To, and References are carried forward, an omitted subject keeps the stored subject, and changing the subject of a reply draft is refused. Optional from selects a verified send-as alias; when from is omitted, the draft's stored From is re-validated against the primary address and accepted send-as aliases and kept, and the update is refused if that alias is no longer accepted. account selects the authenticated mailbox. Display name and Reply-To come from the alias settings. Returns requested_from, effective_from, sender_status, and from_source (explicit, existing_draft, or default)."),
 		mcp.WithString("draft_id", mcp.Required(), mcp.Description("Draft ID to update")),
 		mcp.WithString("to", mcp.Description("Recipient email address(es)")),
 		mcp.WithString("subject", mcp.Description("Email subject")),
 		mcp.WithString("body", mcp.Description("Email body (plain text)")),
 		mcp.WithString("cc", mcp.Description("CC recipients")),
 		mcp.WithString("bcc", mcp.Description("BCC recipients")),
+		mcp.WithString("from", mcp.Description(gmailUpdateDraftFromParamDescription)),
 		common.WithAccountParam(),
 	), HandleGmailUpdateDraft)
 
@@ -355,7 +358,7 @@ func registerExtendedTools(s *server.MCPServer) {
 
 	// gmail_send_draft - Send draft
 	s.AddTool(mcp.NewTool("gmail_send_draft",
-		mcp.WithDescription("Send an existing draft"),
+		mcp.WithDescription("Send an existing draft. Before sending, the draft's stored From header is re-validated: it must be this account's primary address or a send-as alias whose verification status is accepted. A From that is unknown, pending, unparseable, or cannot be checked blocks the send; it never falls back to the account default and never changes send-as settings. A draft without a stored From sends from the account default. Returns requested_from, effective_from, sender_status, and from_source (existing_draft or default)."),
 		mcp.WithString("draft_id", mcp.Required(), mcp.Description("Draft ID to send")),
 		common.WithAccountParam(),
 	), HandleGmailSendDraft)
