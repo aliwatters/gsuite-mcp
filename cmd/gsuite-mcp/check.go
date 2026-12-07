@@ -160,8 +160,9 @@ func runCheck() {
 			acct.TokenError = tokenErr.Error()
 			staleCount++
 			if !jsonMode {
-				fmt.Printf("  ✗ %s — token refresh failed: %v\n", email, tokenErr)
-				fmt.Printf("    Run 'gsuite-mcp auth' and sign in with this account to fix.\n")
+				status, guidance := describeTokenCheckError(tokenErr)
+				fmt.Printf("  ✗ %s — %s\n", email, status)
+				fmt.Printf("    %s\n", guidance)
 			}
 		} else {
 			acct.TokenValid = true
@@ -256,6 +257,22 @@ func runCheck() {
 	if totalIssues > 0 {
 		os.Exit(checkExitStale)
 	}
+}
+
+// describeTokenCheckError classifies a GetClientForEmail failure for the check command.
+//
+// Expired or revoked refresh tokens (auth.ErrAuthExpired) tell the operator to
+// re-authenticate. Every other failure is a transient credential or network error:
+// the underlying error text is preserved, and re-authentication is mentioned only
+// as a follow-up if retrying does not clear it. Returned strings add no token or
+// secret material of their own.
+func describeTokenCheckError(tokenErr error) (status, guidance string) {
+	if errors.Is(tokenErr, auth.ErrAuthExpired) {
+		return fmt.Sprintf("refresh token expired or revoked: %v", tokenErr),
+			fmt.Sprintf("Run '%s auth' and sign in with this account to re-authenticate.", serverName)
+	}
+	return fmt.Sprintf("transient credential or network error: %v", tokenErr),
+		fmt.Sprintf("Retry the check and verify network connectivity first. Run '%s auth' only if this error persists.", serverName)
 }
 
 // outputJSON writes the check report as JSON to stdout.
