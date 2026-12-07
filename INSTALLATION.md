@@ -114,9 +114,9 @@ This will:
 
 ### Multiple Accounts
 
-Run `gsuite-mcp auth` again while signed into a different Google account. Each account's credentials are stored separately by email address.
+Follow [Adding Another Workspace Account](docs/ADDING_WORKSPACE_ACCOUNT.md) to authorize each additional mailbox using the existing OAuth client.
 
-Then use the `account` parameter in tool calls to specify which account to use (by email or partial match).
+Use the full email shown by `gsuite-mcp accounts` in the `account` parameter on tool calls.
 
 ## 4. Add to Claude (1 minute)
 
