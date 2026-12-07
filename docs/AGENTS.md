@@ -42,7 +42,7 @@ This document provides AI agents with project-specific context and guidelines fo
 ```
 gsuite-mcp/
 ├── main.go                 # Entry point, CLI, tool registration
-├── CLAUDE.md               # Claude Code entry point (pointers only)
+├── AGENTS.md               # Agent entry point (pointers only)
 ├── internal/
 │   ├── auth/               # OAuth2 authentication
 │   ├── common/             # Shared helpers, constants, types
