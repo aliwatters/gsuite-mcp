@@ -139,6 +139,9 @@ func TestProvisionReadbackMismatchReportsScriptID(t *testing.T) {
 	if !strings.Contains(failure.Error, "readback mismatch") {
 		t.Fatalf("error = %s", failure.Error)
 	}
+	if !strings.Contains(failure.Error, "missing readback file appsscript") {
+		t.Fatalf("error did not identify the missing manifest: %s", failure.Error)
+	}
 }
 
 func TestProvisionReadbackErrorKeepsScriptID(t *testing.T) {

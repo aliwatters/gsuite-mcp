@@ -210,7 +210,7 @@ func projectHasCode(content *scriptapi.Content) bool {
 }
 
 func mismatchDetail(desired, actual []*scriptapi.File) string {
-	changes, err := changedFiles(desired, actual)
+	changes, err := changedFiles(actual, desired)
 	if err != nil {
 		return err.Error()
 	}
@@ -221,7 +221,7 @@ func mismatchDetail(desired, actual []*scriptapi.File) string {
 	for _, change := range changes {
 		switch {
 		case change.SHA256Before != "" && change.SHA256After != "":
-			parts = append(parts, fmt.Sprintf("%s sha256 %s -> %s", change.Name, change.SHA256Before, change.SHA256After))
+			parts = append(parts, fmt.Sprintf("%s sha256: expected %s, got %s", change.Name, change.SHA256After, change.SHA256Before))
 		case change.SHA256After != "":
 			parts = append(parts, fmt.Sprintf("missing readback file %s sha256 %s", change.Name, change.SHA256After))
 		default:
