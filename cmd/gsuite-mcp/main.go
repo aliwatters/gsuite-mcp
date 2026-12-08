@@ -511,11 +511,11 @@ func runAccounts() {
 
 	mgr, err := auth.NewManager()
 	if err != nil {
-		// If we can't build the manager (missing client_secret.json), list accounts without health.
+		// If we can't build the manager (client_secret.json or config.json), list accounts without health.
 		if jsonMode {
 			var infos []accountInfo
 			for _, e := range emails {
-				infos = append(infos, accountInfo{Email: e, Status: "unknown", Detail: "cannot read client_secret.json"})
+				infos = append(infos, accountInfo{Email: e, Status: "unknown", Detail: err.Error()})
 			}
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
@@ -523,7 +523,7 @@ func runAccounts() {
 		} else {
 			fmt.Printf("Authenticated accounts:\n\n")
 			for _, e := range emails {
-				fmt.Printf("  %s  [status unknown — cannot read client_secret.json]\n", e)
+				fmt.Printf("  %s  [status unknown — %v]\n", e, err)
 			}
 			fmt.Printf("\nRun '%s auth <email>' to add another account.\n", serverName)
 		}

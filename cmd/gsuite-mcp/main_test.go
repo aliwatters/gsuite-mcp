@@ -217,6 +217,43 @@ func TestNewRegisteredServerLogsConfigLoadError(t *testing.T) {
 	}
 }
 
+func TestRunAccountsReportsConfigLoadError(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := os.MkdirAll(config.CredentialsDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		config.ClientSecretPath():                         `{"installed":{"client_id":"test","redirect_uris":["http://localhost"]}}`,
+		config.ConfigPath():                               `{`,
+		config.CredentialPathForEmail("user@example.com"): `{}`,
+	}
+	for path, body := range files {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	oldArgs, oldStdout := os.Args, os.Stdout
+	os.Args, os.Stdout = []string{serverName, "accounts"}, out
+	defer func() { os.Args, os.Stdout = oldArgs, oldStdout }()
+	runAccounts()
+
+	printed, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(printed), "parsing config.json") {
+		t.Fatalf("config load error was not reported: %q", printed)
+	}
+}
+
 func registeredToolNames(t *testing.T, s *server.MCPServer) []string {
 	t.Helper()
 	initMsg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`)
