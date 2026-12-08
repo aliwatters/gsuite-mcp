@@ -79,10 +79,11 @@ type writeFailure struct {
 }
 
 func partialWriteError(account, scriptID, stage string, cause error) *mcp.CallToolResult {
-	detail := fmt.Sprintf("Apps Script project %s was created or updated, but %s failed: %v. Retry with this script_id instead of creating another project. If the project already contains code, review it and pass confirm_update_active true.", scriptID, stage, cause)
+	detail := fmt.Sprintf("Apps Script project %s was created or updated, but %s failed: %v. Retry with this script_id instead of creating another project.", scriptID, stage, cause)
 	if cause == nil {
 		detail = fmt.Sprintf("Apps Script project %s was created or updated, but %s failed. Retry with this script_id instead of creating another project.", scriptID, stage)
 	}
+	detail += " If the retry would replace differing files, review the project before setting confirm_update_active to true."
 	if isAccessError(cause) {
 		detail += " " + AccessGuidance(account)
 	}

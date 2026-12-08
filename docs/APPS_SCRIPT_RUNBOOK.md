@@ -44,10 +44,10 @@ runs the job. gsuite-mcp does not host the schedule.
    the trigger in the Triggers UI, then confirm the trigger count is 0.
 
 A later call with the same `script_id` returns `action: "unchanged"` when the
-files already match and does not write. When the project has code, a
-time-driven or active execution, or the execution list cannot be read, the
-tool returns `confirmation_required` and does not write unless
-`confirm_update_active` is true. Pause the trigger before that overwrite.
+files already match and does not write. Replacing differing files requires
+`confirm_update_active` because execution history cannot rule out an installed
+trigger. Check the project's Triggers page and pause any trigger before that
+overwrite.
 
 `appsscript_get_project` reads metadata, file hashes, and the manifest.
 `include_source` adds the file text. Both inspection tools are read-only.

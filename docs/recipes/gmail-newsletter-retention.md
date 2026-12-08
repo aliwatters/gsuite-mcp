@@ -156,7 +156,7 @@ Set `features.apps_script` to true. Enable the Google Apps Script API in the GCP
 
 Call `appsscript_provision_recipe` with `account` set to `user@example.com`, `recipe` set to `gmail-newsletter-retention`, and `dry_run` true. The tool does not fall back to the default account and does not choose a project by title. Call it again with `dry_run` false to create a private standalone project. The response includes `script_id`, `editor_url` (`https://script.google.com/d/script-id-123/edit` for that example id), `verified_readback`, and `next_steps`.
 
-When `verified_readback` is true, skip steps 1, 3, and 5 below. The manifest already enables Gmail v1 with user symbol `Gmail`, runtime V8, and Stackdriver logging. Do steps 4, 6, and 7: Script Properties, `previewNewsletterRetention`, and the admin-block check. Retry a failed upload with the returned `script_id`. If that project already has code or a time-driven execution, the tool returns `confirmation_required` and does not write until `confirm_update_active` is true. Pause triggers before that overwrite.
+When `verified_readback` is true, skip steps 1, 3, and 5 below. The manifest already enables Gmail v1 with user symbol `Gmail`, runtime V8, and Stackdriver logging. Do steps 4, 6, and 7 for Script Properties, `previewNewsletterRetention`, and the admin-block check. Retry a failed upload with the returned `script_id`. If the files differ, the tool requires `confirm_update_active`. Check the project's Triggers page and pause any trigger before that overwrite.
 
 ### Paste the template
 

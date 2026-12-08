@@ -347,7 +347,7 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 | `appsscript_get_project` | Read project metadata, the editor URL, file SHA-256 hashes, and the manifest. Pass `include_source` to include file text |
 | `appsscript_list_executions` | List executions for one project (`function_name`, `process_type`, `process_status`, `start_time`, `duration`) |
 
-`appsscript_provision_recipe` creates a new project when `script_id` is omitted. It never picks an existing project by title. An existing `script_id` whose files already match is left unchanged. A project that already has code, a time-driven execution, or an unreadable execution list is not overwritten unless `confirm_update_active` is true. `dry_run` returns the plan and does not write. `time_zone` is an IANA name and defaults to `UTC`.
+`appsscript_provision_recipe` creates a new project when `script_id` is omitted. It never picks an existing project by title. An existing `script_id` whose files already match is left unchanged. Replacing differing files requires `confirm_update_active` because execution history cannot rule out an installed trigger. `dry_run` returns the plan and does not write. `time_zone` is an IANA name and defaults to `UTC`.
 
 </details>
 

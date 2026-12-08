@@ -276,7 +276,8 @@ func inspectTriggers(ctx context.Context, srv AppsScriptService, account, script
 			return triggerInfo{Status: process.ProcessStatus, NeedsConfirm: true}
 		}
 	}
-	return triggerInfo{Status: "none", NeedsConfirm: false}
+	// Execution history cannot rule out an installed trigger that has yet to run.
+	return triggerInfo{Status: "unknown", NeedsConfirm: true}
 }
 
 func baseResponse(account string, plan assembledRecipe, action string) provisionResponse {

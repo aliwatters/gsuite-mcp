@@ -251,21 +251,27 @@ func TestProvisionRefusesTimeDrivenTrigger(t *testing.T) {
 	}
 }
 
-func TestProvisionUpdatesEmptyProject(t *testing.T) {
+func TestProvisionRequiresConfirmationWithoutExecutionHistory(t *testing.T) {
 	mock := NewMockAppsScriptService()
 	mock.Project = &scriptapi.Project{ScriptId: "script-id-123", Title: "Existing project"}
 	mock.Content = &scriptapi.Content{Files: []*scriptapi.File{{
 		Name: fileNameManifest, Type: fileTypeJSON, Source: `{"timeZone":"UTC"}`,
 	}}}
-	resp := mustProvision(t, provision(t, mock, map[string]any{
+	args := map[string]any{
 		"account":   common.TestEmail,
 		"recipe":    recipeGmailNewsletterRetention,
 		"script_id": "script-id-123",
-	}))
+	}
+	resp := mustProvision(t, provision(t, mock, args))
+	if resp.Action != "confirmation_required" || resp.TriggerStatus != "unknown" || len(mock.UpdateCalls) != 0 {
+		t.Fatalf("execution history is empty: response = %+v, writes = %d", resp, len(mock.UpdateCalls))
+	}
+	args["confirm_update_active"] = true
+	resp = mustProvision(t, provision(t, mock, args))
 	if resp.Action != "updated" || !resp.VerifiedReadback || resp.Title != "Existing project" || resp.RequestedTitle != gmailNewsletterRetentionTitle {
 		t.Fatalf("response = %+v", resp)
 	}
-	if len(mock.UpdateCalls) != 1 || len(mock.ListCalls) != 1 || mock.ListCalls[0].Opts.PageSize != triggerInspectPageSize {
+	if len(mock.UpdateCalls) != 1 || len(mock.ListCalls) != 2 || mock.ListCalls[0].Opts.PageSize != triggerInspectPageSize {
 		t.Fatalf("update=%d list=%#v", len(mock.UpdateCalls), mock.ListCalls)
 	}
 }
