@@ -253,7 +253,7 @@ func parseMockSentQuery(query string) (from string, after, before time.Time) {
 	for term := range strings.FieldsSeq(query) {
 		switch {
 		case strings.HasPrefix(term, "from:"):
-			from = strings.TrimPrefix(term, "from:")
+			from = strings.Trim(strings.TrimPrefix(term, "from:"), `"`)
 		case strings.HasPrefix(term, "after:"):
 			if parsed, err := time.ParseInLocation("2006/01/02", strings.TrimPrefix(term, "after:"), time.UTC); err == nil {
 				after = parsed
