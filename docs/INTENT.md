@@ -9,7 +9,7 @@ This settles whether the repository is a standalone Google productivity applicat
 ## What it does
 
 - `cmd/gsuite-mcp/main.go` creates an `mcp-go` server and serves it through `server.ServeStdio`.
-- It registers tools from `internal/gmail`, `calendar`, `docs`, `tasks`, `drive`, `sheets`, `slides`, `forms`, `contacts`, `meet`, `driveactivity`, and `chat`. The optional `internal/citation` tools are registered only when `large_doc_indexing` is enabled.
+- It registers tools from `internal/gmail`, `calendar`, `docs`, `tasks`, `drive`, `sheets`, `slides`, `forms`, and `contacts`. Tools from `internal/chat`, `meet`, and `driveactivity` are registered only when `features.chat`, `features.meet`, or `features.drive_activity` is enabled. The optional `internal/citation` tools are registered only when `large_doc_indexing` is enabled.
 - The MCP surface includes concrete operations such as `gmail_search`, `gmail_send`, `calendar_list_events`, `calendar_create_event`, `drive_search`, and the matching tool families in the registered service packages.
 - The `init`, `auth`, `accounts`, and `check` commands create local configuration, authenticate Google accounts, report account token status, and validate configured API access.
 - `internal/auth` and `internal/config` use a local configuration directory and per-email credentials to establish Google OAuth clients for tool calls.

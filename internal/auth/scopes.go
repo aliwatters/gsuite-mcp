@@ -56,25 +56,68 @@ var safeAccountArg = regexp.MustCompile(`^[A-Za-z0-9._%+\-@]+$`)
 // missing-scope list, or scopesNotRecorded when the token has no scope list.
 var loggedMissingScopes sync.Map
 
-// MissingScopes returns requested scopes that granted does not include, in
-// DefaultScopes order. An empty granted list means the token did not record
-// scopes; the result is nil so callers do not treat "unknown" as "everything
-// is missing".
+// MissingScopes returns DefaultScopes that granted does not include, in
+// DefaultScopes order. Opt-in Chat, Meet, and Drive Activity scopes are not
+// included; use MissingScopesForConfig for the set ScopesForConfig requests.
+// An empty granted list means the token did not record scopes; the result is
+// nil so callers do not treat "unknown" as "everything is missing".
 func MissingScopes(granted []string) []string {
+	return missingFrom(granted, DefaultScopes)
+}
+
+// MissingScopesForConfig returns scopes required by cfg that granted does not
+// include, in ScopesForConfig order. An empty granted list means the token did
+// not record scopes; the result is nil.
+func MissingScopesForConfig(granted []string, cfg config.Config) []string {
+	return missingFrom(granted, ScopesForConfig(cfg))
+}
+
+// MissingOptionalScopes returns enabled opt-in scopes that granted does not
+// include. An empty granted list returns nil, matching MissingScopes.
+func MissingOptionalScopes(granted []string, cfg config.Config) []string {
+	return missingFrom(granted, OptionalScopes(cfg))
+}
+
+func missingFrom(granted, required []string) []string {
 	if len(granted) == 0 {
 		return nil
 	}
 	var missing []string
-	for _, required := range DefaultScopes {
-		if !slices.Contains(granted, required) {
-			missing = append(missing, required)
+	for _, scope := range required {
+		if !slices.Contains(granted, scope) {
+			missing = append(missing, scope)
 		}
 	}
 	return missing
 }
 
+// CredentialScopes returns the scopes stored for email.
+// recorded is false when the credential file has an empty scope list.
+// Token values are not returned. Loading still logs scope gaps.
+func CredentialScopes(email string) (scopes []string, recorded bool, err error) {
+	tok, err := loadTokenFromFile(email)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(tok.Scopes) == 0 {
+		return nil, false, nil
+	}
+	return slices.Clone(tok.Scopes), true, nil
+}
+
+// configuredScopes is the consent set for the current config. A config that
+// exists but cannot be read is logged and treated as features-off so optional
+// scopes are not reported missing when the flags themselves could not be read.
+func configuredScopes() []string {
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		log.Printf("[oauth] missing-scope check: loading config: %v", err)
+	}
+	return ScopesForConfig(cfg)
+}
+
 // LogMissingScopesForStoredAccounts compares each stored token's granted
-// scopes with DefaultScopes and logs gaps. It reads local credential files
+// scopes with ScopesForConfig and logs gaps. It reads local credential files
 // only and does not call the network. Load failures are logged. Token values
 // are never logged.
 func LogMissingScopesForStoredAccounts() {
@@ -93,10 +136,11 @@ func LogMissingScopesForStoredAccounts() {
 }
 
 // logMissingGrantedScopes logs scopes that granted does not include.
-// granted empty means the token did not record scopes; that is logged once
-// per account. A recorded list whose provenance is not "granted" (including
-// legacy credentials with no provenance) is reported as unconfirmed, never as
-// complete. Token values are never included.
+// The comparison set is ScopesForConfig for the current config, so enabled
+// opt-in features are included. granted empty means the token did not record
+// scopes; that is logged once per account. A recorded list whose provenance is
+// not "granted" (including legacy credentials with no provenance) is reported
+// as unconfirmed, never as complete. Token values are never included.
 func logMissingGrantedScopes(account string, granted []string, provenance string) {
 	if account == "" {
 		log.Printf("[oauth] missing-scope check: account label empty — skipped")
@@ -112,7 +156,7 @@ func logMissingGrantedScopes(account string, granted []string, provenance string
 	}
 
 	provenance = normalizeScopeProvenance(provenance)
-	missing := MissingScopes(granted)
+	missing := missingFrom(granted, configuredScopes())
 	if len(missing) == 0 {
 		if provenance == ScopeProvenanceGranted {
 			loggedMissingScopes.Delete(account)

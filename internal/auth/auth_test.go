@@ -1,12 +1,15 @@
 package auth
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -912,5 +915,149 @@ func TestGetClientForEmail_PreRefreshSurvivesReturnedClientUse(t *testing.T) {
 	// pre-refresh; without the token copy the client erased the window (2 calls).
 	if got := atomic.LoadInt32(&refreshCount); got != 3 {
 		t.Errorf("token endpoint calls = %d, want 3 (pre-refresh must survive client use)", got)
+	}
+}
+
+func TestOptionalFeatureScopeConstants(t *testing.T) {
+	wantChat := []string{
+		"https://www.googleapis.com/auth/chat.spaces.readonly",
+		"https://www.googleapis.com/auth/chat.spaces.create",
+		"https://www.googleapis.com/auth/chat.messages.readonly",
+		"https://www.googleapis.com/auth/chat.messages.create",
+		"https://www.googleapis.com/auth/chat.messages.reactions",
+		"https://www.googleapis.com/auth/chat.memberships.readonly",
+	}
+	if !slices.Equal(ChatScopes, wantChat) {
+		t.Fatalf("ChatScopes = %#v", ChatScopes)
+	}
+	wantMeet := []string{"https://www.googleapis.com/auth/meetings.space.readonly"}
+	if !slices.Equal(MeetScopes, wantMeet) {
+		t.Fatalf("MeetScopes = %#v", MeetScopes)
+	}
+	wantActivity := []string{"https://www.googleapis.com/auth/drive.activity.readonly"}
+	if !slices.Equal(DriveActivityScopes, wantActivity) {
+		t.Fatalf("DriveActivityScopes = %#v", DriveActivityScopes)
+	}
+	if !slices.Equal(ScopesByService["chat"], ChatScopes) ||
+		!slices.Equal(ScopesByService["meet"], MeetScopes) ||
+		!slices.Equal(ScopesByService["driveactivity"], DriveActivityScopes) {
+		t.Fatal("ScopesByService opt-in entries drifted from the consent slices")
+	}
+}
+
+func TestScopesForConfig(t *testing.T) {
+	before := slices.Clone(DefaultScopes)
+
+	got := ScopesForConfig(config.Config{})
+	if !slices.Equal(got, DefaultScopes) {
+		t.Fatalf("empty config produced %d scopes, want %d", len(got), len(DefaultScopes))
+	}
+	got[0] = "mutated"
+	if !slices.Equal(DefaultScopes, before) {
+		t.Fatal("ScopesForConfig aliased DefaultScopes")
+	}
+
+	off := ScopesForConfig(config.Config{Features: &config.Features{}})
+	if !slices.Equal(off, DefaultScopes) {
+		t.Fatal("explicit false features changed the consent set")
+	}
+	for _, scope := range slices.Concat(ChatScopes, MeetScopes, DriveActivityScopes) {
+		if slices.Contains(DefaultScopes, scope) {
+			t.Errorf("DefaultScopes includes opt-in scope %s", scope)
+		}
+	}
+
+	chatOnly := ScopesForConfig(config.Config{Features: &config.Features{Chat: true}})
+	if !slices.Equal(chatOnly[:len(DefaultScopes)], DefaultScopes) {
+		t.Fatal("chat consent prefix is not DefaultScopes")
+	}
+	if !slices.Equal(chatOnly[len(DefaultScopes):], ChatScopes) {
+		t.Fatalf("chat consent suffix = %#v", chatOnly[len(DefaultScopes):])
+	}
+	if slices.Contains(chatOnly, MeetScopes[0]) || slices.Contains(chatOnly, DriveActivityScopes[0]) {
+		t.Fatal("chat flag pulled in an unrelated opt-in scope")
+	}
+
+	allFeatures := config.Config{Features: &config.Features{Chat: true, Meet: true, DriveActivity: true}}
+	all := ScopesForConfig(allFeatures)
+	want := slices.Concat(DefaultScopes, ChatScopes, MeetScopes, DriveActivityScopes)
+	if !slices.Equal(all, want) {
+		t.Fatalf("ScopesForConfig = %#v, want %#v", all, want)
+	}
+	missing := MissingScopesForConfig(slices.Clone(DefaultScopes), allFeatures)
+	if !slices.Equal(missing, OptionalScopes(allFeatures)) {
+		t.Fatalf("missing opt-in scopes = %#v", missing)
+	}
+	if extra := MissingScopes(slices.Clone(DefaultScopes)); len(extra) != 0 {
+		t.Fatalf("DefaultScopes reported missing %#v", extra)
+	}
+	if got := MissingOptionalScopes(nil, allFeatures); got != nil {
+		t.Fatalf("unrecorded scopes = %#v, want nil", got)
+	}
+}
+
+func TestLogMissingGrantedScopesIncludesEnabledFeatureScopes(t *testing.T) {
+	dir := t.TempDir()
+	config.SetConfigDir(dir)
+	t.Cleanup(func() { config.SetConfigDir("") })
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"features":{"chat":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	const account = "optin@example.com"
+	t.Cleanup(func() { loggedMissingScopes.Delete(account) })
+	loggedMissingScopes.Delete(account)
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	logMissingGrantedScopes(account, slices.Clone(DefaultScopes), ScopeProvenanceGranted)
+	logged := buf.String()
+	if !strings.Contains(logged, ChatScopes[0]) {
+		t.Fatalf("log omitted enabled chat scope: %s", logged)
+	}
+	if strings.Contains(logged, MeetScopes[0]) || strings.Contains(logged, DriveActivityScopes[0]) {
+		t.Fatalf("log included a feature that is off: %s", logged)
+	}
+	if !strings.Contains(logged, "gsuite-mcp auth "+account) {
+		t.Fatalf("log omitted re-auth command: %s", logged)
+	}
+}
+
+func TestLoadOAuthConfigUsesFeatureFlags(t *testing.T) {
+	dir := t.TempDir()
+	config.SetConfigDir(dir)
+	t.Cleanup(func() { config.SetConfigDir("") })
+	secret := []byte(`{"installed":{"client_id":"test-client","client_secret":"test-secret","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}`)
+	if err := os.WriteFile(filepath.Join(dir, "client_secret.json"), secret, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := loadOAuthConfig()
+	if err != nil {
+		t.Fatalf("load without config.json: %v", err)
+	}
+	if !slices.Equal(cfg.Scopes, DefaultScopes) {
+		t.Fatalf("default consent = %#v", cfg.Scopes)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"features":{"meet":true,"drive_activity":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = loadOAuthConfig()
+	if err != nil {
+		t.Fatalf("load with features: %v", err)
+	}
+	want := ScopesForConfig(config.Config{Features: &config.Features{Meet: true, DriveActivity: true}})
+	if !slices.Equal(cfg.Scopes, want) {
+		t.Fatalf("consent = %#v, want %#v", cfg.Scopes, want)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOAuthConfig(); err == nil {
+		t.Fatal("invalid config.json was ignored")
 	}
 }

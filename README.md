@@ -74,14 +74,14 @@ Form management: get form structure and questions, create forms, batch update (a
 ### Contacts (12 tools)
 Contact management: list, search, create, update, delete, contact groups.
 
-### Meet (6 tools)
-Conference record retrieval: list/get conference records, list participants, list/get transcripts, get transcript entries for meeting summarization.
+### Meet (6 tools, opt-in)
+Conference record retrieval: list/get conference records, list participants, list/get transcripts, get transcript entries for meeting summarization. Registered only when `features.meet` is true. See [Optional Chat, Meet, and Drive Activity tools](#optional-chat-meet-and-drive-activity-tools).
 
-### Drive Activity (1 tool)
-Audit trail queries: query activity history for Drive files and folders (who edited, created, moved, shared, with time range and action type filters).
+### Drive Activity (1 tool, opt-in)
+Audit trail queries: query activity history for Drive files and folders (who edited, created, moved, shared, with time range and action type filters). Registered only when `features.drive_activity` is true.
 
-### Chat (9 tools)
-Google Chat management: list/get/create spaces, list/get/send messages, thread replies, add/remove reactions, list space members.
+### Chat (9 tools, opt-in)
+Google Chat management: list/get/create spaces, list/get/send messages, thread replies, add/remove reactions, list space members. Registered only when `features.chat` is true.
 
 <details>
 <summary>Full tool reference</summary>
@@ -563,6 +563,22 @@ Restrict which shared drives are accessible via MCP tools. Add `drive_access` to
 - **Blocklist**: `"blocked": ["SENSITIVE", "HR"]` — everything except these drives
 
 My Drive is always accessible. Setting both `allowed` and `blocked` is an error. Drives can be specified by name (case-insensitive) or ID. The filter applies to Drive, Docs, and Sheets tools.
+
+### Optional Chat, Meet, and Drive Activity tools
+
+Chat, Meet, and Drive Activity tools are off unless you opt in. They are not registered, and their OAuth scopes are not requested, until the matching flag is true in `config.json`:
+
+```json
+{
+  "features": {
+    "chat": true,
+    "meet": true,
+    "drive_activity": true
+  }
+}
+```
+
+Enable only the flags you need. Then enable the matching API in the same Google Cloud project — [Chat API](https://console.cloud.google.com/apis/library/chat.googleapis.com), [Meet API](https://console.cloud.google.com/apis/library/meet.googleapis.com), or [Drive Activity API](https://console.cloud.google.com/apis/library/driveactivity.googleapis.com) — and run `gsuite-mcp auth you@example.com` so the consent screen can grant the new scopes. Restart the MCP server after changing `features` so the new tools are registered. Existing tokens keep working for Gmail, Calendar, Drive, Docs, Sheets, Slides, Forms, Tasks, and Contacts without that step.
 
 ### HTTP Auth Endpoint (MCP Server Mode)
 

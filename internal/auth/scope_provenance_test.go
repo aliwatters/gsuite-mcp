@@ -169,6 +169,8 @@ func TestLoadTokenViaCmd_KeepsScopeProvenance(t *testing.T) {
 }
 
 func TestLogMissingGrantedScopes_LegacyProvenanceIsUnconfirmed(t *testing.T) {
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir("") })
 	buf := captureLog(t)
 	const account = "legacy-complete@example.com"
 	t.Cleanup(func() { loggedMissingScopes.Delete(account) })

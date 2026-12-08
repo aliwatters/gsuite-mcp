@@ -176,6 +176,7 @@ func initializeApp() error {
 }
 
 // newRegisteredServer creates the same in-process tool registry used by stdio and call mode.
+// Chat, Meet, Drive Activity, and citation tools are registered only when config enables them.
 func newRegisteredServer() *server.MCPServer {
 	s := server.NewMCPServer(serverName, serverVersion)
 	gmail.RegisterTools(s)
@@ -187,11 +188,32 @@ func newRegisteredServer() *server.MCPServer {
 	slides.RegisterTools(s)
 	forms.RegisterTools(s)
 	contacts.RegisterTools(s)
-	meet.RegisterTools(s)
-	driveactivity.RegisterTools(s)
-	chat.RegisterTools(s)
-	registerCitationIfEnabled(s)
+
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		// LoadConfig returns an error only when config.json exists and cannot be
+		// read or parsed. A missing file is not an error and leaves features off.
+		log.Printf("config: loading %s: %v — optional features stay disabled", config.ConfigPath(), err)
+	}
+	registerOptionalTools(s, cfg)
 	return s
+}
+
+// registerOptionalTools registers feature-gated tools from an already loaded config.
+func registerOptionalTools(s *server.MCPServer, cfg config.Config) {
+	if cfg.Features != nil && cfg.Features.Chat {
+		chat.RegisterTools(s)
+		fmt.Fprintln(os.Stderr, "chat tools enabled (features.chat)")
+	}
+	if cfg.Features != nil && cfg.Features.Meet {
+		meet.RegisterTools(s)
+		fmt.Fprintln(os.Stderr, "meet tools enabled (features.meet)")
+	}
+	if cfg.Features != nil && cfg.Features.DriveActivity {
+		driveactivity.RegisterTools(s)
+		fmt.Fprintln(os.Stderr, "drive activity tools enabled (features.drive_activity)")
+	}
+	registerCitationIfEnabled(s, cfg)
 }
 
 const (
@@ -555,9 +577,9 @@ func runAccounts() {
 }
 
 // registerCitationIfEnabled registers citation tools if the large_doc_indexing feature is enabled.
-func registerCitationIfEnabled(s *server.MCPServer) {
-	cfg, err := config.LoadConfig()
-	if err != nil || cfg.Features == nil || !cfg.Features.LargeDocIndexing {
+// cfg is the config already loaded by newRegisteredServer; a load error is logged there.
+func registerCitationIfEnabled(s *server.MCPServer, cfg config.Config) {
+	if cfg.Features == nil || !cfg.Features.LargeDocIndexing {
 		return
 	}
 

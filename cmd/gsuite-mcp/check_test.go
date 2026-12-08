@@ -1,12 +1,16 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 func TestDescribeTokenCheckError(t *testing.T) {
@@ -61,4 +65,121 @@ func TestDescribeTokenCheckError(t *testing.T) {
 			t.Fatalf("guidance = %q", guidance)
 		}
 	})
+}
+
+func TestBuildAPIChecksOptionalFeatures(t *testing.T) {
+	base := apiCheckNames(buildAPIChecks(config.Config{}))
+	for _, name := range []string{"Google Chat API", "Google Meet API", "Google Drive Activity API"} {
+		if slices.Contains(base, name) {
+			t.Errorf("default checks include %s", name)
+		}
+	}
+
+	all := apiCheckNames(buildAPIChecks(config.Config{Features: &config.Features{Chat: true, Meet: true, DriveActivity: true}}))
+	if len(all) != len(base)+3 {
+		t.Fatalf("enabled checks = %d, want %d (%v)", len(all), len(base)+3, all)
+	}
+	for _, name := range []string{"Google Chat API", "Google Meet API", "Google Drive Activity API"} {
+		if !slices.Contains(all, name) {
+			t.Errorf("enabled checks missing %s", name)
+		}
+	}
+	for _, name := range base {
+		if !slices.Contains(all, name) {
+			t.Errorf("enabled checks dropped default probe %s", name)
+		}
+	}
+
+	meetOnly := apiCheckNames(buildAPIChecks(config.Config{Features: &config.Features{Meet: true}}))
+	if !slices.Contains(meetOnly, "Google Meet API") || slices.Contains(meetOnly, "Google Chat API") || slices.Contains(meetOnly, "Google Drive Activity API") {
+		t.Fatalf("meet-only checks = %v", meetOnly)
+	}
+}
+
+func TestOptionalScopeCheck(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := os.MkdirAll(config.CredentialsDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const email = "scope-check@example.com"
+	writeScopeCredential(t, email, auth.DefaultScopes)
+
+	if _, applicable := optionalScopeCheck(email, config.Config{}); applicable {
+		t.Fatal("features off produced a scope check")
+	}
+
+	chatCfg := config.Config{Features: &config.Features{Chat: true}}
+	res, applicable := optionalScopeCheck(email, chatCfg)
+	if !applicable || res.OK {
+		t.Fatalf("expected missing chat scopes, got ok=%v applicable=%v err=%q", res.OK, applicable, res.Error)
+	}
+	if !strings.Contains(res.Error, "https://www.googleapis.com/auth/chat.spaces.readonly") {
+		t.Fatalf("error = %q", res.Error)
+	}
+	if strings.Contains(res.Error, "https://www.googleapis.com/auth/meetings.space.readonly") {
+		t.Fatalf("meet scope reported for chat-only config: %q", res.Error)
+	}
+	if !strings.Contains(res.Error, "gsuite-mcp auth "+email) {
+		t.Fatalf("error omitted re-auth command: %q", res.Error)
+	}
+
+	granted := slices.Concat(auth.DefaultScopes, auth.ChatScopes)
+	writeScopeCredential(t, email, granted)
+	res, applicable = optionalScopeCheck(email, chatCfg)
+	if !applicable || !res.OK {
+		t.Fatalf("granted chat scopes failed: ok=%v err=%q", res.OK, res.Error)
+	}
+
+	writeScopeCredential(t, email, nil)
+	res, applicable = optionalScopeCheck(email, chatCfg)
+	if !applicable || res.OK || !strings.Contains(res.Error, "not recorded") {
+		t.Fatalf("unrecorded scopes: ok=%v applicable=%v err=%q", res.OK, applicable, res.Error)
+	}
+}
+
+func TestOptionalScopeCheckDriveActivity(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := os.MkdirAll(config.CredentialsDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const email = "activity-check@example.com"
+	writeScopeCredential(t, email, auth.DefaultScopes)
+	cfg := config.Config{Features: &config.Features{DriveActivity: true, Meet: true}}
+	res, applicable := optionalScopeCheck(email, cfg)
+	if !applicable || res.OK {
+		t.Fatalf("expected missing optional scopes, got %+v applicable=%v", res, applicable)
+	}
+	if !strings.Contains(res.Error, auth.MeetScopes[0]) || !strings.Contains(res.Error, auth.DriveActivityScopes[0]) {
+		t.Fatalf("error = %q", res.Error)
+	}
+	if strings.Contains(res.Error, auth.ChatScopes[0]) {
+		t.Fatalf("chat scope reported while chat is off: %q", res.Error)
+	}
+}
+
+func apiCheckNames(checks []apiCheck) []string {
+	names := make([]string, len(checks))
+	for i, check := range checks {
+		names[i] = check.name
+	}
+	return names
+}
+
+func writeScopeCredential(t *testing.T, email string, scopes []string) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{
+		"token":         "access-token",
+		"refresh_token": "refresh-token",
+		"scopes":        scopes,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.CredentialPathForEmail(email), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

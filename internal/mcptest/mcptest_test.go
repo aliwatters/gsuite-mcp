@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"github.com/aliwatters/gsuite-mcp/internal/mcptest"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -83,6 +84,50 @@ func TestMCPToolCount(t *testing.T) {
 			t.Log("New tools detected — update mcptest.ServiceToolCounts")
 		} else {
 			t.Log("Missing tools detected — a RegisterTools function may have a bug")
+		}
+	}
+}
+
+// TestMCPOptionalToolsDisabledByDefault verifies Chat, Meet, and Drive Activity
+// are absent from the default test server.
+func TestMCPOptionalToolsDisabledByDefault(t *testing.T) {
+	tools := listTools(t, mcptest.NewTestServer())
+	if len(tools) != mcptest.TotalToolCount() {
+		t.Errorf("tool count = %d, want %d", len(tools), mcptest.TotalToolCount())
+	}
+	for _, tool := range tools {
+		if _, opt := mcptest.OptionalServiceToolCounts[toolServicePrefix(tool.Name)]; opt {
+			t.Errorf("default server registered optional tool %q", tool.Name)
+		}
+	}
+}
+
+// TestMCPOptionalToolsRegisteredWhenEnabled verifies each opt-in service
+// registers its exact tool count, and the default services stay unchanged.
+func TestMCPOptionalToolsRegisteredWhenEnabled(t *testing.T) {
+	s := mcptest.NewTestServerWithFeatures(config.Features{
+		Chat:          true,
+		Meet:          true,
+		DriveActivity: true,
+	})
+	tools := listTools(t, s)
+	wantTotal := mcptest.TotalToolCount() + mcptest.OptionalToolCount()
+	if len(tools) != wantTotal {
+		t.Errorf("tool count = %d, want %d", len(tools), wantTotal)
+	}
+
+	counts := make(map[string]int)
+	for _, tool := range tools {
+		counts[toolServicePrefix(tool.Name)]++
+	}
+	for service, expected := range mcptest.ServiceToolCounts {
+		if counts[service] != expected {
+			t.Errorf("service %q: tool count = %d, want %d", service, counts[service], expected)
+		}
+	}
+	for service, expected := range mcptest.OptionalServiceToolCounts {
+		if counts[service] != expected {
+			t.Errorf("service %q: tool count = %d, want %d", service, counts[service], expected)
 		}
 	}
 }

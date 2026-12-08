@@ -5,11 +5,15 @@ package mcptest
 
 import (
 	"github.com/aliwatters/gsuite-mcp/internal/calendar"
+	"github.com/aliwatters/gsuite-mcp/internal/chat"
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"github.com/aliwatters/gsuite-mcp/internal/contacts"
 	"github.com/aliwatters/gsuite-mcp/internal/docs"
 	"github.com/aliwatters/gsuite-mcp/internal/drive"
+	"github.com/aliwatters/gsuite-mcp/internal/driveactivity"
 	"github.com/aliwatters/gsuite-mcp/internal/forms"
 	"github.com/aliwatters/gsuite-mcp/internal/gmail"
+	"github.com/aliwatters/gsuite-mcp/internal/meet"
 	"github.com/aliwatters/gsuite-mcp/internal/sheets"
 	"github.com/aliwatters/gsuite-mcp/internal/slides"
 	"github.com/aliwatters/gsuite-mcp/internal/tasks"
@@ -35,19 +39,43 @@ var ServiceToolCounts = map[string]int{
 	"contacts": 12,
 }
 
-// TotalToolCount returns the sum of all service tool counts.
+// OptionalServiceToolCounts maps opt-in services to their tool counts.
+// These tools are absent unless the matching feature flag is enabled.
+var OptionalServiceToolCounts = map[string]int{
+	"chat":          9,
+	"meet":          6,
+	"driveactivity": 1,
+}
+
+// TotalToolCount returns the sum of default (always registered) service tool counts.
 func TotalToolCount() int {
+	return sumCounts(ServiceToolCounts)
+}
+
+// OptionalToolCount returns the sum of opt-in service tool counts.
+func OptionalToolCount() int {
+	return sumCounts(OptionalServiceToolCounts)
+}
+
+func sumCounts(counts map[string]int) int {
 	total := 0
-	for _, count := range ServiceToolCounts {
+	for _, count := range counts {
 		total += count
 	}
 	return total
 }
 
-// NewTestServer creates a fully registered MCP server for testing.
+// NewTestServer creates an MCP server with the default tool set.
+// Chat, Meet, and Drive Activity are not registered.
 // No auth manager or credentials are needed — tools are registered
 // but will return auth errors when called without credentials.
 func NewTestServer() *server.MCPServer {
+	return NewTestServerWithFeatures(config.Features{})
+}
+
+// NewTestServerWithFeatures creates a test server and registers Chat, Meet,
+// and Drive Activity tools only for the flags that are true.
+func NewTestServerWithFeatures(features config.Features) *server.MCPServer {
 	s := server.NewMCPServer(ServerName, ServerVersion)
 
 	gmail.RegisterTools(s)
@@ -59,6 +87,15 @@ func NewTestServer() *server.MCPServer {
 	slides.RegisterTools(s)
 	forms.RegisterTools(s)
 	contacts.RegisterTools(s)
+	if features.Chat {
+		chat.RegisterTools(s)
+	}
+	if features.Meet {
+		meet.RegisterTools(s)
+	}
+	if features.DriveActivity {
+		driveactivity.RegisterTools(s)
+	}
 
 	return s
 }
