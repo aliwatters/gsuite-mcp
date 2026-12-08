@@ -53,8 +53,8 @@ Full inbox management: search, read, send, reply, forward, archive, trash, label
 ### Calendar (12 tools)
 Complete calendar control: list events, create/update/delete, recurring events, free/busy queries, Google Meet integration.
 
-### Drive (24 tools)
-File management with shared drive support: search (with friendly file type filter), upload, download, list, create folders, move, copy, trash, delete, share, permissions, shareable links, comments & replies, version history (revisions).
+### Drive (25 tools)
+File management with shared drive support: search (with friendly file type filter), upload, download, directory sync, list, create folders, move, copy, trash, delete, share, permissions, shareable links, comments & replies, version history (revisions).
 
 ### Docs (29 tools)
 Document creation and editing: create, read, structure, append, insert, replace, delete, formatting (bold, italic, headings, format-by-find), lists, tables, images, headers/footers, markdown export, PDF export, import, named ranges, suggested edits.
@@ -177,6 +177,7 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 | `drive_download` | Download file content (text or base64) |
 | `drive_upload` | Upload new file from inline content or a local `file_path` (resumable streaming); returns id, name, size, md5Checksum |
 | `drive_update_file` | Replace a file's body and/or rename it (no delete) |
+| `drive_sync_dir` | Sync a local directory with a Drive folder. `direction` is required (`up` or `down`). Skips unchanged files, can `dry_run`, and deletes only when `delete_extraneous` is true |
 | `drive_list` | List files in folder (optional exact `name` filter; returns size and md5Checksum) |
 | `drive_create_folder` | Create folder |
 | `drive_move` | Move file to different folder |
@@ -336,6 +337,16 @@ gsuite-mcp call drive_upload --account user@example.com --args-file upload-args.
 ```
 
 For uploads, pass `file_path` in the JSON arguments to stream a local file without loading it into the argument string. `drive_list` and `drive_search` return `next_page_token` (empty when complete) and `truncated` so scripts can follow every page.
+
+### Syncing a directory
+
+`drive_sync_dir` copies one way between an absolute local directory and an existing Drive folder. `direction` must be `up` (local files win) or `down` (Drive wins). There is no bidirectional mode.
+
+`include` and `exclude` are optional lists of relative POSIX globs. A pattern with no `*`, `?`, or `[` matches that path and everything under it, so `notes` includes `notes/a.txt`. A wildcard uses `path.Match` against the full relative path (`sub/*.txt` is one level). A wildcard with no `/` also matches the base name, so `*.txt` matches `sub/a.txt`. `exclude` is applied after `include`. Paths that miss the filter are skipped and are not treated as extraneous.
+
+`dry_run: true` returns the planned actions and `planned_bytes` without writing. Unchanged files are `skipped_unchanged` when Drive's `md5Checksum` matches a streaming local MD5, or when Drive has no checksum and the size and modification time match within 2 seconds. On `up`, a new local file with the same MD5 and size as an extraneous Drive file is moved or renamed on the server instead of uploaded again.
+
+`delete_extraneous` defaults to false. When true, `up` moves extraneous Drive files to trash and never permanently deletes them. Google Workspace files (Docs, Sheets, Slides, Forms, and any other `application/vnd.google-apps.*` type except folders) are skipped with a warning and are never trashed. `down` deletes extraneous regular files only inside `local_dir`, then removes empty directories. Symlinks are skipped with a warning and are never followed.
 
 
 ### Multi-Account

@@ -71,6 +71,7 @@ var (
 	HandleDriveDownload         = common.WrapHandler[DriveService](TestableDriveDownload)
 	HandleDriveUpload           = common.WrapHandler[DriveService](TestableDriveUpload)
 	HandleDriveUpdateFile       = common.WrapHandler[DriveService](TestableDriveUpdateFile)
+	HandleDriveSyncDir          = common.WrapHandler[DriveService](TestableDriveSyncDir)
 	HandleDriveList             = common.WrapHandler[DriveService](TestableDriveList)
 	HandleDriveCreateFolder     = common.WrapHandler[DriveService](TestableDriveCreateFolder)
 	HandleDriveMove             = common.WrapHandler[DriveService](TestableDriveMove)
