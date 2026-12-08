@@ -38,5 +38,22 @@ func ResolveGmailServiceOrError(ctx context.Context, request mcp.CallToolRequest
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultGmailHandlerDeps)
 }
 
+// resolveGmailServiceForAccount returns the same account used to create the
+// service so attribution stays correct if the default changes during the call.
+func resolveGmailServiceForAccount(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (GmailService, string, *mcp.CallToolResult) {
+	if deps == nil {
+		deps = DefaultGmailHandlerDeps
+	}
+	account, err := deps.EmailResolver(request)
+	if err != nil {
+		return nil, "", mcp.NewToolResultError(err.Error())
+	}
+	svc, err := deps.ServiceFactory.CreateService(ctx, account)
+	if err != nil {
+		return nil, "", mcp.NewToolResultError(err.Error())
+	}
+	return svc, account, nil
+}
+
 // HandleGmailGetThreads is the MCP handler for gmail_get_threads.
 var HandleGmailGetThreads = common.WrapHandler[GmailService](TestableGmailGetThreads)

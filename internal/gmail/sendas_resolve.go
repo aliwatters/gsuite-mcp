@@ -261,28 +261,24 @@ func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID s
 	return applyStoredFromMessage(receipt, "draft", draftID, draft.Message, sender)
 }
 
-func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailSendAsService, detectReplyAlias bool, recipients []string) (OutboundSender, *mcp.CallToolResult) {
+func resolveSenderForTool(ctx context.Context, request mcp.CallToolRequest, svc GmailSendAsService, account string) (OutboundSender, *mcp.CallToolResult) {
 	supplied, explicit, argErr := readExplicitFrom(request.GetArguments())
-	account := resolvedAccountLabel(request, deps)
 	if argErr != nil {
 		return rejectSuppliedFrom(account, explicit, argErr)
 	}
 	sender, err := ResolveOutboundSender(ctx, svc, SenderRequest{
-		Account:          account,
-		ExplicitFrom:     explicit,
-		FromSupplied:     supplied,
-		DetectReplyAlias: detectReplyAlias && !supplied,
-		ReplyRecipients:  recipients,
+		Account:      account,
+		ExplicitFrom: explicit,
+		FromSupplied: supplied,
 	})
-	return senderCallResult(request, deps, sender, err)
+	return senderCallResult(sender, err)
 }
 
 // resolveReplySender lists send-as aliases before it parses reply recipient
 // headers. An empty alias list, or a list with no accepted custom alias, keeps
 // the legacy reply path even when To or Cc is malformed.
-func resolveReplySender(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, svc GmailSendAsService, origMsg *gmail.Message) (OutboundSender, *mcp.CallToolResult) {
+func resolveReplySender(ctx context.Context, request mcp.CallToolRequest, svc GmailSendAsService, account string, origMsg *gmail.Message) (OutboundSender, *mcp.CallToolResult) {
 	supplied, explicit, argErr := readExplicitFrom(request.GetArguments())
-	account := resolvedAccountLabel(request, deps)
 	if argErr != nil {
 		return rejectSuppliedFrom(account, explicit, argErr)
 	}
@@ -292,14 +288,14 @@ func resolveReplySender(ctx context.Context, request mcp.CallToolRequest, deps *
 			ExplicitFrom: explicit,
 			FromSupplied: true,
 		})
-		return senderCallResult(request, deps, sender, err)
+		return senderCallResult(sender, err)
 	}
 	if svc == nil {
 		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("authenticated account %s cannot send as (from omitted): ListSendAs failed: gmail service is nil", accountLabel(account)))
 	}
 	aliases, err := listSortedSendAs(ctx, svc)
 	if err != nil {
-		return senderCallResult(request, deps, OutboundSender{}, &SendAsLookupError{Account: account, Requested: "", Err: err})
+		return senderCallResult(OutboundSender{}, &SendAsLookupError{Account: account, Requested: "", Err: err})
 	}
 	if !hasInboundAliasCandidate(aliases) {
 		return OutboundSender{FromSource: FromSourceDefault}, nil
@@ -313,7 +309,7 @@ func resolveReplySender(ctx context.Context, request mcp.CallToolRequest, deps *
 		))
 	}
 	sender, err := resolveInboundSender(account, aliases, recipients)
-	return senderCallResult(request, deps, sender, err)
+	return senderCallResult(sender, err)
 }
 
 func readExplicitFrom(args map[string]any) (supplied bool, value string, err error) {
@@ -350,12 +346,12 @@ func rejectSuppliedFrom(account, raw string, err error) (OutboundSender, *mcp.Ca
 	))
 }
 
-func senderCallResult(request mcp.CallToolRequest, deps *GmailHandlerDeps, sender OutboundSender, err error) (OutboundSender, *mcp.CallToolResult) {
+func senderCallResult(sender OutboundSender, err error) (OutboundSender, *mcp.CallToolResult) {
 	if err == nil {
 		return sender, nil
 	}
 	if listErr, ok := errors.AsType[*SendAsLookupError](err); ok {
-		base := gmailToolError(request, deps, auth.ScopeGmailSettingsBasic, listErr.Err)
+		base := gmailToolErrorForAccount(listErr.Account, auth.ScopeGmailSettingsBasic, listErr.Err)
 		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf(
 			"authenticated account %s cannot send as %s: %s",
 			accountLabel(listErr.Account), requestedFromLabel(listErr.Requested), toolResultText(base),
@@ -396,8 +392,7 @@ func logOutboundAPIError(operation, account string, err error) {
 
 // finishSentResult builds the shared send/reply/forward/send-draft success payload
 // and confirms the sender from stored metadata.
-func finishSentResult(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, reader GmailMessageReader, sent *gmail.Message, sender OutboundSender, operation, draftID string) (map[string]any, *mcp.CallToolResult) {
-	account := resolvedAccountLabel(request, deps)
+func finishSentResult(ctx context.Context, reader GmailMessageReader, sent *gmail.Message, sender OutboundSender, account, operation, draftID string) (map[string]any, *mcp.CallToolResult) {
 	if sent == nil || strings.TrimSpace(sent.Id) == "" {
 		log.Printf("gmail: %s for account %s returned no message id", operation, accountLabel(account))
 		return nil, mcp.NewToolResultError("Gmail accepted the send request but returned no message; check Sent mail before resending")
@@ -419,8 +414,7 @@ func finishSentResult(ctx context.Context, request mcp.CallToolRequest, deps *Gm
 
 // finishDraftResult builds the shared draft create/update success payload
 // and confirms the sender from stored draft metadata.
-func finishDraftResult(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, drafts GmailDraftService, draft *gmail.Draft, sender OutboundSender, operation, fallbackThreadID string) (map[string]any, *mcp.CallToolResult) {
-	account := resolvedAccountLabel(request, deps)
+func finishDraftResult(ctx context.Context, drafts GmailDraftService, draft *gmail.Draft, sender OutboundSender, account, operation, fallbackThreadID string) (map[string]any, *mcp.CallToolResult) {
 	if draft == nil || strings.TrimSpace(draft.Id) == "" {
 		log.Printf("gmail: %s for account %s returned no draft id", operation, accountLabel(account))
 		return nil, mcp.NewToolResultError("Gmail accepted the draft request but returned no draft")
