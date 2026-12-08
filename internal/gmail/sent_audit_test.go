@@ -249,6 +249,20 @@ func TestGmailListSentAudit_MessageLookupAndReadFailures(t *testing.T) {
 	}
 }
 
+func TestGmailSentAuditEmptyMetadata(t *testing.T) {
+	mock := NewMockGmailService()
+	mock.AddMessage(auditMessage("sent1", "support@example.com", "one@example.com", time.Now(), []string{"SENT"}))
+	deps := common.NewTestFixtures[GmailService](emptySentMetadataService{mock, &gmail.Message{}}).Deps
+
+	page := auditOK(t, deps, nil)
+	if len(auditRecords(t, page)) != 0 || !strings.Contains(fmt.Sprint(page["errors"]), "sent1") {
+		t.Errorf("empty metadata was counted: %#v", page)
+	}
+
+	result, err := TestableGmailListSentAudit(t.Context(), makeRequest(map[string]any{"message_id": "sent1"}), deps)
+	requireToolFailure(t, result, err, "message id")
+}
+
 func TestGmailListSentAudit_RejectsBadFilters(t *testing.T) {
 	fx := NewGmailTestFixtures()
 	cases := []struct {

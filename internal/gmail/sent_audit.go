@@ -108,9 +108,9 @@ func TestableGmailListSentAudit(ctx context.Context, request mcp.CallToolRequest
 			problems = append(problems, fmt.Sprintf("%s: metadata read failed: %v", stub.Id, err))
 			continue
 		}
-		if msg == nil {
-			log.Printf("gmail: gmail_list_sent_audit metadata read for account %s message %s returned no message", accountLabel(account), stub.Id)
-			problems = append(problems, fmt.Sprintf("%s: metadata read returned no message", stub.Id))
+		if msg == nil || strings.TrimSpace(msg.Id) == "" {
+			log.Printf("gmail: gmail_list_sent_audit metadata read for account %s message %s returned no message id", accountLabel(account), stub.Id)
+			problems = append(problems, fmt.Sprintf("%s: metadata read returned no message id", stub.Id))
 			continue
 		}
 		record, recProblems := buildSentAuditRecord(account, msg)
@@ -135,9 +135,9 @@ func auditSentMessage(ctx context.Context, svc GmailService, account string, fil
 		log.Printf("gmail: gmail_list_sent_audit message lookup failed for account %s message %s: %v", accountLabel(account), filters.messageID, err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
-	if msg == nil {
-		log.Printf("gmail: gmail_list_sent_audit message lookup for account %s message %s returned no message", accountLabel(account), filters.messageID)
-		return mcp.NewToolResultError("Gmail API error: empty message"), nil
+	if msg == nil || strings.TrimSpace(msg.Id) == "" {
+		log.Printf("gmail: gmail_list_sent_audit message lookup for account %s message %s returned no message id", accountLabel(account), filters.messageID)
+		return mcp.NewToolResultError("Gmail API error: metadata lookup returned no message id"), nil
 	}
 	empty := sentAuditResult{
 		Account:  account,
