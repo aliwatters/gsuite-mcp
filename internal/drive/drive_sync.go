@@ -169,7 +169,7 @@ type localFile struct {
 type localTree struct {
 	files    map[string]*localFile
 	dirs     map[string]bool
-	links    map[string]bool
+	links    map[string]bool // symlinks and paths that could not be read; never synced or removed
 	warnings []pathNote
 	failures []pathNote
 }
@@ -1358,6 +1358,9 @@ func walkLocal(root string) (*localTree, error) {
 			return nil
 		}
 		if walkErr != nil {
+			// The contents are unknown, so nothing under rel may be treated
+			// as extraneous on the other side. Block it like a symlink.
+			tree.links[rel] = true
 			tree.failures = append(tree.failures, pathNote{rel: rel, msg: walkErr.Error()})
 			return nil
 		}
@@ -1371,6 +1374,7 @@ func walkLocal(root string) (*localTree, error) {
 		}
 		info, err := d.Info()
 		if err != nil {
+			tree.links[rel] = true
 			tree.failures = append(tree.failures, pathNote{rel: rel, msg: err.Error()})
 			return nil
 		}
