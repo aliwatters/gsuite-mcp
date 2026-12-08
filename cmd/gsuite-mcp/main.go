@@ -118,7 +118,8 @@ func main() {
 	// A closed connection and cancellation are normal shutdowns, so defers still run.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil && !stdioClosed(err) {
+	// Keep the prior stdio behavior of letting handlers enforce payload limits.
+	if err := s.Run(ctx, &mcp.StdioTransport{MaxLineLength: -1}); err != nil && !stdioClosed(err) {
 		fmt.Fprintf(os.Stderr, "Server error: %v\n", err)
 		os.Exit(1)
 	}
