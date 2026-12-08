@@ -69,11 +69,10 @@ func (f sentAuditFilters) query() string {
 // TestableGmailListSentAudit reconstructs outbound records from Gmail Sent metadata.
 // It does not write a local store and does not return message bodies or attachments.
 func TestableGmailListSentAudit(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
+	svc, account, errResult := resolveGmailServiceForAccount(ctx, request, deps)
+	if errResult != nil {
 		return errResult, nil
 	}
-	account := resolvedAccountLabel(request, deps)
 	filters, errResult := parseSentAuditFilters(request.GetArguments())
 	if errResult != nil {
 		log.Printf("gmail: gmail_list_sent_audit rejected arguments for account %s: %s", accountLabel(account), toolResultText(errResult))

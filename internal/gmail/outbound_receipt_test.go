@@ -103,6 +103,36 @@ func TestMailboxIdentityComparison(t *testing.T) {
 	}
 }
 
+func TestOutboundProvenanceUsesServiceAccount(t *testing.T) {
+	work := NewMockGmailService()
+	work.Profile.EmailAddress = "work@example.com"
+	for _, operation := range []string{"send", "audit"} {
+		t.Run(operation, func(t *testing.T) {
+			lookups := 0
+			deps := &GmailHandlerDeps{
+				EmailResolver: func(mcp.CallToolRequest) (string, error) {
+					lookups++
+					if lookups == 1 {
+						return "work@example.com", nil
+					}
+					return "personal@example.com", nil
+				},
+				ServiceFactory: accountGmailFactory{"work@example.com": work},
+			}
+			var result map[string]any
+			switch operation {
+			case "send":
+				result = sendOK(t, deps, map[string]any{"to": "recipient@example.com", "body": "sample"})
+			case "audit":
+				result = auditOK(t, deps, nil)
+			}
+			if result["account"] != "work@example.com" || lookups != 1 {
+				t.Fatalf("work service produced account %q after %d lookups", result["account"], lookups)
+			}
+		})
+	}
+}
+
 func TestConfirmSentSender_SkippedReadIsNotVerified(t *testing.T) {
 	logs := captureLogs(t)
 	receipt := ConfirmSentSender(t.Context(), nil, "msg-1", OutboundSender{

@@ -60,12 +60,12 @@ func TestableGmailForward(ctx context.Context, request mcp.CallToolRequest, deps
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
+	svc, account, errResult := resolveGmailServiceForAccount(ctx, request, deps)
+	if errResult != nil {
 		return errResult, nil
 	}
 
-	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, false, nil)
+	sender, errResult := resolveSenderForTool(ctx, request, svc, account)
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -99,15 +99,15 @@ func TestableGmailForward(ctx context.Context, request mcp.CallToolRequest, deps
 	// A forward starts a new thread, so ThreadId stays empty.
 	sent, err := svc.SendMessage(ctx, &gmail.Message{Raw: base64.URLEncoding.EncodeToString(outgoing)})
 	if err != nil {
-		log.Printf("gmail_forward: send forward of message %s for account %s: %v", opts.messageID, accountLabel(resolvedAccountLabel(request, deps)), err)
+		log.Printf("gmail_forward: send forward of message %s for account %s: %v", opts.messageID, accountLabel(account), err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 	if sent == nil {
-		log.Printf("gmail_forward: send forward of message %s for account %s returned no message and no error", opts.messageID, accountLabel(resolvedAccountLabel(request, deps)))
+		log.Printf("gmail_forward: send forward of message %s for account %s returned no message and no error", opts.messageID, accountLabel(account))
 		return mcp.NewToolResultError("Gmail accepted the send request but returned no message; check Sent mail before resending"), nil
 	}
 
-	result, errResult := finishSentResult(ctx, request, deps, svc, sent, sender, OperationForward, "")
+	result, errResult := finishSentResult(ctx, svc, sent, sender, account, OperationForward, "")
 	if errResult != nil {
 		return errResult, nil
 	}
