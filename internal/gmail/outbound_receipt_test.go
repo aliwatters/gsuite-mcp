@@ -319,7 +319,7 @@ func TestOutboundReceipt_RewriteAndMismatch(t *testing.T) {
 			"body": "MISMATCH-SECRET",
 			"from": "support@example.com",
 		})
-		if response["sender_status"] != SenderStatusMismatch || response["effective_from"] != "other@example.com" || response["alias_rewritten"] != true {
+		if response["sender_status"] != SenderStatusUnconfirmed || response["effective_from"] != "other@example.com" || response["alias_rewritten"] != true {
 			t.Fatalf("response = %#v", response)
 		}
 		diagnostic, _ := response["mismatch"].(string)
@@ -329,7 +329,7 @@ func TestOutboundReceipt_RewriteAndMismatch(t *testing.T) {
 		if response["readback_status"] != ReadbackStatusVerified || response["delivery_status"] != DeliveryStatusAcceptedByAPI {
 			t.Fatalf("status flags = %#v", response)
 		}
-		if !strings.Contains(logs.String(), "sender_status=mismatch") || strings.Contains(logs.String(), "MISMATCH-SECRET") {
+		if !strings.Contains(logs.String(), "sender_status=unconfirmed") || !strings.Contains(logs.String(), diagnostic) || strings.Contains(logs.String(), "MISMATCH-SECRET") {
 			t.Fatalf("log = %q", logs.String())
 		}
 	})

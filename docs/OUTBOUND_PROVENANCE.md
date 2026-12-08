@@ -38,11 +38,10 @@ Existing fields stay in place: `id`, `thread_id`, `requested_from`, `effective_f
 
 `effective_from` is parsed from the message Gmail stored. It is not copied from the request.
 
-`sender_status` distinguishes four outcomes:
+`sender_status` distinguishes three outcomes:
 
 - `confirmed` — the metadata read succeeded and the stored mailbox matches the selected sender. A normalization that is still the same mailbox stays `confirmed` and sets `alias_rewritten`.
-- `mismatch` — the metadata read succeeded and Gmail stored a different mailbox. `alias_rewritten` is true and `mismatch` names both addresses. The send itself was still accepted.
-- `unconfirmed` — a sender was selected, but the read failed, was skipped, or the stored From header was not a mailbox. This is never reported as `confirmed`.
+- `unconfirmed` — a sender was selected but the stored metadata did not confirm it. This covers absent metadata, an unparseable From, and replacement with a different mailbox. A replacement sets `alias_rewritten` and explains the difference in `mismatch`.
 - `unknown` — no sender was selected and the stored metadata had no mailbox.
 
 `readback_status: verified` means the metadata request succeeded. It does not mean the sender matched. A failed read is logged and is returned as `readback_status: failed`. It is never returned as `verified`, and `sender_status` is not `confirmed` in that case.
