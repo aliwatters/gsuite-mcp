@@ -414,3 +414,33 @@ func (s sendDraftFailingService) SendDraft(context.Context, *gmail.Draft) (*gmai
 	s.recordCall("SendDraft")
 	return nil, errors.New("draft send rejected")
 }
+
+type replacedDraftMetadataService struct {
+	*MockGmailService
+}
+
+func (s replacedDraftMetadataService) GetDraft(context.Context, string, string) (*gmail.Draft, error) {
+	return &gmail.Draft{
+		Id: "draft1",
+		Message: &gmail.Message{
+			Id: "later-message",
+			Payload: &gmail.MessagePart{Headers: []*gmail.MessagePartHeader{
+				{Name: "From", Value: "other@example.com"},
+			}},
+		},
+	}, nil
+}
+
+func TestOutboundReceipt_DoesNotVerifyReplacedDraftRevision(t *testing.T) {
+	logs := captureLogs(t)
+	sender := OutboundSender{Address: "support@example.com"}
+	meta := OutboundReceiptMeta{Account: common.TestEmail, Operation: OperationDraftUpdate, MessageID: "written-message"}
+	receipt := ConfirmDraftSender(t.Context(), replacedDraftMetadataService{}, "draft1", sender, meta)
+	if receipt.MessageID != meta.MessageID || receipt.DeliveryStatus != DeliveryStatusAcceptedByAPI ||
+		receipt.ReadbackStatus != ReadbackStatusFailed || receipt.SenderStatus != SenderStatusUnconfirmed || receipt.EffectiveFrom != "" {
+		t.Fatalf("readback of a different draft revision yielded %#v", receipt)
+	}
+	if !strings.Contains(logs.String(), "metadata readback failed") || !strings.Contains(logs.String(), "later-message") || !strings.Contains(logs.String(), meta.MessageID) {
+		t.Fatalf("draft revision mismatch was not logged: %q", logs.String())
+	}
+}

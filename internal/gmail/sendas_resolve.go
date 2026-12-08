@@ -250,6 +250,13 @@ func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID s
 		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
 	}
+	if receipt.MessageID != "" && draft.Message.Id != receipt.MessageID {
+		log.Printf("gmail: %s metadata readback failed for account %s draft %s: read message %q, expected %q",
+			receipt.Operation, accountLabel(receipt.Account), draftID, draft.Message.Id, receipt.MessageID)
+		receipt.ReadbackStatus = ReadbackStatusFailed
+		receipt.SenderStatus = unparsedSenderStatus(sender)
+		return receipt
+	}
 	receipt.ReadbackStatus = ReadbackStatusVerified
 	if receipt.MessageID == "" {
 		receipt.MessageID = draft.Message.Id
