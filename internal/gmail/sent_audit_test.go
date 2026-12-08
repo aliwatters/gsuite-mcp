@@ -142,6 +142,26 @@ func TestGmailListSentAudit_FilterPaginationAndPrivacy(t *testing.T) {
 	}
 }
 
+func TestGmailSentAuditExcludesTrashedSent(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	fx.MockService.AddMessage(auditMessage("sent1", "support@example.com", "one@example.com", time.Now(), []string{"SENT"}))
+	if _, err := fx.MockService.TrashMessage(t.Context(), "sent1"); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, args := range map[string]map[string]any{
+		"list":   nil,
+		"lookup": {"message_id": "sent1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := auditOK(t, fx.Deps, args)
+			if len(auditRecords(t, result)) != 0 || result["complete"] != true {
+				t.Fatalf("trashed sent mail appeared in audit: %#v", result)
+			}
+		})
+	}
+}
+
 func TestGmailListSentAudit_MessageLookupAndReadFailures(t *testing.T) {
 	fx := NewGmailTestFixtures()
 	fx.MockService.AddMessage(auditMessage("sent1", "support@example.com", "a@example.com, b@example.com", time.Date(2024, 3, 2, 0, 0, 0, 0, time.UTC), []string{"SENT"}))
