@@ -568,7 +568,7 @@ func TestGmailSend_UnconfirmedAndMismatch(t *testing.T) {
 		"from": "support@example.com",
 	}), fx.Deps)
 	response = requireToolSuccess(t, result, err)
-	if response["effective_from"] != "other@example.com" || response["sender_status"] != SenderStatusMismatch || response["requested_from"] != "support@example.com" {
+	if response["effective_from"] != "other@example.com" || response["sender_status"] != SenderStatusUnconfirmed || response["requested_from"] != "support@example.com" {
 		t.Fatalf("mismatch response = %#v", response)
 	}
 	if response["alias_rewritten"] != true || response["readback_status"] != ReadbackStatusVerified || response["mismatch"] == "" {

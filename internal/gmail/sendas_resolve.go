@@ -35,14 +35,10 @@ const (
 	// A Gmail normalization that still identifies the same mailbox stays confirmed and sets alias_rewritten.
 	SenderStatusConfirmed = "confirmed"
 	// SenderStatusUnconfirmed means the send was accepted but Gmail metadata did not confirm the sender.
-	// This includes a failed or skipped readback and a stored From that is not a mailbox.
-	// It is not used when readback shows a different mailbox; that is SenderStatusMismatch.
+	// This includes a failed or skipped readback and a missing, unparseable, or different From.
 	SenderStatusUnconfirmed = "unconfirmed"
 	// SenderStatusUnknown means metadata returned no From and the caller did not select one.
 	SenderStatusUnknown = "unknown"
-	// SenderStatusMismatch means metadata readback succeeded and Gmail stored a different mailbox
-	// than the one selected for the send. alias_rewritten is also set, and mismatch explains the difference.
-	SenderStatusMismatch = "mismatch"
 
 	// ReadbackStatusVerified means the Gmail metadata read succeeded.
 	// It does not mean the stored sender matched the selected address.
@@ -503,7 +499,7 @@ func applyStoredFrom(receipt SenderReceipt, stored string, sender OutboundSender
 			receipt.AliasRewritten, receipt.Mismatch = normalizationNote(stored, selected)
 		}
 	default:
-		receipt.SenderStatus = SenderStatusMismatch
+		receipt.SenderStatus = SenderStatusUnconfirmed
 		receipt.AliasRewritten = true
 		receipt.Mismatch = fmt.Sprintf("Gmail stored From %s, which differs from the selected sender %s", stored, selected)
 	}
@@ -550,7 +546,7 @@ func canonicalMailbox(addr string) string {
 }
 
 func noteSenderDivergence(receipt SenderReceipt) {
-	if receipt.SenderStatus != SenderStatusMismatch && !receipt.AliasRewritten {
+	if !receipt.AliasRewritten {
 		return
 	}
 	log.Printf("gmail: %s sender readback for account %s message %s draft %s: sender_status=%s alias_rewritten=%t mismatch=%s",
