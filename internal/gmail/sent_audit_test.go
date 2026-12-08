@@ -453,3 +453,25 @@ func splitSentListCall(t *testing.T, mock *MockGmailService) (string, int64, str
 	}
 	return query, maxResults, token
 }
+
+func TestGmailListSentAudit_InvalidDateFallsBackToInternalDate(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	internalDate := time.Date(2024, 3, 2, 9, 0, 0, 0, time.UTC)
+	msg := auditMessage("sent1", "support@example.com", "recipient@example.com", internalDate, []string{"SENT"})
+	setMockHeader(msg, "Date", "invalid date")
+	fx.MockService.AddMessage(msg)
+	logs := captureLogs(t)
+
+	response := auditOK(t, fx.Deps, map[string]any{
+		"message_id": msg.Id,
+		"after":      "2024-03-02",
+		"before":     "2024-03-03",
+	})
+	records := auditRecords(t, response)
+	if len(records) != 1 || records[0]["timestamp"] != internalDate.Format(time.RFC3339) {
+		t.Fatalf("lookup did not use internal date: %#v", response)
+	}
+	if !strings.Contains(logs.String(), "using its Gmail internal date") || !strings.Contains(logs.String(), msg.Id) {
+		t.Fatalf("date fallback was not logged: %q", logs.String())
+	}
+}

@@ -310,10 +310,13 @@ func messageTimeUTC(msg *gmail.Message) (time.Time, error) {
 	}
 	if raw := strings.TrimSpace(messageHeaderValue(msg, "Date")); raw != "" {
 		parsed, err := mail.ParseDate(raw)
-		if err != nil {
+		if err == nil {
+			return parsed.UTC(), nil
+		}
+		if msg.InternalDate <= 0 {
 			return time.Time{}, fmt.Errorf("stored Date header %q: %w", raw, err)
 		}
-		return parsed.UTC(), nil
+		log.Printf("gmail: gmail_list_sent_audit message %s has an invalid Date header; using its Gmail internal date: %v", msg.Id, err)
 	}
 	if msg.InternalDate > 0 {
 		return time.UnixMilli(msg.InternalDate).UTC(), nil
