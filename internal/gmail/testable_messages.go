@@ -151,12 +151,12 @@ func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *G
 		return errResult, nil
 	}
 
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
+	svc, account, errResult := resolveGmailServiceForAccount(ctx, request, deps)
+	if errResult != nil {
 		return errResult, nil
 	}
 
-	sender, errResult := resolveSenderForTool(ctx, request, deps, svc, false, nil)
+	sender, errResult := resolveSenderForTool(ctx, request, svc, account)
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -168,15 +168,14 @@ func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *G
 
 	sent, err := svc.SendMessage(ctx, message)
 	if err != nil {
+		logOutboundAPIError(OperationSend, account, err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
-	result := map[string]any{
-		"id":        sent.Id,
-		"thread_id": sent.ThreadId,
-		"labels":    sent.LabelIds,
+	result, errResult := finishSentResult(ctx, svc, sent, sender, account, OperationSend, "")
+	if errResult != nil {
+		return errResult, nil
 	}
-	putSenderReceipt(result, ConfirmSentSender(ctx, svc, sent.Id, sender))
 
 	return common.MarshalToolResult(result)
 }
@@ -193,8 +192,8 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 		return bodyErr, nil
 	}
 
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
+	svc, account, errResult := resolveGmailServiceForAccount(ctx, request, deps)
+	if errResult != nil {
 		return errResult, nil
 	}
 
@@ -227,7 +226,7 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 		}
 	}
 
-	sender, errResult := resolveReplySender(ctx, request, deps, svc, origMsg)
+	sender, errResult := resolveReplySender(ctx, request, svc, account, origMsg)
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -294,15 +293,14 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 
 	sent, err := svc.SendMessage(ctx, message)
 	if err != nil {
+		logOutboundAPIError(OperationReply, account, err)
 		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
-	result := map[string]any{
-		"id":        sent.Id,
-		"thread_id": sent.ThreadId,
-		"labels":    sent.LabelIds,
+	result, errResult := finishSentResult(ctx, svc, sent, sender, account, OperationReply, "")
+	if errResult != nil {
+		return errResult, nil
 	}
-	putSenderReceipt(result, ConfirmSentSender(ctx, svc, sent.Id, sender))
 
 	return common.MarshalToolResult(result)
 }

@@ -546,6 +546,12 @@ func TestGmailSend_UnconfirmedAndMismatch(t *testing.T) {
 	if response["sender_status"] != SenderStatusUnconfirmed || response["effective_from"] != "" || response["requested_from"] != "support@example.com" {
 		t.Fatalf("response = %#v", response)
 	}
+	if response["readback_status"] != ReadbackStatusFailed || response["alias_rewritten"] != false || response["effective_reply_to"] != "" || response["sender_status"] == SenderStatusConfirmed {
+		t.Fatalf("failed readback was treated as verified: %#v", response)
+	}
+	if strings.Contains(logs.String(), "readback_status=verified") || !strings.Contains(logs.String(), "metadata readback failed") {
+		t.Fatalf("expected logged metadata readback failure, got %q", logs.String())
+	}
 	if !strings.Contains(logs.String(), "metadata unavailable") {
 		t.Fatalf("expected logged metadata error, got %q", logs.String())
 	}
@@ -564,6 +570,9 @@ func TestGmailSend_UnconfirmedAndMismatch(t *testing.T) {
 	response = requireToolSuccess(t, result, err)
 	if response["effective_from"] != "other@example.com" || response["sender_status"] != SenderStatusUnconfirmed || response["requested_from"] != "support@example.com" {
 		t.Fatalf("mismatch response = %#v", response)
+	}
+	if response["alias_rewritten"] != true || response["readback_status"] != ReadbackStatusVerified || response["mismatch"] == "" {
+		t.Fatalf("mismatch diagnostic = %#v", response)
 	}
 }
 
@@ -787,7 +796,11 @@ func TestGmailSend_UndisclosedFromIsNotAMailbox(t *testing.T) {
 	if response["sender_status"] != SenderStatusUnknown || response["effective_from"] != "" {
 		t.Fatalf("omitted response = %#v", response)
 	}
-	if !strings.Contains(logs.String(), "Undisclosed senders:;") || !strings.Contains(logs.String(), "does not identify a mailbox") {
+	id, _ := response["id"].(string)
+	if id == "" ||
+		strings.Contains(logs.String(), fx.MockService.StoredFromOverride) ||
+		!strings.Contains(logs.String(), "stored From metadata for message "+id) ||
+		!strings.Contains(logs.String(), "does not identify a mailbox") {
 		t.Fatalf("log = %q", logs.String())
 	}
 
@@ -949,7 +962,10 @@ func TestGmailDraft_ExplicitAliasAndConfirmation(t *testing.T) {
 	if response["sender_status"] != SenderStatusUnconfirmed || response["effective_from"] != "" || response["requested_from"] != "support@example.com" {
 		t.Fatalf("unconfirmed response = %#v", response)
 	}
-	if !strings.Contains(logs.String(), "draft metadata unavailable") {
+	if response["readback_status"] != ReadbackStatusFailed || response["operation"] != OperationDraftCreate || response["draft_id"] == "" {
+		t.Fatalf("draft readback failure = %#v", response)
+	}
+	if strings.Contains(logs.String(), "readback_status=verified") || !strings.Contains(logs.String(), "metadata readback failed") || !strings.Contains(logs.String(), "draft metadata unavailable") {
 		t.Fatalf("log = %q", logs.String())
 	}
 }
