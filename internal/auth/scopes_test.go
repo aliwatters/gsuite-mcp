@@ -15,6 +15,7 @@ import (
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
+	searchconsole "google.golang.org/api/searchconsole/v1"
 )
 
 const gmailModifyScope = "https://www.googleapis.com/auth/gmail.modify"
@@ -52,8 +53,30 @@ func TestMissingScopes(t *testing.T) {
 		t.Errorf("granted openid was reported missing: %#v", missing)
 	}
 
+	if !slices.Contains(missing, searchconsole.WebmastersScope) {
+		t.Errorf("missing list %#v does not include webmasters", missing)
+	}
+	if slices.Contains(missing, searchconsole.WebmastersReadonlyScope) {
+		t.Errorf("readonly webmasters scope was reported missing: %#v", missing)
+	}
+
 	if got := MissingScopes(slices.Clone(DefaultScopes)); len(got) != 0 {
 		t.Errorf("full grant reported missing %#v", got)
+	}
+}
+
+func TestSearchConsoleWebmastersScopeIsDefault(t *testing.T) {
+	if !slices.Contains(DefaultScopes, searchconsole.WebmastersScope) {
+		t.Fatal("DefaultScopes missing webmasters")
+	}
+	if slices.Contains(DefaultScopes, searchconsole.WebmastersReadonlyScope) {
+		t.Fatal("DefaultScopes includes webmasters.readonly")
+	}
+	if !slices.Equal(ScopesByService["searchconsole"], []string{searchconsole.WebmastersScope}) {
+		t.Fatalf("ScopesByService[searchconsole] = %#v", ScopesByService["searchconsole"])
+	}
+	if !slices.Contains(ScopesForConfig(config.Config{}), searchconsole.WebmastersScope) {
+		t.Fatal("features-off consent dropped webmasters")
 	}
 }
 

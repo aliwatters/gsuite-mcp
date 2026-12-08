@@ -4,7 +4,7 @@
 [![MCP](https://img.shields.io/badge/MCP-compatible-blue)](https://modelcontextprotocol.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Complete Google Workspace MCP server — Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Meet, Drive Activity, and Chat. Single Go binary with true multi-account support.
+Complete Google Workspace MCP server — Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, and Chat. Single Go binary with true multi-account support.
 
 ## Quick Start
 
@@ -28,7 +28,7 @@ For an existing OAuth project, see [Adding Another Workspace Account](docs/ADDIN
 ## Why gsuite-mcp?
 
 - **Multi-account**: Switch accounts per operation with `"account": "you@example.com"`
-- **Complete coverage**: Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Meet, Drive Activity, Chat
+- **Complete coverage**: Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, Chat
 - **Single binary**: No Python, no Node, no runtime dependencies
 - **MCP native**: JSON Schema 2020-12, proper tool descriptions
 
@@ -73,6 +73,9 @@ Form management: get form structure and questions, create forms, batch update (a
 
 ### Contacts (12 tools)
 Contact management: list, search, create, update, delete, contact groups.
+
+### Search Console (5 tools)
+Verified sites, sitemaps, search analytics, and URL inspection. Uses the full `webmasters` OAuth scope so sitemap submit can write. Accounts authenticated before this scope was added need one `gsuite-mcp auth <email>` re-run. Other services keep working until then, and startup logs the missing scope.
 
 ### Meet (6 tools, opt-in)
 Conference record retrieval: list/get conference records, list participants, list/get transcripts, get transcript entries for meeting summarization. Registered only when `features.meet` is true. See [Optional Chat, Meet, and Drive Activity tools](#optional-chat-meet-and-drive-activity-tools).
@@ -276,6 +279,17 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 | `contacts_get_group` | Get group with members |
 | `contacts_create_group` / `contacts_update_group` / `contacts_delete_group` | Group management |
 | `contacts_modify_group_members` | Add/remove from group |
+
+#### Search Console
+| Tool | Description |
+|------|-------------|
+| `searchconsole_list_sites` | List verified sites and the account's permission level |
+| `searchconsole_list_sitemaps` | List sitemaps for a site, optionally under one sitemap index |
+| `searchconsole_submit_sitemap` | Submit a sitemap URL or path for a site |
+| `searchconsole_query_analytics` | Query clicks, impressions, CTR, and position |
+| `searchconsole_inspect_url` | Inspect a URL's index status, plus mobile usability and rich results when present |
+
+`searchconsole_query_analytics` dates are `YYYY-MM-DD`. `dimensions` is any of `query`, `page`, `country`, `device`, `date`, `searchAppearance`. `type` is `web`, `image`, `video`, `news`, `discover`, or `googleNews`. `data_state` is `all` or `final`. `row_limit` is 1–25000 (default 100). Filter with `query_filter`, `page_filter`, `country_filter`, and `device_filter`, or with `dimension_filter_groups`.
 
 #### Slides
 | Tool | Description |
@@ -589,7 +603,7 @@ Chat, Meet, and Drive Activity tools are off unless you opt in. They are not reg
 }
 ```
 
-Enable only the flags you need. Then enable the matching API in the same Google Cloud project — [Chat API](https://console.cloud.google.com/apis/library/chat.googleapis.com), [Meet API](https://console.cloud.google.com/apis/library/meet.googleapis.com), or [Drive Activity API](https://console.cloud.google.com/apis/library/driveactivity.googleapis.com) — and run `gsuite-mcp auth you@example.com` so the consent screen can grant the new scopes. Restart the MCP server after changing `features` so the new tools are registered. Existing tokens keep working for Gmail, Calendar, Drive, Docs, Sheets, Slides, Forms, Tasks, and Contacts without that step.
+Enable only the flags you need. Then enable the matching API in the same Google Cloud project — [Chat API](https://console.cloud.google.com/apis/library/chat.googleapis.com), [Meet API](https://console.cloud.google.com/apis/library/meet.googleapis.com), or [Drive Activity API](https://console.cloud.google.com/apis/library/driveactivity.googleapis.com) — and run `gsuite-mcp auth you@example.com` so the consent screen can grant the new scopes. Restart the MCP server after changing `features` so the new tools are registered. Existing tokens keep working for Gmail, Calendar, Drive, Docs, Sheets, Slides, Forms, Tasks, and Contacts without that step. Search Console is part of the default tool set: those same tokens need one `gsuite-mcp auth <email>` re-run before Search Console calls succeed, because the `webmasters` scope was not on the original consent screen.
 
 ### HTTP Auth Endpoint (MCP Server Mode)
 
@@ -625,6 +639,8 @@ Results include `requested_from`, `effective_from` (read back from the message G
 `gmail_send_draft` re-validates the draft's stored From the same way before sending. An unknown, pending, or unparseable stored From, or a send-as lookup failure, blocks the send. Neither tool changes send-as settings.
 
 ### Re-authentication after a scope change
+
+Search Console is requested with the default scopes (`https://www.googleapis.com/auth/webmasters`, not the read-only variant, because submitting a sitemap is a write). Accounts that signed in before that scope was added need one re-authentication. Gmail, Calendar, Drive, and the other previously granted services keep working until then. Startup logs the missing scope when the stored token records its grants.
 
 If an operation is missing a scope supported by user OAuth, re-authenticate each affected account and accept the consent screen again:
 

@@ -26,6 +26,7 @@ import (
 	"github.com/aliwatters/gsuite-mcp/internal/forms"
 	"github.com/aliwatters/gsuite-mcp/internal/gmail"
 	"github.com/aliwatters/gsuite-mcp/internal/meet"
+	"github.com/aliwatters/gsuite-mcp/internal/searchconsole"
 	"github.com/aliwatters/gsuite-mcp/internal/sheets"
 	"github.com/aliwatters/gsuite-mcp/internal/slides"
 	"github.com/aliwatters/gsuite-mcp/internal/tasks"
@@ -165,6 +166,7 @@ func initializeApp() error {
 	driveactivity.InitDefaultDriveActivityHandlerDeps(appDeps)
 	forms.InitDefaultFormsHandlerDeps(appDeps)
 	meet.InitDefaultMeetHandlerDeps(appDeps)
+	searchconsole.InitDefaultSearchConsoleHandlerDeps(appDeps)
 	slides.InitDefaultSlidesHandlerDeps(appDeps)
 	tasks.InitDefaultTasksHandlerDeps(appDeps)
 
@@ -188,6 +190,7 @@ func newRegisteredServer() *server.MCPServer {
 	slides.RegisterTools(s)
 	forms.RegisterTools(s)
 	contacts.RegisterTools(s)
+	searchconsole.RegisterTools(s)
 
 	cfg, err := config.LoadConfig()
 	if err != nil {

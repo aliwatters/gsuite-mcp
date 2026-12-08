@@ -18,6 +18,7 @@ import (
 
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
+	searchconsole "google.golang.org/api/searchconsole/v1"
 )
 
 func TestErrNoCredentials(t *testing.T) {
@@ -965,6 +966,12 @@ func TestScopesForConfig(t *testing.T) {
 		if slices.Contains(DefaultScopes, scope) {
 			t.Errorf("DefaultScopes includes opt-in scope %s", scope)
 		}
+	}
+	if !slices.Contains(DefaultScopes, searchconsole.WebmastersScope) {
+		t.Fatal("DefaultScopes missing Search Console webmasters scope")
+	}
+	if slices.Contains(DefaultScopes, searchconsole.WebmastersReadonlyScope) {
+		t.Fatal("DefaultScopes requested webmasters.readonly")
 	}
 
 	chatOnly := ScopesForConfig(config.Config{Features: &config.Features{Chat: true}})

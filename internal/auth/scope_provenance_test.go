@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
+	searchconsole "google.golang.org/api/searchconsole/v1"
 )
 
 func captureLog(t *testing.T) *bytes.Buffer {
@@ -218,6 +220,34 @@ func TestLoadTokenFromFile_LegacyCredentialLoadsAsUnknown(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "scope_provenance=unknown") {
 		t.Fatalf("expected unconfirmed notice: %q", buf.String())
+	}
+}
+
+func TestLogMissingGrantedScopes_ReportsMissingWebmastersScope(t *testing.T) {
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir("") })
+	const account = "webmasters-gap@example.com"
+	t.Cleanup(func() { loggedMissingScopes.Delete(account) })
+	loggedMissingScopes.Delete(account)
+
+	granted := slices.DeleteFunc(slices.Clone(DefaultScopes), func(scope string) bool {
+		return scope == searchconsole.WebmastersScope
+	})
+	if len(granted) != len(DefaultScopes)-1 {
+		t.Fatal("webmasters was not in DefaultScopes")
+	}
+
+	buf := captureLog(t)
+	logMissingGrantedScopes(account, granted, ScopeProvenanceGranted)
+	logged := buf.String()
+	if !strings.Contains(logged, searchconsole.WebmastersScope) {
+		t.Fatalf("log omitted webmasters: %s", logged)
+	}
+	if strings.Contains(logged, searchconsole.WebmastersReadonlyScope) {
+		t.Fatalf("log reported the readonly scope: %s", logged)
+	}
+	if !strings.Contains(logged, "gsuite-mcp auth "+account) {
+		t.Fatalf("log omitted re-auth command: %s", logged)
 	}
 }
 

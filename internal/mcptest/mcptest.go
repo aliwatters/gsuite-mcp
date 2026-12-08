@@ -14,6 +14,7 @@ import (
 	"github.com/aliwatters/gsuite-mcp/internal/forms"
 	"github.com/aliwatters/gsuite-mcp/internal/gmail"
 	"github.com/aliwatters/gsuite-mcp/internal/meet"
+	"github.com/aliwatters/gsuite-mcp/internal/searchconsole"
 	"github.com/aliwatters/gsuite-mcp/internal/sheets"
 	"github.com/aliwatters/gsuite-mcp/internal/slides"
 	"github.com/aliwatters/gsuite-mcp/internal/tasks"
@@ -28,15 +29,16 @@ const (
 // ServiceToolCounts maps each service to its expected tool count.
 // Update these when adding/removing tools.
 var ServiceToolCounts = map[string]int{
-	"gmail":    56,
-	"calendar": 12,
-	"drive":    25,
-	"docs":     29,
-	"sheets":   16,
-	"slides":   5,
-	"forms":    5,
-	"tasks":    12,
-	"contacts": 12,
+	"gmail":         56,
+	"calendar":      12,
+	"drive":         25,
+	"docs":          29,
+	"sheets":        16,
+	"slides":        5,
+	"forms":         5,
+	"tasks":         12,
+	"contacts":      12,
+	"searchconsole": 5,
 }
 
 // OptionalServiceToolCounts maps opt-in services to their tool counts.
@@ -87,6 +89,7 @@ func NewTestServerWithFeatures(features config.Features) *server.MCPServer {
 	slides.RegisterTools(s)
 	forms.RegisterTools(s)
 	contacts.RegisterTools(s)
+	searchconsole.RegisterTools(s)
 	if features.Chat {
 		chat.RegisterTools(s)
 	}

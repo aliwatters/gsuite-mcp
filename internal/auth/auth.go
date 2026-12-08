@@ -31,6 +31,7 @@ import (
 	chatapi "google.golang.org/api/chat/v1"
 	"google.golang.org/api/driveactivity/v2"
 	meetapi "google.golang.org/api/meet/v2"
+	searchconsole "google.golang.org/api/searchconsole/v1"
 )
 
 //go:embed templates/error.html
@@ -133,7 +134,8 @@ var DriveActivityScopes = []string{
 // DefaultScopes are requested on every consent. The chat, meet, and
 // driveactivity entries are requested only when the matching feature flag is
 // enabled (see ScopesForConfig). gmail.settings.sharing is documented here and
-// is not part of either consent set.
+// is not part of either consent set. Search Console uses the full webmasters
+// scope, not webmasters.readonly, because sitemap submit is a write.
 //
 // | Service        | Scope(s)                                  | Why                                      |
 // |----------------|-------------------------------------------|------------------------------------------|
@@ -149,6 +151,7 @@ var DriveActivityScopes = []string{
 // | Forms          | forms.body, forms.responses.readonly      | Manage forms and read responses          |
 // | Tasks          | tasks                                     | Read/write task lists and tasks          |
 // | Contacts       | contacts                                  | Read/write Google Contacts               |
+// | Search Console | webmasters                                | Sites, sitemaps, analytics, URL inspection |
 // | Chat (opt-in)  | ChatScopes                                | Spaces, messages, reactions, members     |
 // | Meet (opt-in)  | meetings.space.readonly                   | Read conference records and transcripts  |
 // | Drive Activity | drive.activity.readonly                   | Read the Drive activity record           |
@@ -191,6 +194,9 @@ var ScopesByService = map[string][]string{
 	"contacts": {
 		"https://www.googleapis.com/auth/contacts",
 	},
+	"searchconsole": {
+		searchconsole.WebmastersScope,
+	},
 	"chat":          ChatScopes,
 	"meet":          MeetScopes,
 	"driveactivity": DriveActivityScopes,
@@ -199,7 +205,10 @@ var ScopesByService = map[string][]string{
 // DefaultScopes is the OAuth consent set when no optional feature is enabled.
 // Chat, Meet, and Drive Activity scopes are intentionally absent so existing
 // tokens keep working. ScopesForConfig appends those scopes only when the
-// matching feature flag is set.
+// matching feature flag is set. webmasters is included because Search Console
+// tools are registered by default; sitemap submit needs the full scope.
+// Tokens granted before webmasters was added keep working for other services.
+// Startup logs the missing scope until the user re-runs gsuite-mcp auth.
 var DefaultScopes = []string{
 	// OpenID Connect scopes (required for getting authenticated user email)
 	"openid",
@@ -227,6 +236,9 @@ var DefaultScopes = []string{
 	"https://www.googleapis.com/auth/forms.responses.readonly",
 	// Contacts scopes (People API)
 	"https://www.googleapis.com/auth/contacts",
+	// Search Console. Full webmasters scope: sitemaps.submit is a write.
+	// webmasters.readonly cannot submit sitemaps.
+	searchconsole.WebmastersScope,
 }
 
 // OptionalScopes returns the OAuth scopes for feature flags that are enabled.
