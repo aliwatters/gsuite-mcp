@@ -350,6 +350,8 @@ All tools accept an optional `account` parameter:
 
 ### Common Workflows
 
+For scheduled Google-hosted recipes, see the [Apps Script runbook](docs/APPS_SCRIPT_RUNBOOK.md).
+
 <details>
 <summary>Email triage</summary>
 
