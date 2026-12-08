@@ -44,8 +44,8 @@ func TestParseAuthTarget(t *testing.T) {
 func TestExecuteCallWritesOnlyJSONToStdout(t *testing.T) {
 	registry := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
 	registry.AddTool(common.NewTool("example"), common.Guard(func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if common.Args(req)["account"] != "user@example.com" {
-			t.Fatalf("account argument = %v", common.Args(req)["account"])
+		if account := common.Args(req)["account"]; account != "user@example.com" {
+			t.Errorf("account argument = %v", account)
 		}
 		return common.NewToolResultText(`{"ok":true}`), nil
 	}))
