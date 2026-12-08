@@ -101,6 +101,7 @@ type SenderReceipt struct {
 	Operation        string
 	RequestedFrom    string
 	EffectiveFrom    string
+	EffectiveSender  string
 	EffectiveReplyTo string
 	FromSource       string
 	SenderStatus     string
@@ -375,6 +376,7 @@ func putSenderReceipt(result map[string]any, receipt SenderReceipt) {
 	result["from_source"] = receipt.FromSource
 	result["account"] = receipt.Account
 	result["operation"] = receipt.Operation
+	result["effective_sender"] = receipt.EffectiveSender
 	result["effective_reply_to"] = receipt.EffectiveReplyTo
 	result["alias_rewritten"] = receipt.AliasRewritten
 	result["mismatch"] = receipt.Mismatch
@@ -471,6 +473,12 @@ func newSenderReceipt(sender OutboundSender, meta OutboundReceiptMeta) SenderRec
 }
 
 func applyStoredFromMessage(receipt SenderReceipt, kind, id string, msg *gmail.Message, sender OutboundSender) SenderReceipt {
+	storedSender, senderErr := storedSenderAddress(msg)
+	if senderErr != nil {
+		log.Printf("gmail: stored Sender metadata for account %s %s %s: %v", accountLabel(receipt.Account), kind, id, senderErr)
+	} else {
+		receipt.EffectiveSender = storedSender
+	}
 	replyTo, replyErr := storedReplyTo(msg)
 	if replyErr != nil {
 		log.Printf("gmail: stored Reply-To metadata for %s %s: %v", kind, id, replyErr)
@@ -1168,6 +1176,14 @@ func mailboxFromHeaderValue(value string) (string, error) {
 		}
 	}
 	return "", errors.New("header is not a mailbox address")
+}
+
+func storedSenderAddress(msg *gmail.Message) (string, error) {
+	raw := strings.TrimSpace(messageHeaderValue(msg, "Sender"))
+	if raw == "" {
+		return "", nil
+	}
+	return mailboxFromHeaderValue(raw)
 }
 
 func accountLabel(account string) string {
