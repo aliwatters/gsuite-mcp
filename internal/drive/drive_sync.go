@@ -48,7 +48,7 @@ const (
 	actionFailed   = "failed"
 
 	driveFolderMIME  = "application/vnd.google-apps.folder"
-	syncListFields   = "nextPageToken,files(id,name,mimeType,size,md5Checksum,modifiedTime,parents,trashed)"
+	syncListFields   = "nextPageToken,files(id,name,mimeType,size,md5Checksum,modifiedTime,parents,trashed,driveId)"
 	syncFolderFields = "id,name,mimeType,trashed"
 
 	defaultSyncConcurrency = 4
