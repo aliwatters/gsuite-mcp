@@ -185,7 +185,7 @@ func validateService(spec serviceSpec) error {
 		return fmt.Errorf("advanced service service_id %q is invalid", spec.ServiceID)
 	}
 	if !serviceVersionPattern.MatchString(spec.Version) {
-		return fmt.Errorf("advanced service version %q must look like v1", spec.Version)
+		return fmt.Errorf("advanced service version %q must be an identifier such as v1 or directory_v1", spec.Version)
 	}
 	return nil
 }

@@ -129,6 +129,23 @@ func TestAssembleRecipeAcceptsIANATimeZoneAndCustomServices(t *testing.T) {
 	}
 }
 
+func TestAssembleRecipeAcceptsAdminDirectoryVersion(t *testing.T) {
+	plan, err := assembleRecipe(recipeRequest{
+		Title:       "Directory recipe",
+		TitleSet:    true,
+		Source:      "function hello() {}\n",
+		SourceSet:   true,
+		Services:    []serviceSpec{{UserSymbol: "AdminDirectory", ServiceID: "admin", Version: "directory_v1"}},
+		ServicesSet: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(planFile(plan, fileNameManifest).Source, `"version":"directory_v1"`) {
+		t.Fatal("manifest omitted the Admin Directory version")
+	}
+}
+
 func gmailPlan(t *testing.T) assembledRecipe {
 	t.Helper()
 	plan, err := assembleRecipe(recipeRequest{Recipe: recipeGmailNewsletterRetention})

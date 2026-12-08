@@ -15,7 +15,7 @@ var (
 	scriptIDPattern       = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
 	userSymbolPattern     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	serviceIDPattern      = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.]*$`)
-	serviceVersionPattern = regexp.MustCompile(`^v[0-9]+$`)
+	serviceVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	knownProcessTypes     = []string{"PROCESS_TYPE_UNSPECIFIED", "ADD_ON", "EXECUTION_API", "TIME_DRIVEN", "TRIGGER", "WEBAPP", "EDITOR", "SIMPLE_TRIGGER", "MENU", "BATCH_TASK"}
 	knownProcessStatuses  = []string{"PROCESS_STATUS_UNSPECIFIED", "RUNNING", "PAUSED", "COMPLETED", "CANCELED", "FAILED", "TIMED_OUT", "UNKNOWN", "DELAYED", "EXECUTION_DISABLED"}
 )
