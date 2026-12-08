@@ -56,7 +56,7 @@ Optional filters:
 
 - `from` or `alias` — one sender mailbox. If both are set they must be the same address.
 - `message_id` — read that message instead of listing. It is included only when it is in Sent and matches the other filters. Do not combine it with `page_token`.
-- `after` and `before` — calendar dates `YYYY-MM-DD`. A list call passes them to Gmail as `after:YYYY/MM/DD` and `before:YYYY/MM/DD` and does not apply a second date filter. Gmail evaluates those operators in the mailbox timezone. A `message_id` lookup cannot use the search query, so it applies the dates locally: `after` is inclusive of that UTC day and `before` is exclusive of that UTC day, using the Date header or Gmail's internal date.
+- `after` and `before` — calendar dates `YYYY-MM-DD`. A list call passes them to Gmail as `after:YYYY/MM/DD` and `before:YYYY/MM/DD`. The Gmail API interprets these dates as midnight Pacific Standard Time (PST). A `message_id` lookup applies the dates locally using the Date header or Gmail's internal date. `after` includes that UTC day and `before` excludes it. [Gmail API search date rules](https://developers.google.com/workspace/gmail/api/guides/filtering)
 - `max_results` — default 20, maximum 50. Ignored for a `message_id` lookup.
 - `page_token` — the `next_page_token` from the previous page.
 
