@@ -130,6 +130,12 @@ func TestGmailListSentAudit_FilterPaginationAndPrivacy(t *testing.T) {
 	}
 
 	fx.MockService.MethodCalls = nil
+	auditOK(t, fx.Deps, map[string]any{"max_results": 0.5})
+	if _, maxResults, _ := splitSentListCall(t, fx.MockService); maxResults != 1 {
+		t.Fatalf("fractional max_results passed as %d, want 1", maxResults)
+	}
+
+	fx.MockService.MethodCalls = nil
 	auditOK(t, fx.Deps, map[string]any{})
 	if _, maxResults, token := splitSentListCall(t, fx.MockService); maxResults != sentAuditDefaultMaxResults || token != "" {
 		t.Fatalf("default max=%d token=%q", maxResults, token)
