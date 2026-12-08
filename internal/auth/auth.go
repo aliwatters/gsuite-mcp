@@ -31,6 +31,7 @@ import (
 	chatapi "google.golang.org/api/chat/v1"
 	"google.golang.org/api/driveactivity/v2"
 	meetapi "google.golang.org/api/meet/v2"
+	scriptapi "google.golang.org/api/script/v1"
 	searchconsole "google.golang.org/api/searchconsole/v1"
 )
 
@@ -130,12 +131,22 @@ var DriveActivityScopes = []string{
 	driveactivity.DriveActivityReadonlyScope,
 }
 
+// AppsScriptScopes authorizes opt-in Apps Script provisioning and execution inspection.
+// script.projects creates, reads, and updates a standalone project and verifies
+// the uploaded source. script.processes lists executions, including time-driven
+// runs, and does not execute a script.
+var AppsScriptScopes = []string{
+	scriptapi.ScriptProjectsScope,
+	scriptapi.ScriptProcessesScope,
+}
+
 // ScopesByService documents the OAuth scopes required per Google service.
-// DefaultScopes are requested on every consent. The chat, meet, and
-// driveactivity entries are requested only when the matching feature flag is
-// enabled (see ScopesForConfig). gmail.settings.sharing is documented here and
-// is not part of either consent set. Search Console uses the full webmasters
-// scope, not webmasters.readonly, because sitemap submit is a write.
+// DefaultScopes are requested on every consent. The chat, meet,
+// driveactivity, and appsscript entries are requested only when the matching
+// feature flag is enabled (see ScopesForConfig). gmail.settings.sharing is
+// documented here and is not part of either consent set. Search Console uses
+// the full webmasters scope, not webmasters.readonly, because sitemap submit
+// is a write.
 //
 // | Service        | Scope(s)                                  | Why                                      |
 // |----------------|-------------------------------------------|------------------------------------------|
@@ -155,6 +166,8 @@ var DriveActivityScopes = []string{
 // | Chat (opt-in)  | ChatScopes                                | Spaces, messages, reactions, members     |
 // | Meet (opt-in)  | meetings.space.readonly                   | Read conference records and transcripts  |
 // | Drive Activity | drive.activity.readonly                   | Read the Drive activity record           |
+// | (opt-in)       |                                           |                                          |
+// | Apps Script    | script.projects, script.processes         | Provision a project and list executions  |
 // | (opt-in)       |                                           |                                          |
 var ScopesByService = map[string][]string{
 	"identity": {
@@ -200,12 +213,13 @@ var ScopesByService = map[string][]string{
 	"chat":          ChatScopes,
 	"meet":          MeetScopes,
 	"driveactivity": DriveActivityScopes,
+	"appsscript":    AppsScriptScopes,
 }
 
 // DefaultScopes is the OAuth consent set when no optional feature is enabled.
-// Chat, Meet, and Drive Activity scopes are intentionally absent so existing
-// tokens keep working. ScopesForConfig appends those scopes only when the
-// matching feature flag is set. webmasters is included because Search Console
+// Chat, Meet, Drive Activity, and Apps Script scopes are intentionally absent
+// so existing tokens keep working. ScopesForConfig appends those scopes only
+// when the matching feature flag is set. webmasters is included because Search Console
 // tools are registered by default; sitemap submit needs the full scope.
 // Tokens granted before webmasters was added keep working for other services.
 // Startup logs the missing scope until the user re-runs gsuite-mcp auth.
@@ -242,8 +256,8 @@ var DefaultScopes = []string{
 }
 
 // OptionalScopes returns the OAuth scopes for feature flags that are enabled.
-// The order is Chat, then Meet, then Drive Activity. Nil or all-false features
-// return nil.
+// The order is Chat, then Meet, then Drive Activity, then Apps Script. Nil or
+// all-false features return nil.
 func OptionalScopes(cfg config.Config) []string {
 	if cfg.Features == nil {
 		return nil
@@ -257,6 +271,9 @@ func OptionalScopes(cfg config.Config) []string {
 	}
 	if cfg.Features.DriveActivity {
 		scopes = append(scopes, DriveActivityScopes...)
+	}
+	if cfg.Features.AppsScript {
+		scopes = append(scopes, AppsScriptScopes...)
 	}
 	return scopes
 }

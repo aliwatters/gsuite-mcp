@@ -36,6 +36,7 @@ This document provides AI agents with project-specific context and guidelines fo
 - Google Meet (6 tools) — conference records, participants, transcripts, transcript entries
 - Google Drive Activity (1 tool) — audit trail queries for Drive files/folders
 - Google Chat (9 tools) — spaces, messages, reactions, members
+- Google Apps Script (3 tools, opt-in) — provision a recipe, read a project, list executions. Registered only when `features.apps_script` is true. `account` is required and is never defaulted
 
 ## Architecture
 
@@ -56,6 +57,7 @@ gsuite-mcp/
 │   ├── sheets/             # Google Sheets tools
 │   ├── slides/             # Google Slides tools
 │   ├── forms/              # Google Forms tools
+│   ├── appsscript/         # Apps Script provisioning tools (opt-in)
 │   ├── searchconsole/      # Google Search Console tools
 │   ├── meet/               # Google Meet tools
 │   ├── driveactivity/      # Google Drive Activity tools
@@ -145,6 +147,8 @@ s.AddTool(mcp.NewTool("gmail_tool_name",
 ```go
 mcp.WithString("account", mcp.Description("Account label or email (uses default if omitted)"))
 ```
+
+Apps Script tools are the exception. `account` is required, and omitting it is an error. They do not use the default account. Register them only when `features.apps_script` is enabled. Their scopes live in `AppsScriptScopes` and are appended by `OptionalScopes`, not `DefaultScopes`.
 
 **Reference**: `main.go:179-232`
 
@@ -334,6 +338,7 @@ go build ./... && go test ./... && go vet ./...
 - [Sheets API](https://developers.google.com/sheets/api/reference/rest)
 - [People API](https://developers.google.com/people/api/rest)
 - [Search Console API](https://developers.google.com/webmaster-tools/v1/api_reference_index)
+- [Apps Script API](https://developers.google.com/apps-script/api/reference/rest)
 - [Meet REST API](https://developers.google.com/meet/api/reference/rest)
 - [mcp-go Framework](https://github.com/mark3labs/mcp-go)
 - [MCP Specification](https://modelcontextprotocol.io/)

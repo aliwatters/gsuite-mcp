@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aliwatters/gsuite-mcp/internal/appsscript"
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/calendar"
 	"github.com/aliwatters/gsuite-mcp/internal/chat"
@@ -167,6 +168,7 @@ func initializeApp() error {
 	forms.InitDefaultFormsHandlerDeps(appDeps)
 	meet.InitDefaultMeetHandlerDeps(appDeps)
 	searchconsole.InitDefaultSearchConsoleHandlerDeps(appDeps)
+	appsscript.InitDefaultAppsScriptHandlerDeps(appDeps)
 	slides.InitDefaultSlidesHandlerDeps(appDeps)
 	tasks.InitDefaultTasksHandlerDeps(appDeps)
 
@@ -178,7 +180,7 @@ func initializeApp() error {
 }
 
 // newRegisteredServer creates the same in-process tool registry used by stdio and call mode.
-// Chat, Meet, Drive Activity, and citation tools are registered only when config enables them.
+// Chat, Meet, Drive Activity, Apps Script, and citation tools are registered only when config enables them.
 func newRegisteredServer() *server.MCPServer {
 	s := server.NewMCPServer(serverName, serverVersion)
 	gmail.RegisterTools(s)
@@ -215,6 +217,10 @@ func registerOptionalTools(s *server.MCPServer, cfg config.Config) {
 	if cfg.Features != nil && cfg.Features.DriveActivity {
 		driveactivity.RegisterTools(s)
 		fmt.Fprintln(os.Stderr, "drive activity tools enabled (features.drive_activity)")
+	}
+	if cfg.Features != nil && cfg.Features.AppsScript {
+		appsscript.RegisterTools(s)
+		fmt.Fprintln(os.Stderr, "apps script tools enabled (features.apps_script)")
 	}
 	registerCitationIfEnabled(s, cfg)
 }

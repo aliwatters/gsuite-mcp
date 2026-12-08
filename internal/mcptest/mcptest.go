@@ -4,6 +4,7 @@
 package mcptest
 
 import (
+	"github.com/aliwatters/gsuite-mcp/internal/appsscript"
 	"github.com/aliwatters/gsuite-mcp/internal/calendar"
 	"github.com/aliwatters/gsuite-mcp/internal/chat"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
@@ -47,6 +48,7 @@ var OptionalServiceToolCounts = map[string]int{
 	"chat":          9,
 	"meet":          6,
 	"driveactivity": 1,
+	"appsscript":    3,
 }
 
 // TotalToolCount returns the sum of default (always registered) service tool counts.
@@ -68,7 +70,7 @@ func sumCounts(counts map[string]int) int {
 }
 
 // NewTestServer creates an MCP server with the default tool set.
-// Chat, Meet, and Drive Activity are not registered.
+// Chat, Meet, Drive Activity, and Apps Script are not registered.
 // No auth manager or credentials are needed — tools are registered
 // but will return auth errors when called without credentials.
 func NewTestServer() *server.MCPServer {
@@ -76,7 +78,7 @@ func NewTestServer() *server.MCPServer {
 }
 
 // NewTestServerWithFeatures creates a test server and registers Chat, Meet,
-// and Drive Activity tools only for the flags that are true.
+// Drive Activity, and Apps Script tools only for the flags that are true.
 func NewTestServerWithFeatures(features config.Features) *server.MCPServer {
 	s := server.NewMCPServer(ServerName, ServerVersion)
 
@@ -98,6 +100,9 @@ func NewTestServerWithFeatures(features config.Features) *server.MCPServer {
 	}
 	if features.DriveActivity {
 		driveactivity.RegisterTools(s)
+	}
+	if features.AppsScript {
+		appsscript.RegisterTools(s)
 	}
 
 	return s

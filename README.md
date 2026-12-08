@@ -4,7 +4,7 @@
 [![MCP](https://img.shields.io/badge/MCP-compatible-blue)](https://modelcontextprotocol.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Complete Google Workspace MCP server — Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, and Chat. Single Go binary with true multi-account support.
+Complete Google Workspace MCP server — Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, Chat, and opt-in Apps Script. Single Go binary with true multi-account support.
 
 ## Quick Start
 
@@ -28,7 +28,7 @@ For an existing OAuth project, see [Adding Another Workspace Account](docs/ADDIN
 ## Why gsuite-mcp?
 
 - **Multi-account**: Switch accounts per operation with `"account": "you@example.com"`
-- **Complete coverage**: Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, Chat
+- **Complete coverage**: Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, Chat, and opt-in Apps Script
 - **Single binary**: No Python, no Node, no runtime dependencies
 - **MCP native**: JSON Schema 2020-12, proper tool descriptions
 
@@ -78,13 +78,16 @@ Contact management: list, search, create, update, delete, contact groups.
 Verified sites, sitemaps, search analytics, and URL inspection. Uses the full `webmasters` OAuth scope so sitemap submit can write. Accounts authenticated before this scope was added need one `gsuite-mcp auth <email>` re-run. Other services keep working until then, and startup logs the missing scope.
 
 ### Meet (6 tools, opt-in)
-Conference record retrieval: list/get conference records, list participants, list/get transcripts, get transcript entries for meeting summarization. Registered only when `features.meet` is true. See [Optional Chat, Meet, and Drive Activity tools](#optional-chat-meet-and-drive-activity-tools).
+Conference record retrieval: list/get conference records, list participants, list/get transcripts, get transcript entries for meeting summarization. Registered only when `features.meet` is true. See [Optional Chat, Meet, Drive Activity, and Apps Script tools](#optional-chat-meet-drive-activity-and-apps-script-tools).
 
 ### Drive Activity (1 tool, opt-in)
 Audit trail queries: query activity history for Drive files and folders (who edited, created, moved, shared, with time range and action type filters). Registered only when `features.drive_activity` is true.
 
 ### Chat (9 tools, opt-in)
 Google Chat management: list/get/create spaces, list/get/send messages, thread replies, add/remove reactions, list space members. Registered only when `features.chat` is true.
+
+### Apps Script (3 tools, opt-in)
+Create or update a private standalone Apps Script project from a built-in recipe or custom source, read the project back, and list executions. Registered only when `features.apps_script` is true. Every call requires `account` and does not fall back to the default account. See [Optional Chat, Meet, Drive Activity, and Apps Script tools](#optional-chat-meet-drive-activity-and-apps-script-tools).
 
 <details>
 <summary>Full tool reference</summary>
@@ -336,6 +339,15 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 | `chat_create_reaction` | Add a reaction to a message |
 | `chat_delete_reaction` | Remove a reaction |
 | `chat_list_members` | List members of a space |
+
+#### Apps Script
+| Tool | Description |
+|------|-------------|
+| `appsscript_provision_recipe` | Create or update a private standalone project from `gmail-newsletter-retention` or custom source. `account` is required. Reads the uploaded files back. Does not call `scripts.run` or install triggers |
+| `appsscript_get_project` | Read project metadata, the editor URL, file SHA-256 hashes, and the manifest. Pass `include_source` to include file text |
+| `appsscript_list_executions` | List executions for one project (`function_name`, `process_type`, `process_status`, `start_time`, `duration`) |
+
+`appsscript_provision_recipe` creates a new project when `script_id` is omitted. It never picks an existing project by title. An existing `script_id` whose files already match is left unchanged. Replacing differing files requires `confirm_update_active` because execution history cannot rule out an installed trigger. `dry_run` returns the plan and does not write. `time_zone` is an IANA name and defaults to `UTC`.
 
 </details>
 
@@ -591,21 +603,24 @@ Restrict which shared drives are accessible via MCP tools. Add `drive_access` to
 
 My Drive is always accessible. Setting both `allowed` and `blocked` is an error. Drives can be specified by name (case-insensitive) or ID. The filter applies to Drive, Docs, and Sheets tools.
 
-### Optional Chat, Meet, and Drive Activity tools
+### Optional Chat, Meet, Drive Activity, and Apps Script tools
 
-Chat, Meet, and Drive Activity tools are off unless you opt in. They are not registered, and their OAuth scopes are not requested, until the matching flag is true in `config.json`:
+Chat, Meet, Drive Activity, and Apps Script tools are off unless you opt in. They are not registered, and their OAuth scopes are not requested, until the matching flag is true in `config.json`:
 
 ```json
 {
   "features": {
     "chat": true,
     "meet": true,
-    "drive_activity": true
+    "drive_activity": true,
+    "apps_script": true
   }
 }
 ```
 
-Enable only the flags you need. Then enable the matching API in the same Google Cloud project — [Chat API](https://console.cloud.google.com/apis/library/chat.googleapis.com), [Meet API](https://console.cloud.google.com/apis/library/meet.googleapis.com), or [Drive Activity API](https://console.cloud.google.com/apis/library/driveactivity.googleapis.com) — and run `gsuite-mcp auth you@example.com` so the consent screen can grant the new scopes. Restart the MCP server after changing `features` so the new tools are registered. Existing tokens keep working for Gmail, Calendar, Drive, Docs, Sheets, Slides, Forms, Tasks, and Contacts without that step. Search Console is part of the default tool set: those same tokens need one `gsuite-mcp auth <email>` re-run before Search Console calls succeed, because the `webmasters` scope was not on the original consent screen.
+Enable only the flags you need. Then enable the matching API in the same Google Cloud project — [Chat API](https://console.cloud.google.com/apis/library/chat.googleapis.com), [Meet API](https://console.cloud.google.com/apis/library/meet.googleapis.com), [Drive Activity API](https://console.cloud.google.com/apis/library/driveactivity.googleapis.com), or [Google Apps Script API](https://console.cloud.google.com/apis/library/script.googleapis.com) — and run `gsuite-mcp auth user@example.com` so the consent screen can grant the new scopes. For Apps Script, also turn on the per-account **Google Apps Script API** toggle at [Apps Script user settings](https://script.google.com/home/usersettings). Restart the MCP server after changing `features` so the new tools are registered. Existing tokens keep working for Gmail, Calendar, Drive, Docs, Sheets, Slides, Forms, Tasks, Contacts, and Search Console without that step. Search Console is part of the default tool set: accounts that signed in before the `webmasters` scope existed need one `gsuite-mcp auth <email>` re-run before Search Console calls succeed.
+
+Apps Script provisioning uses `script.projects` to create and verify a private standalone project and `script.processes` to list executions. `appsscript_provision_recipe` stops after the verified upload. The owner previews and installs any daily trigger in the Apps Script editor. `scripts.run` is not used: an API executable deployment plus a shared standard Cloud project per account adds more setup than that handoff saves. Pass `account` explicitly (`user@example.com`). A first look is `dry_run: true` with `recipe` set to `gmail-newsletter-retention`. See [docs/APPS_SCRIPT_RUNBOOK.md](docs/APPS_SCRIPT_RUNBOOK.md).
 
 ### HTTP Auth Endpoint (MCP Server Mode)
 

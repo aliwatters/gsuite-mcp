@@ -1,8 +1,8 @@
 # Gmail newsletter retention
 
-Keep individually approved newsletters for 30 days, then move eligible messages to recoverable Trash. Gmail filters label new mail. They do not age it out. This recipe uses existing `gsuite-mcp` Gmail tools for labels, narrow filters, and zero-mutation checks, and a private Apps Script project for the daily job. Google runs the trigger. There is no local daemon and no new `gsuite-mcp` OAuth scope.
+Keep individually approved newsletters for 30 days, then move eligible messages to recoverable Trash. Gmail filters label new mail. They do not age it out. This recipe uses existing `gsuite-mcp` Gmail tools for labels, narrow filters, and zero-mutation checks, and a private Apps Script project for the daily job. Google runs the trigger. There is no local daemon. With `features.apps_script` left off, this recipe adds no OAuth scope. Turning that flag on requests `script.projects` and `script.processes` so `gsuite-mcp` can provision the project and list its executions.
 
-The template is [`gmail-newsletter-retention.gs`](gmail-newsletter-retention.gs). Paste it into an Apps Script project the mailbox owner controls. Do not commit mailbox addresses, list ids, Script Property values, Apps Script project ids, or GCP project numbers.
+The template is [`gmail-newsletter-retention.gs`](gmail-newsletter-retention.gs). Paste it into an Apps Script project the mailbox owner controls, or provision that project with `appsscript_provision_recipe`. Do not commit mailbox addresses, list ids, Script Property values, Apps Script project ids, or GCP project numbers. Examples below use `user@example.com` and `script-id-123`.
 
 ## What this recipe does
 
@@ -14,8 +14,10 @@ The template is [`gmail-newsletter-retention.gs`](gmail-newsletter-retention.gs)
 | `runNewsletterRetention` while dry-run is on | Apps Script | No |
 | `runNewsletterRetention` after the owner turns dry-run off | Apps Script | Yes: `Gmail.Users.Messages.trash` on eligible ids only |
 | `installDailyTrigger` / `removeTriggers` | Apps Script | Schedule only |
+| `appsscript_provision_recipe` | `gsuite-mcp`, only when `features.apps_script` is true | No. Uploads the project. Does not trash mail or install the trigger |
+| `appsscript_list_executions` | `gsuite-mcp`, same flag | No |
 
-`gsuite-mcp` does not create the Apps Script project, does not call the Apps Script API, and does not install the trigger. An API executable deployment is only required for `scripts.run`. This recipe does not use that path. Leave the script on its default Apps Script-managed Cloud project. Do not link it to the `gsuite-mcp` OAuth client, and do not enable the Apps Script API for this setup.
+`appsscript_provision_recipe` can create the standalone project when `features.apps_script` is true. It uploads this template and the Gmail advanced service, then reads them back. It does not install the trigger. With the flag off, paste the template and do not enable the Apps Script API for that manual setup. `scripts.run` is not used. An API executable deployment plus a shared standard Cloud project per account adds more setup than the editor handoff saves. Leave the script on its default Apps Script-managed Cloud project. Do not link it to the `gsuite-mcp` OAuth client.
 
 The script’s only mail mutation is [`users.messages.trash`](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/trash) by message id. That is recoverable Trash. It never calls `Users.Messages.delete`, `Users.Threads.trash`, or a GmailApp trash helper. Do not implement the daily job with `gmail_trash`, `gmail_batch_trash`, or a thread trash tool. Those skip the protection checks below.
 
@@ -146,7 +148,19 @@ A manual age search is the fallback when the script is not installed yet. It is 
 
 ## 4. One-time steps the mailbox owner does in Google
 
-These steps need the owner at a browser. An agent cannot finish them. No `gsuite-mcp` scope is added.
+Preview, approval, the live run, and `installDailyTrigger()` stay in the editor. An agent can upload the project when `features.apps_script` is true. It cannot finish those later steps. With the flag off, no `gsuite-mcp` scope is added.
+
+### Provision with gsuite-mcp
+
+Set `features.apps_script` to true. Enable the Google Apps Script API in the GCP project and the per-account toggle at [Apps Script user settings](https://script.google.com/home/usersettings). Run `gsuite-mcp auth user@example.com` and restart the server. A 403 means one of those three is still missing.
+
+Call `appsscript_provision_recipe` with `account` set to `user@example.com`, `recipe` set to `gmail-newsletter-retention`, and `dry_run` true. The tool does not fall back to the default account and does not choose a project by title. Call it again with `dry_run` false to create a private standalone project. The response includes `script_id`, `editor_url` (`https://script.google.com/d/script-id-123/edit` for that example id), `verified_readback`, and `next_steps`.
+
+When `verified_readback` is true, skip steps 1, 3, and 5 below. The manifest already enables Gmail v1 with user symbol `Gmail`, runtime V8, and Stackdriver logging. Do steps 4, 6, and 7 for Script Properties, `previewNewsletterRetention`, and the admin-block check. Retry a failed upload with the returned `script_id`. If the files differ, the tool requires `confirm_update_active`. Check the project's Triggers page and pause any trigger before that overwrite.
+
+### Paste the template
+
+Use this path when `features.apps_script` is off.
 
 1. Open [https://script.google.com](https://script.google.com) while signed in as the mailbox this recipe is for. Create a standalone project. A generic name such as `Newsletter retention` is enough. Do not put the mailbox address in the project title if that title would be copied into a note.
 2. Project settings: leave the Chrome V8 runtime enabled (the default). Set the project time zone. The daily trigger uses hour 3 in that time zone. Leave the default Cloud project. Do not switch it to the `gsuite-mcp` OAuth client and do not deploy as an API executable.
@@ -238,7 +252,7 @@ The helper:
 
 The return value is `{ installed, reused, created, count, handler, mode }` with `count: 1` and `mode: live`. Run `listRetentionTriggers` to confirm `{ count: 1, duplicates: false }` without creating another trigger.
 
-The same day’s editor run is the proof that trash works. The clock trigger is a later execution. The next day, the owner opens the Apps Script project → Executions, filters for a time-driven run of `runNewsletterRetention`, and confirms it completed. A thrown error marks that execution failed and Google emails the script owner. `gsuite-mcp` cannot observe that later run. Do not claim it has already fired on the day the trigger is installed.
+The same day’s editor run is the proof that trash works. The clock trigger is a later execution. After the first scheduled interval, confirm one completed `TIME_DRIVEN` run of `runNewsletterRetention`. With `features.apps_script` on, call `appsscript_list_executions` with `account` and `script_id`. Otherwise open the Apps Script project → Executions. `process_status` of `FAILED` is the execution failure, and Google emails the script owner. Do not claim the trigger has already fired on the day it is installed.
 
 `installDailyTrigger` is safe to run again. It must not stack a second daily trigger.
 

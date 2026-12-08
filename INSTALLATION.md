@@ -73,7 +73,14 @@ Go to **APIs & Services → Library** and enable the required APIs:
 - Google Tasks API
 - People API (for Contacts)
 - Google Forms API
-- Google Meet API
+- Google Search Console API
+
+Opt-in APIs. Enable one only when the matching `features` flag in `config.json` is true:
+
+- Google Chat API (`features.chat`)
+- Google Meet API (`features.meet`)
+- Google Drive Activity API (`features.drive_activity`)
+- Google Apps Script API (`features.apps_script`). Also enable the per-account toggle at [Apps Script user settings](https://script.google.com/home/usersettings), then run `gsuite-mcp auth user@example.com`
 
 > **Tip**: You can enable just what you need now. `gsuite-mcp check` will tell you which are missing later.
 
@@ -198,7 +205,7 @@ Or, if gsuite-mcp is running as an MCP server, open `http://localhost:38917/auth
 
 Run `gsuite-mcp check` to see which APIs are disabled — it provides direct enable links.
 
-Or go to Google Cloud Console → APIs & Services → Library and enable the required API.
+Or go to Google Cloud Console → APIs & Services → Library and enable the required API. For the Google Apps Script API, also enable the per-account toggle at [Apps Script user settings](https://script.google.com/home/usersettings) and re-authenticate with `features.apps_script` set to true.
 
 ### Access Denied or Insufficient Scopes
 

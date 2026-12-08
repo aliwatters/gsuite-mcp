@@ -109,6 +109,7 @@ func TestMCPOptionalToolsRegisteredWhenEnabled(t *testing.T) {
 		Chat:          true,
 		Meet:          true,
 		DriveActivity: true,
+		AppsScript:    true,
 	})
 	tools := listTools(t, s)
 	wantTotal := mcptest.TotalToolCount() + mcptest.OptionalToolCount()

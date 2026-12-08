@@ -217,7 +217,7 @@ func TestClassifySearchConsoleProbeError(t *testing.T) {
 
 func TestBuildAPIChecksOptionalFeatures(t *testing.T) {
 	base := apiCheckNames(buildAPIChecks(config.Config{}))
-	for _, name := range []string{"Google Chat API", "Google Meet API", "Google Drive Activity API"} {
+	for _, name := range []string{"Google Chat API", "Google Meet API", "Google Drive Activity API", "Google Apps Script API"} {
 		if slices.Contains(base, name) {
 			t.Errorf("default checks include %s", name)
 		}
@@ -239,8 +239,16 @@ func TestBuildAPIChecksOptionalFeatures(t *testing.T) {
 	}
 
 	meetOnly := apiCheckNames(buildAPIChecks(config.Config{Features: &config.Features{Meet: true}}))
-	if !slices.Contains(meetOnly, "Google Meet API") || slices.Contains(meetOnly, "Google Chat API") || slices.Contains(meetOnly, "Google Drive Activity API") {
+	if !slices.Contains(meetOnly, "Google Meet API") || slices.Contains(meetOnly, "Google Chat API") || slices.Contains(meetOnly, "Google Drive Activity API") || slices.Contains(meetOnly, "Google Apps Script API") {
 		t.Fatalf("meet-only checks = %v", meetOnly)
+	}
+
+	scriptOnly := apiCheckNames(buildAPIChecks(config.Config{Features: &config.Features{AppsScript: true}}))
+	if !slices.Contains(scriptOnly, "Google Apps Script API") || slices.Contains(scriptOnly, "Google Chat API") {
+		t.Fatalf("apps-script checks = %v", scriptOnly)
+	}
+	if len(scriptOnly) != len(base)+1 {
+		t.Fatalf("apps script checks = %d, want %d", len(scriptOnly), len(base)+1)
 	}
 }
 
@@ -304,8 +312,33 @@ func TestOptionalScopeCheckDriveActivity(t *testing.T) {
 	if !strings.Contains(res.Error, auth.MeetScopes[0]) || !strings.Contains(res.Error, auth.DriveActivityScopes[0]) {
 		t.Fatalf("error = %q", res.Error)
 	}
+	if strings.Contains(res.Error, auth.ChatScopes[0]) || strings.Contains(res.Error, auth.AppsScriptScopes[0]) {
+		t.Fatalf("disabled feature scope reported: %q", res.Error)
+	}
+}
+
+func TestOptionalScopeCheckAppsScript(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := os.MkdirAll(config.CredentialsDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const email = "script-check@example.com"
+	writeScopeCredential(t, email, auth.DefaultScopes)
+	cfg := config.Config{Features: &config.Features{AppsScript: true}}
+	res, applicable := optionalScopeCheck(email, cfg)
+	if !applicable || res.OK {
+		t.Fatalf("expected missing apps script scopes, got %+v applicable=%v", res, applicable)
+	}
+	if !strings.Contains(res.Error, auth.AppsScriptScopes[0]) || !strings.Contains(res.Error, auth.AppsScriptScopes[1]) {
+		t.Fatalf("error = %q", res.Error)
+	}
 	if strings.Contains(res.Error, auth.ChatScopes[0]) {
 		t.Fatalf("chat scope reported while chat is off: %q", res.Error)
+	}
+	if !strings.Contains(res.Error, "gsuite-mcp auth "+email) {
+		t.Fatalf("error omitted re-auth command: %q", res.Error)
 	}
 }
 

@@ -57,8 +57,9 @@ var safeAccountArg = regexp.MustCompile(`^[A-Za-z0-9._%+\-@]+$`)
 var loggedMissingScopes sync.Map
 
 // MissingScopes returns DefaultScopes that granted does not include, in
-// DefaultScopes order. Opt-in Chat, Meet, and Drive Activity scopes are not
-// included; use MissingScopesForConfig for the set ScopesForConfig requests.
+// DefaultScopes order. Opt-in Chat, Meet, Drive Activity, and Apps Script
+// scopes are not included; use MissingScopesForConfig for the set
+// ScopesForConfig requests.
 // An empty granted list means the token did not record scopes; the result is
 // nil so callers do not treat "unknown" as "everything is missing".
 func MissingScopes(granted []string) []string {
