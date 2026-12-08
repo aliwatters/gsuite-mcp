@@ -373,14 +373,20 @@ func TestProvisionDryRunPlansConfirmation(t *testing.T) {
 	mock.Content = &scriptapi.Content{Files: []*scriptapi.File{{
 		Name: fileNameCode, Type: fileTypeServerJS, Source: "function old() {}",
 	}}}
-	resp := mustProvision(t, provision(t, mock, map[string]any{
+	args := map[string]any{
 		"account":   common.TestEmail,
 		"recipe":    recipeGmailNewsletterRetention,
 		"script_id": "script-id-123",
 		"dry_run":   true,
-	}))
+	}
+	resp := mustProvision(t, provision(t, mock, args))
 	if resp.Action != "dry_run" || resp.PlannedAction != "confirmation_required" || !resp.ConfirmationRequired {
 		t.Fatalf("response = %+v", resp)
+	}
+	args["confirm_update_active"] = true
+	resp = mustProvision(t, provision(t, mock, args))
+	if resp.Action != "dry_run" || resp.PlannedAction != "updated" || resp.ConfirmationRequired || !resp.ExistingCode {
+		t.Fatalf("response with confirmation = %+v", resp)
 	}
 	if len(mock.UpdateCalls) != 0 {
 		t.Fatal("dry run wrote")

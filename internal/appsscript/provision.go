@@ -85,13 +85,14 @@ func dryRun(ctx context.Context, srv AppsScriptService, account string, req reci
 	if decision.ErrResult != nil {
 		return decision.ErrResult, nil
 	}
-	resp.PlannedAction = decision.PlannedAction
-	resp.ConfirmationRequired = decision.NeedsConfirm
+	resp.PlannedAction = "updated"
 	resp.ExistingCode = decision.ExistingCode
 	resp.ChangedFiles = decision.Changes
 	resp.TriggerStatus = decision.Trigger.Status
 	resp.ProcessListError = decision.Trigger.Error
-	if decision.NeedsConfirm {
+	if decision.NeedsConfirm && !req.ConfirmUpdateActive {
+		resp.PlannedAction = "confirmation_required"
+		resp.ConfirmationRequired = true
 		resp.ConfirmationInstructions = confirmationInstructions
 	}
 	return common.MarshalToolResult(resp)
@@ -161,12 +162,11 @@ func updateProject(ctx context.Context, srv AppsScriptService, account string, r
 }
 
 type updateChoice struct {
-	NeedsConfirm  bool
-	ExistingCode  bool
-	PlannedAction string
-	Changes       []toolChange
-	Trigger       triggerInfo
-	ErrResult     *mcp.CallToolResult
+	NeedsConfirm bool
+	ExistingCode bool
+	Changes      []toolChange
+	Trigger      triggerInfo
+	ErrResult    *mcp.CallToolResult
 }
 
 func updateDecision(ctx context.Context, srv AppsScriptService, account, scriptID string, content *scriptapi.Content, plan assembledRecipe) updateChoice {
@@ -177,17 +177,11 @@ func updateDecision(ctx context.Context, srv AppsScriptService, account, scriptI
 	}
 	trigger := inspectTriggers(ctx, srv, account, scriptID)
 	hasCode := projectHasCode(content)
-	needs := hasCode || trigger.NeedsConfirm
-	planned := "updated"
-	if needs {
-		planned = "confirmation_required"
-	}
 	return updateChoice{
-		NeedsConfirm:  needs,
-		ExistingCode:  hasCode,
-		PlannedAction: planned,
-		Changes:       changes,
-		Trigger:       trigger,
+		NeedsConfirm: hasCode || trigger.NeedsConfirm,
+		ExistingCode: hasCode,
+		Changes:      changes,
+		Trigger:      trigger,
 	}
 }
 
