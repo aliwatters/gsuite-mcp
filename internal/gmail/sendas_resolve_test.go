@@ -796,7 +796,11 @@ func TestGmailSend_UndisclosedFromIsNotAMailbox(t *testing.T) {
 	if response["sender_status"] != SenderStatusUnknown || response["effective_from"] != "" {
 		t.Fatalf("omitted response = %#v", response)
 	}
-	if !strings.Contains(logs.String(), "Undisclosed senders:;") || !strings.Contains(logs.String(), "does not identify a mailbox") {
+	id, _ := response["id"].(string)
+	if id == "" ||
+		strings.Contains(logs.String(), fx.MockService.StoredFromOverride) ||
+		!strings.Contains(logs.String(), "stored From metadata for message "+id) ||
+		!strings.Contains(logs.String(), "does not identify a mailbox") {
 		t.Fatalf("log = %q", logs.String())
 	}
 

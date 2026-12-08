@@ -475,3 +475,26 @@ func TestGmailListSentAudit_InvalidDateFallsBackToInternalDate(t *testing.T) {
 		t.Fatalf("date fallback was not logged: %q", logs.String())
 	}
 }
+
+func TestGmailSentAuditMalformedHeaderLogs(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	const recipient = "private-recipient@example.test"
+	msg := auditMessage("sent1", "private-from@example.test <invalid>", recipient+" <invalid>", time.Now(), []string{"SENT"})
+	setMockHeader(msg, "Reply-To", "private-reply@example.test <invalid>")
+	fx.MockService.AddMessage(msg)
+	logs := captureLogs(t)
+
+	result := auditOK(t, fx.Deps, map[string]any{"message_id": msg.Id})
+	if !strings.Contains(fmt.Sprint(result["errors"]), "To header could not be counted") {
+		t.Fatalf("missing diagnostic: %#v", result["errors"])
+	}
+	logged := logs.String()
+	if !strings.Contains(logged, msg.Id) || !strings.Contains(logged, "To header") {
+		t.Errorf("missing log context: %q", logged)
+	}
+	for _, value := range []string{recipient, "private-from", "private-reply"} {
+		if strings.Contains(logged, value) {
+			t.Errorf("log included malformed header value %q: %q", value, logged)
+		}
+	}
+}

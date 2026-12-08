@@ -356,7 +356,7 @@ func buildSentAuditRecord(account string, msg *gmail.Message) (sentAuditRecord, 
 	}
 	count, err := sentToCount(msg)
 	if err != nil {
-		log.Printf("gmail: gmail_list_sent_audit To header for account %s message %s: %v", accountLabel(account), msg.Id, err)
+		log.Printf("gmail: gmail_list_sent_audit To header for account %s message %s is not a valid address list", accountLabel(account), msg.Id)
 		problems = append(problems, fmt.Sprintf("%s: To header could not be counted", msg.Id))
 	}
 	record.ToCount = count
