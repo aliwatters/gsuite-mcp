@@ -205,6 +205,9 @@ func ConfirmSentSender(ctx context.Context, reader GmailMessageReader, messageID
 		return receipt
 	}
 	msg, err := reader.GetMessage(ctx, messageID, "metadata")
+	if err == nil && (msg == nil || strings.TrimSpace(msg.Id) == "") {
+		err = errors.New("Gmail metadata response has no message id")
+	}
 	if err != nil {
 		log.Printf("gmail: %s metadata readback failed for account %s message %s: %v", receipt.Operation, accountLabel(receipt.Account), messageID, err)
 		receipt.ReadbackStatus = ReadbackStatusFailed
@@ -212,7 +215,7 @@ func ConfirmSentSender(ctx context.Context, reader GmailMessageReader, messageID
 		return receipt
 	}
 	receipt.ReadbackStatus = ReadbackStatusVerified
-	if receipt.ThreadID == "" && msg != nil && msg.ThreadId != "" {
+	if receipt.ThreadID == "" && msg.ThreadId != "" {
 		receipt.ThreadID = msg.ThreadId
 	}
 	return applyStoredFromMessage(receipt, "message", messageID, msg, sender)
