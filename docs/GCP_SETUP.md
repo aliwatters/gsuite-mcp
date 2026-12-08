@@ -118,7 +118,7 @@ This does NOT require Google verification for personal use with sensitive scopes
 
 ## Step 3: Enable the Required APIs
 
-gsuite-mcp uses 10 Google APIs for the default tool set. Enable all of them in your project. Chat, Meet, and Drive Activity are opt-in; enable those APIs only when you turn on the matching `features` flag.
+gsuite-mcp uses 10 Google APIs for the default tool set. Enable all of them in your project. Chat, Meet, Drive Activity, and Apps Script are opt-in; enable those APIs only when you turn on the matching `features` flag.
 
 ### Quick Method: Direct Links
 
@@ -171,22 +171,26 @@ gcloud services list --enabled --filter="config.name:(gmail OR calendar OR drive
 
 Search Console uses `https://www.googleapis.com/auth/webmasters`. After enabling the API, existing accounts need one `gsuite-mcp auth <email>` re-run so the consent screen can grant that scope.
 
-### Optional APIs (Chat, Meet, Drive Activity)
+### Optional APIs (Chat, Meet, Drive Activity, Apps Script)
 
-These APIs are not part of the default consent set. Enable one only after you set the matching flag in `~/.config/gsuite-mcp/config.json`, then run `gsuite-mcp auth you@example.com` and restart the MCP server.
+These APIs are not part of the default consent set. Enable one only after you set the matching flag in `~/.config/gsuite-mcp/config.json`, then run `gsuite-mcp auth user@example.com` and restart the MCP server.
 
 | Feature flag | API | Enable |
 |---|---|---|
 | `features.chat` | Google Chat API | [Enable](https://console.cloud.google.com/apis/library/chat.googleapis.com) |
 | `features.meet` | Google Meet API | [Enable](https://console.cloud.google.com/apis/library/meet.googleapis.com) |
 | `features.drive_activity` | Google Drive Activity API | [Enable](https://console.cloud.google.com/apis/library/driveactivity.googleapis.com) |
+| `features.apps_script` | Google Apps Script API | [Enable](https://console.cloud.google.com/apis/library/script.googleapis.com) |
 
 ```bash
 # Uncomment only the APIs whose feature flags you set.
 # gcloud services enable chat.googleapis.com
 # gcloud services enable meet.googleapis.com
 # gcloud services enable driveactivity.googleapis.com
+# gcloud services enable script.googleapis.com
 ```
+
+Apps Script also needs the per-account **Google Apps Script API** toggle at [Apps Script user settings](https://script.google.com/home/usersettings). `gsuite-mcp check` treats a 403 from that API as disabled access and names the Cloud API, that toggle, and `gsuite-mcp auth user@example.com` with `features.apps_script` set to true. The scopes are `https://www.googleapis.com/auth/script.projects` and `https://www.googleapis.com/auth/script.processes`. They are not added to the default consent set.
 
 `gsuite-mcp check` probes an optional API when its feature is enabled and reports stored tokens that are missing that feature's scopes. The Search Console probe runs with the other default APIs. A missing `webmasters` scope, a disabled Search Console API, and an expired token are reported as different failures.
 
@@ -400,7 +404,7 @@ gcloud services enable \
   searchconsole.googleapis.com
 
 # Optional, and only for the features you enable in config.json:
-# gcloud services enable chat.googleapis.com meet.googleapis.com driveactivity.googleapis.com
+# gcloud services enable chat.googleapis.com meet.googleapis.com driveactivity.googleapis.com script.googleapis.com
 ```
 
 ### Configure OAuth consent screen

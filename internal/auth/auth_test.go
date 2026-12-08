@@ -939,9 +939,17 @@ func TestOptionalFeatureScopeConstants(t *testing.T) {
 	if !slices.Equal(DriveActivityScopes, wantActivity) {
 		t.Fatalf("DriveActivityScopes = %#v", DriveActivityScopes)
 	}
+	wantScript := []string{
+		"https://www.googleapis.com/auth/script.projects",
+		"https://www.googleapis.com/auth/script.processes",
+	}
+	if !slices.Equal(AppsScriptScopes, wantScript) {
+		t.Fatalf("AppsScriptScopes = %#v", AppsScriptScopes)
+	}
 	if !slices.Equal(ScopesByService["chat"], ChatScopes) ||
 		!slices.Equal(ScopesByService["meet"], MeetScopes) ||
-		!slices.Equal(ScopesByService["driveactivity"], DriveActivityScopes) {
+		!slices.Equal(ScopesByService["driveactivity"], DriveActivityScopes) ||
+		!slices.Equal(ScopesByService["appsscript"], AppsScriptScopes) {
 		t.Fatal("ScopesByService opt-in entries drifted from the consent slices")
 	}
 }
@@ -962,7 +970,7 @@ func TestScopesForConfig(t *testing.T) {
 	if !slices.Equal(off, DefaultScopes) {
 		t.Fatal("explicit false features changed the consent set")
 	}
-	for _, scope := range slices.Concat(ChatScopes, MeetScopes, DriveActivityScopes) {
+	for _, scope := range slices.Concat(ChatScopes, MeetScopes, DriveActivityScopes, AppsScriptScopes) {
 		if slices.Contains(DefaultScopes, scope) {
 			t.Errorf("DefaultScopes includes opt-in scope %s", scope)
 		}
@@ -981,8 +989,19 @@ func TestScopesForConfig(t *testing.T) {
 	if !slices.Equal(chatOnly[len(DefaultScopes):], ChatScopes) {
 		t.Fatalf("chat consent suffix = %#v", chatOnly[len(DefaultScopes):])
 	}
-	if slices.Contains(chatOnly, MeetScopes[0]) || slices.Contains(chatOnly, DriveActivityScopes[0]) {
+	if slices.Contains(chatOnly, MeetScopes[0]) || slices.Contains(chatOnly, DriveActivityScopes[0]) || slices.Contains(chatOnly, AppsScriptScopes[0]) {
 		t.Fatal("chat flag pulled in an unrelated opt-in scope")
+	}
+
+	scriptOnly := ScopesForConfig(config.Config{Features: &config.Features{AppsScript: true}})
+	if !slices.Equal(scriptOnly[:len(DefaultScopes)], DefaultScopes) {
+		t.Fatal("apps script consent prefix is not DefaultScopes")
+	}
+	if !slices.Equal(scriptOnly[len(DefaultScopes):], AppsScriptScopes) {
+		t.Fatalf("apps script consent suffix = %#v", scriptOnly[len(DefaultScopes):])
+	}
+	if slices.Contains(scriptOnly, ChatScopes[0]) || slices.Contains(scriptOnly, MeetScopes[0]) || slices.Contains(scriptOnly, DriveActivityScopes[0]) {
+		t.Fatal("apps script flag pulled in an unrelated opt-in scope")
 	}
 
 	allFeatures := config.Config{Features: &config.Features{Chat: true, Meet: true, DriveActivity: true}}
@@ -990,6 +1009,15 @@ func TestScopesForConfig(t *testing.T) {
 	want := slices.Concat(DefaultScopes, ChatScopes, MeetScopes, DriveActivityScopes)
 	if !slices.Equal(all, want) {
 		t.Fatalf("ScopesForConfig = %#v, want %#v", all, want)
+	}
+	if slices.Contains(all, AppsScriptScopes[0]) {
+		t.Fatal("apps script scope included while features.apps_script is off")
+	}
+	allFourCfg := config.Config{Features: &config.Features{Chat: true, Meet: true, DriveActivity: true, AppsScript: true}}
+	allFour := ScopesForConfig(allFourCfg)
+	wantFour := slices.Concat(DefaultScopes, ChatScopes, MeetScopes, DriveActivityScopes, AppsScriptScopes)
+	if !slices.Equal(allFour, wantFour) {
+		t.Fatalf("ScopesForConfig with apps script = %#v, want %#v", allFour, wantFour)
 	}
 	missing := MissingScopesForConfig(slices.Clone(DefaultScopes), allFeatures)
 	if !slices.Equal(missing, OptionalScopes(allFeatures)) {
@@ -1024,7 +1052,7 @@ func TestLogMissingGrantedScopesIncludesEnabledFeatureScopes(t *testing.T) {
 	if !strings.Contains(logged, ChatScopes[0]) {
 		t.Fatalf("log omitted enabled chat scope: %s", logged)
 	}
-	if strings.Contains(logged, MeetScopes[0]) || strings.Contains(logged, DriveActivityScopes[0]) {
+	if strings.Contains(logged, MeetScopes[0]) || strings.Contains(logged, DriveActivityScopes[0]) || strings.Contains(logged, AppsScriptScopes[0]) {
 		t.Fatalf("log included a feature that is off: %s", logged)
 	}
 	if !strings.Contains(logged, "gsuite-mcp auth "+account) {

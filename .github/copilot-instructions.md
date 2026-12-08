@@ -20,7 +20,7 @@ alternative to Python-based Google Workspace integrations.
 | Language | Go 1.27.3+ |
 | MCP Framework | [mcp-go](https://github.com/mark3labs/mcp-go) by mark3labs |
 | Auth | OAuth2 via `golang.org/x/oauth2` with Google provider |
-| APIs | Gmail, Calendar, Docs, Drive, Tasks, Sheets, Slides, Forms, Contacts, Meet, Chat |
+| APIs | Gmail, Calendar, Docs, Drive, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Chat, Drive Activity, Apps Script |
 | Concurrency | `golang.org/x/sync/errgroup` for bounded parallel API calls |
 
 ## Project Layout
@@ -34,6 +34,7 @@ gsuite-mcp/
 │   ├── config/             # Configuration loading and credential discovery
 │   ├── calendar/           # Google Calendar tools
 │   ├── citation/           # [EXPERIMENTAL] Large-doc indexing and citation tools
+│   ├── appsscript/         # Apps Script provisioning tools (opt-in)
 │   ├── chat/               # Google Chat tools
 │   ├── contacts/           # Google Contacts tools
 │   ├── docs/               # Google Docs tools
@@ -41,6 +42,7 @@ gsuite-mcp/
 │   ├── driveactivity/      # Drive Activity tools
 │   ├── forms/              # Google Forms tools
 │   ├── gmail/              # Gmail tools
+│   ├── searchconsole/      # Google Search Console tools
 │   ├── meet/               # Google Meet tools
 │   ├── sheets/             # Google Sheets tools
 │   ├── slides/             # Google Slides tools
@@ -225,8 +227,9 @@ Scopes are documented in `internal/auth/auth.go` → `ScopesByService`:
 | Tasks     | `tasks`                                                        |
 | Contacts  | `contacts`                                                     |
 | Search Console | `webmasters` (not `webmasters.readonly`; sitemap submit writes) |
+| Apps Script (opt-in) | `script.projects`, `script.processes` |
 
-All scopes are requested together in one consent screen (`DefaultScopes` in auth.go). Chat, Meet, and Drive Activity stay opt-in. Existing accounts need one `gsuite-mcp auth <email>` re-run to grant `webmasters`.
+Default tools share one consent screen (`DefaultScopes` in auth.go). Chat, Meet, Drive Activity, and Apps Script stay opt-in through `OptionalScopes`. `DefaultScopes` does not include the script scopes. Existing accounts need one `gsuite-mcp auth <email>` re-run to grant `webmasters`. Apps Script accounts need that re-run only after `features.apps_script` is true.
 
 ### Common Google API Errors
 

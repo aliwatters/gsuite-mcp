@@ -6,7 +6,56 @@ required services, preview function, and live function. See the
 [Gmail newsletter retention recipe](recipes/gmail-newsletter-retention.md) for a
 worked example.
 
+## Provision from gsuite-mcp
+
+When `features.apps_script` is true, `appsscript_provision_recipe` creates a
+private standalone project, uploads the recipe and `appsscript.json`, and reads
+those files back. `account` is required and is never taken from the default
+account. Pass `dry_run: true` before the write. Omitting `script_id` always
+creates a new project. The tool does not search for an existing project by
+title, does not call `scripts.run`, and does not install a trigger.
+
+`scripts.run` needs an API executable deployment and a standard Cloud project
+shared by the script and the calling OAuth client. That is more setup than the
+editor handoff saves. The owner opens `editor_url`, runs the recipe preview,
+approves it, and runs the trigger installer once. Google's time-driven trigger
+runs the job. gsuite-mcp does not host the schedule.
+
+1. In `config.json`, set `features.apps_script` to true. Enable the
+   [Google Apps Script API](https://console.cloud.google.com/apis/library/script.googleapis.com)
+   in the GCP project, and enable the per-account **Google Apps Script API**
+   toggle at [Apps Script user settings](https://script.google.com/home/usersettings).
+   Run `gsuite-mcp auth user@example.com` and restart the server. A 403 from
+   these tools means one of those three steps is still missing.
+2. Call `appsscript_provision_recipe` with `account` set to `user@example.com`
+   and `recipe` set to `gmail-newsletter-retention`. Use the returned
+   `script_id` (docs use `script-id-123`) on any retry. If readback fails, the
+   error still includes `script_id` so the next call updates that project
+   instead of creating another one.
+3. Open the editor URL and confirm the Apps Script account. Set Script
+   Properties in the project. Run `previewNewsletterRetention`. It is
+   zero-mutation and reports per-rule counts. Stop until the owner approves
+   that preview. Only then set `DRY_RUN` to false, run the live function once,
+   and run `installDailyTrigger()` once.
+4. After the first scheduled interval, call `appsscript_list_executions` with
+   the same `account` and `script_id`, or open Apps Script **Executions**.
+   Confirm one completed `TIME_DRIVEN` run. `process_status` of `FAILED` is the
+   execution failure. To pause, run `removeTriggers()` in the editor or delete
+   the trigger in the Triggers UI, then confirm the trigger count is 0.
+
+A later call with the same `script_id` returns `action: "unchanged"` when the
+files already match and does not write. When the project has code, a
+time-driven or active execution, or the execution list cannot be read, the
+tool returns `confirmation_required` and does not write unless
+`confirm_update_active` is true. Pause the trigger before that overwrite.
+
+`appsscript_get_project` reads metadata, file hashes, and the manifest.
+`include_source` adds the file text. Both inspection tools are read-only.
+
 ## Set up the project
+
+Use these steps when `features.apps_script` is off, or when you paste the
+source yourself.
 
 1. Open [Apps Script](https://script.google.com/home) directly. Open the
    Google account menu in the top right and confirm the account that should own
@@ -51,18 +100,24 @@ worked example.
    [Execution logging](https://developers.google.com/apps-script/guides/logging)
 
 To pause a recipe, open **Triggers** as its creator and remove the recipe's
-trigger. Confirm the entry is gone and follow the recipe's recovery instructions
-for any affected records. To resume, repeat the preview and schedule checks.
+trigger, or run the recipe's `removeTriggers()` function. Confirm the entry is
+gone with `appsscript_list_executions` or the Executions page, and follow the
+recipe's recovery instructions for any affected records. To resume, repeat the
+preview and schedule checks.
 
 ## If the recipe uses the Apps Script API
 
-Projects installed and run from the editor can use the default Apps
-Script-managed Cloud project. API-based setup has additional requirements:
+`appsscript_provision_recipe` and `appsscript_list_executions` use the Apps
+Script API to upload source and to list runs. They still do not call
+`scripts.run`. Projects installed and run from the editor can use the default
+Apps Script-managed Cloud project. API-based setup has additional requirements:
 
 - Enable the **Google Apps Script API** in the calling application's Cloud
   project. In [Apps Script user settings](https://script.google.com/home/usersettings),
   confirm the intended account and enable **Google Apps Script API** for that
-  account if it has approved the access.
+  account. Re-authenticate with `gsuite-mcp auth user@example.com` after
+  `features.apps_script` is true. The requested scopes are `script.projects`
+  and `script.processes`.
 - In **Google Auth Platform → Audience**, check the OAuth user type and publishing
   status. If the app is **External** and in **Testing**, confirm the intended
   account is a test user. Grant only the scopes the recipe needs. Reauthorize the

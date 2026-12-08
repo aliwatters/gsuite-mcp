@@ -2,9 +2,11 @@
  * Google-hosted Gmail newsletter retention template.
  *
  * Paste this file into a private Apps Script project owned by the mailbox
- * that will be cleaned. Google’s daily trigger runs it. gsuite-mcp does not
- * host the schedule, does not call the Apps Script API, and does not gain
- * new OAuth scopes.
+ * that will be cleaned, or provision that project with
+ * appsscript_provision_recipe when features.apps_script is enabled.
+ * Google’s daily trigger runs it. gsuite-mcp does not host the schedule
+ * and does not install the trigger. script.projects and script.processes
+ * are requested only when features.apps_script is on.
  *
  * Safety:
  * - DRY_RUN defaults to true. previewNewsletterRetention() always forces

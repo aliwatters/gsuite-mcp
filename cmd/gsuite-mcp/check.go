@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/aliwatters/gsuite-mcp/internal/appsscript"
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"google.golang.org/api/calendar/v3"
@@ -21,6 +22,7 @@ import (
 	meetapi "google.golang.org/api/meet/v2"
 	"google.golang.org/api/option"
 	"google.golang.org/api/people/v1"
+	scriptapi "google.golang.org/api/script/v1"
 	searchconsole "google.golang.org/api/searchconsole/v1"
 	"google.golang.org/api/sheets/v4"
 	"google.golang.org/api/tasks/v1"
@@ -34,6 +36,7 @@ const (
 	checkExitConfigError = 2 // configuration error (missing client_secret.json, etc.)
 
 	searchConsoleAPIID = "searchconsole.googleapis.com"
+	appsScriptAPIID    = "script.googleapis.com"
 )
 
 const (
@@ -269,6 +272,21 @@ func runCheck() {
 							fmt.Printf("  ✗ %s — %v\n", check.name, apiErr)
 						}
 					}
+				} else if check.apiID == appsScriptAPIID && (isProbeAuthExpired(apiErr) || isAPIDisabled(apiErr) || isForbidden(apiErr)) {
+					if isProbeAuthExpired(apiErr) {
+						res.Error = fmt.Sprintf("authentication expired or revoked — run '%s auth %s'", serverName, email)
+					} else {
+						res.Error = appsscript.AccessGuidance(email)
+						if isAPIDisabled(apiErr) && projectNumber != "" {
+							res.HelpURL = apiEnableURL(check.apiID, projectNumber)
+						}
+					}
+					if !jsonMode {
+						fmt.Printf("  ✗ %s — %s\n", check.name, res.Error)
+						if res.HelpURL != "" {
+							fmt.Printf("    Enable at: %s\n", res.HelpURL)
+						}
+					}
 				} else if isAPIDisabled(apiErr) {
 					res.Error = "API not enabled"
 					if projectNumber != "" {
@@ -482,8 +500,8 @@ func optionalScopeCheck(email string, cfg config.Config) (checkAPIResult, bool) 
 }
 
 // buildAPIChecks returns the list of API checks to perform.
-// Search Console is always probed. Chat, Meet, and Drive Activity probes are
-// included only when that feature is enabled.
+// Search Console is always probed. Chat, Meet, Drive Activity, and Apps Script
+// probes are included only when that feature is enabled.
 func buildAPIChecks(cfg config.Config) []apiCheck {
 	checks := []apiCheck{
 		makeAPICheck("Gmail API", "gmail.googleapis.com",
@@ -593,7 +611,39 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 				return err
 			}, false))
 	}
+	if cfg.Features.AppsScript {
+		checks = append(checks, apiCheck{
+			name:      "Google Apps Script API",
+			apiID:     appsScriptAPIID,
+			checkFunc: appsScriptProbe,
+		})
+	}
 	return checks
+}
+
+// appsScriptProbe treats a 404 or 400 for a synthetic project id as success:
+// the API answered, and the id is not a real project. A disabled API or a
+// missing per-account toggle returns 403.
+func appsScriptProbe(ctx context.Context, client *http.Client) error {
+	srv, err := scriptapi.NewService(ctx, option.WithHTTPClient(client))
+	if err != nil {
+		return fmt.Errorf("creating Google Apps Script API service: %w", err)
+	}
+	_, err = srv.Projects.Get("gsuitemcpapicheck000000000000000").Context(ctx).Do()
+	if err == nil || isNotFound(err) || isBadRequest(err) {
+		return nil
+	}
+	return fmt.Errorf("Google Apps Script API probe: %w", err)
+}
+
+func isForbidden(err error) bool {
+	apiErr, ok := errors.AsType[*googleapi.Error](err)
+	return ok && apiErr.Code == http.StatusForbidden
+}
+
+func isBadRequest(err error) bool {
+	apiErr, ok := errors.AsType[*googleapi.Error](err)
+	return ok && apiErr.Code == http.StatusBadRequest
 }
 
 // isNotFound checks if an error is a 404 Not Found response.
