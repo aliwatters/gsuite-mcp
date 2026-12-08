@@ -5,15 +5,16 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/people/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // === Phase 1: Read Operations ===
 
 // TestableContactsList is the testable version of handleContactsList.
-func TestableContactsList(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsList(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -23,14 +24,14 @@ func TestableContactsList(ctx context.Context, request mcp.CallToolRequest, deps
 
 	// Person fields
 	personFields := DefaultPersonFields
-	if pf, ok := request.GetArguments()["person_fields"].(string); ok && pf != "" {
+	if pf, ok := common.Args(request)["person_fields"].(string); ok && pf != "" {
 		personFields = pf
 	}
 	opts.PersonFields = personFields
 
 	// Page size (default 100, max 1000)
 	pageSize := int32(common.ContactsDefaultPageSize)
-	if ps, ok := request.GetArguments()["page_size"].(float64); ok && ps > 0 {
+	if ps, ok := common.Args(request)["page_size"].(float64); ok && ps > 0 {
 		pageSize = int32(ps)
 		if pageSize > common.ContactsMaxPageSize {
 			pageSize = common.ContactsMaxPageSize
@@ -39,18 +40,18 @@ func TestableContactsList(ctx context.Context, request mcp.CallToolRequest, deps
 	opts.PageSize = pageSize
 
 	// Page token for pagination
-	if pageToken, ok := request.GetArguments()["page_token"].(string); ok && pageToken != "" {
+	if pageToken, ok := common.Args(request)["page_token"].(string); ok && pageToken != "" {
 		opts.PageToken = pageToken
 	}
 
 	// Sort order
-	if sortOrder, ok := request.GetArguments()["sort_order"].(string); ok && sortOrder != "" {
+	if sortOrder, ok := common.Args(request)["sort_order"].(string); ok && sortOrder != "" {
 		opts.SortOrder = sortOrder
 	}
 
 	resp, err := srv.ListContacts(ctx, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	contacts := make([]map[string]any, 0, len(resp.Connections))
@@ -69,13 +70,13 @@ func TestableContactsList(ctx context.Context, request mcp.CallToolRequest, deps
 }
 
 // TestableContactsGet is the testable version of handleContactsGet.
-func TestableContactsGet(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsGet(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	resourceName, errResult := common.RequireStringArg(request.GetArguments(), "resource_name")
+	resourceName, errResult := common.RequireStringArg(common.Args(request), "resource_name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -84,7 +85,7 @@ func TestableContactsGet(ctx context.Context, request mcp.CallToolRequest, deps 
 
 	// Person fields
 	personFields := DefaultPersonFields
-	if pf, ok := request.GetArguments()["person_fields"].(string); ok && pf != "" {
+	if pf, ok := common.Args(request)["person_fields"].(string); ok && pf != "" {
 		personFields = pf
 	}
 
@@ -94,7 +95,7 @@ func TestableContactsGet(ctx context.Context, request mcp.CallToolRequest, deps 
 
 	person, err := srv.GetContact(ctx, resourceName, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := formatContactFull(person)
@@ -103,13 +104,13 @@ func TestableContactsGet(ctx context.Context, request mcp.CallToolRequest, deps 
 }
 
 // TestableContactsSearch is the testable version of handleContactsSearch.
-func TestableContactsSearch(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsSearch(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	query, errResult := common.RequireStringArg(request.GetArguments(), "query")
+	query, errResult := common.RequireStringArg(common.Args(request), "query")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -118,14 +119,14 @@ func TestableContactsSearch(ctx context.Context, request mcp.CallToolRequest, de
 
 	// Read mask (default person fields)
 	readMask := DefaultPersonFields
-	if rm, ok := request.GetArguments()["read_mask"].(string); ok && rm != "" {
+	if rm, ok := common.Args(request)["read_mask"].(string); ok && rm != "" {
 		readMask = rm
 	}
 	opts.ReadMask = readMask
 
 	// Page size (default 30, max 30 for search)
 	pageSize := int32(common.ContactsSearchDefaultPageSize)
-	if ps, ok := request.GetArguments()["page_size"].(float64); ok && ps > 0 {
+	if ps, ok := common.Args(request)["page_size"].(float64); ok && ps > 0 {
 		pageSize = int32(ps)
 		if pageSize > common.ContactsSearchMaxPageSize {
 			pageSize = common.ContactsSearchMaxPageSize
@@ -135,7 +136,7 @@ func TestableContactsSearch(ctx context.Context, request mcp.CallToolRequest, de
 
 	resp, err := srv.SearchContacts(ctx, query, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	contacts := make([]map[string]any, 0)
@@ -158,7 +159,7 @@ func TestableContactsSearch(ctx context.Context, request mcp.CallToolRequest, de
 // === Phase 2: Write Operations ===
 
 // TestableContactsCreate is the testable version of handleContactsCreate.
-func TestableContactsCreate(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsCreate(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -167,42 +168,42 @@ func TestableContactsCreate(ctx context.Context, request mcp.CallToolRequest, de
 	person := &people.Person{}
 
 	// Names (given_name is required)
-	givenName, errResult := common.RequireStringArg(request.GetArguments(), "given_name")
+	givenName, errResult := common.RequireStringArg(common.Args(request), "given_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 	person.Names = []*people.Name{{GivenName: givenName}}
-	if familyName, ok := request.GetArguments()["family_name"].(string); ok && familyName != "" {
+	if familyName, ok := common.Args(request)["family_name"].(string); ok && familyName != "" {
 		person.Names[0].FamilyName = familyName
 	}
 
 	// Email addresses
-	if emails := parseEmailsFromRequest(request.GetArguments()); emails != nil {
+	if emails := parseEmailsFromRequest(common.Args(request)); emails != nil {
 		person.EmailAddresses = emails
 	}
 
 	// Phone numbers
-	if phones := parsePhonesFromRequest(request.GetArguments()); phones != nil {
+	if phones := parsePhonesFromRequest(common.Args(request)); phones != nil {
 		person.PhoneNumbers = phones
 	}
 
 	// Organization
-	if company, ok := request.GetArguments()["company"].(string); ok && company != "" {
+	if company, ok := common.Args(request)["company"].(string); ok && company != "" {
 		org := &people.Organization{Name: company}
-		if title, ok := request.GetArguments()["job_title"].(string); ok {
+		if title, ok := common.Args(request)["job_title"].(string); ok {
 			org.Title = title
 		}
 		person.Organizations = []*people.Organization{org}
 	}
 
 	// Notes/biography
-	if notes, ok := request.GetArguments()["notes"].(string); ok && notes != "" {
+	if notes, ok := common.Args(request)["notes"].(string); ok && notes != "" {
 		person.Biographies = []*people.Biography{{Value: notes}}
 	}
 
 	created, err := srv.CreateContact(ctx, person)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := formatContactFull(created)
@@ -212,13 +213,13 @@ func TestableContactsCreate(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableContactsUpdate is the testable version of handleContactsUpdate.
-func TestableContactsUpdate(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsUpdate(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	resourceName, errResult := common.RequireStringArg(request.GetArguments(), "resource_name")
+	resourceName, errResult := common.RequireStringArg(common.Args(request), "resource_name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -227,17 +228,17 @@ func TestableContactsUpdate(ctx context.Context, request mcp.CallToolRequest, de
 
 	existing, err := srv.GetContact(ctx, resourceName, &GetContactOptions{PersonFields: DefaultPersonFields})
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to get contact: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to get contact: %v", err)), nil
 	}
 
-	updateFields := applyContactUpdates(existing, request.GetArguments())
+	updateFields := applyContactUpdates(existing, common.Args(request))
 	if len(updateFields) == 0 {
-		return mcp.NewToolResultError("No fields to update - provide at least one field to modify"), nil
+		return common.NewToolResultError("No fields to update - provide at least one field to modify"), nil
 	}
 
 	updated, err := srv.UpdateContact(ctx, resourceName, existing, strings.Join(updateFields, ","))
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := formatContactFull(updated)
@@ -247,13 +248,13 @@ func TestableContactsUpdate(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableContactsDelete is the testable version of handleContactsDelete.
-func TestableContactsDelete(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsDelete(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	resourceName, errResult := common.RequireStringArg(request.GetArguments(), "resource_name")
+	resourceName, errResult := common.RequireStringArg(common.Args(request), "resource_name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -262,7 +263,7 @@ func TestableContactsDelete(ctx context.Context, request mcp.CallToolRequest, de
 
 	err := srv.DeleteContact(ctx, resourceName)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -277,7 +278,7 @@ func TestableContactsDelete(ctx context.Context, request mcp.CallToolRequest, de
 // === Phase 3: Contact Groups ===
 
 // TestableContactsListGroups is the testable version of handleContactsListGroups.
-func TestableContactsListGroups(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsListGroups(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -287,24 +288,24 @@ func TestableContactsListGroups(ctx context.Context, request mcp.CallToolRequest
 
 	// Group fields
 	groupFields := DefaultGroupFields
-	if gf, ok := request.GetArguments()["group_fields"].(string); ok && gf != "" {
+	if gf, ok := common.Args(request)["group_fields"].(string); ok && gf != "" {
 		groupFields = gf
 	}
 	opts.GroupFields = groupFields
 
 	// Page size
-	if pageSize, ok := request.GetArguments()["page_size"].(float64); ok && pageSize > 0 {
+	if pageSize, ok := common.Args(request)["page_size"].(float64); ok && pageSize > 0 {
 		opts.PageSize = int32(pageSize)
 	}
 
 	// Page token
-	if pageToken, ok := request.GetArguments()["page_token"].(string); ok && pageToken != "" {
+	if pageToken, ok := common.Args(request)["page_token"].(string); ok && pageToken != "" {
 		opts.PageToken = pageToken
 	}
 
 	resp, err := srv.ListContactGroups(ctx, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	groups := make([]map[string]any, 0)
@@ -325,13 +326,13 @@ func TestableContactsListGroups(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableContactsGetGroup is the testable version of handleContactsGetGroup.
-func TestableContactsGetGroup(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsGetGroup(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	resourceName, errResult := common.RequireStringArg(request.GetArguments(), "resource_name")
+	resourceName, errResult := common.RequireStringArg(common.Args(request), "resource_name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -342,19 +343,19 @@ func TestableContactsGetGroup(ctx context.Context, request mcp.CallToolRequest, 
 
 	// Group fields
 	groupFields := DefaultGroupFields + ",memberResourceNames"
-	if gf, ok := request.GetArguments()["group_fields"].(string); ok && gf != "" {
+	if gf, ok := common.Args(request)["group_fields"].(string); ok && gf != "" {
 		groupFields = gf
 	}
 	opts.GroupFields = groupFields
 
 	// Max members
-	if maxMembers, ok := request.GetArguments()["max_members"].(float64); ok && maxMembers > 0 {
+	if maxMembers, ok := common.Args(request)["max_members"].(float64); ok && maxMembers > 0 {
 		opts.MaxMembers = int32(maxMembers)
 	}
 
 	group, err := srv.GetContactGroup(ctx, resourceName, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := formatContactGroupFull(group)
@@ -363,20 +364,20 @@ func TestableContactsGetGroup(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableContactsCreateGroup is the testable version of handleContactsCreateGroup.
-func TestableContactsCreateGroup(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsCreateGroup(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	name, errResult := common.RequireStringArg(request.GetArguments(), "name")
+	name, errResult := common.RequireStringArg(common.Args(request), "name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	group, err := srv.CreateContactGroup(ctx, name)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := formatContactGroup(group)
@@ -386,18 +387,18 @@ func TestableContactsCreateGroup(ctx context.Context, request mcp.CallToolReques
 }
 
 // TestableContactsUpdateGroup is the testable version of handleContactsUpdateGroup.
-func TestableContactsUpdateGroup(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsUpdateGroup(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	resourceName, errResult := common.RequireStringArg(request.GetArguments(), "resource_name")
+	resourceName, errResult := common.RequireStringArg(common.Args(request), "resource_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	name, errResult := common.RequireStringArg(request.GetArguments(), "name")
+	name, errResult := common.RequireStringArg(common.Args(request), "name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -406,7 +407,7 @@ func TestableContactsUpdateGroup(ctx context.Context, request mcp.CallToolReques
 
 	group, err := srv.UpdateContactGroup(ctx, resourceName, name)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := formatContactGroup(group)
@@ -416,13 +417,13 @@ func TestableContactsUpdateGroup(ctx context.Context, request mcp.CallToolReques
 }
 
 // TestableContactsDeleteGroup is the testable version of handleContactsDeleteGroup.
-func TestableContactsDeleteGroup(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsDeleteGroup(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	resourceName, errResult := common.RequireStringArg(request.GetArguments(), "resource_name")
+	resourceName, errResult := common.RequireStringArg(common.Args(request), "resource_name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -431,7 +432,7 @@ func TestableContactsDeleteGroup(ctx context.Context, request mcp.CallToolReques
 
 	err := srv.DeleteContactGroup(ctx, resourceName)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -444,13 +445,13 @@ func TestableContactsDeleteGroup(ctx context.Context, request mcp.CallToolReques
 }
 
 // TestableContactsModifyGroupMembers is the testable version of handleContactsModifyGroupMembers.
-func TestableContactsModifyGroupMembers(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableContactsModifyGroupMembers(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveContactsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	resourceName, errResult := common.RequireStringArg(request.GetArguments(), "resource_name")
+	resourceName, errResult := common.RequireStringArg(common.Args(request), "resource_name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -460,7 +461,7 @@ func TestableContactsModifyGroupMembers(ctx context.Context, request mcp.CallToo
 	var addMembers, removeMembers []string
 
 	// Add members
-	if addRaw, ok := request.GetArguments()["add_members"].([]any); ok && len(addRaw) > 0 {
+	if addRaw, ok := common.Args(request)["add_members"].([]any); ok && len(addRaw) > 0 {
 		addMembers = make([]string, 0, len(addRaw))
 		for _, m := range addRaw {
 			if memberStr, ok := m.(string); ok {
@@ -470,7 +471,7 @@ func TestableContactsModifyGroupMembers(ctx context.Context, request mcp.CallToo
 	}
 
 	// Remove members
-	if removeRaw, ok := request.GetArguments()["remove_members"].([]any); ok && len(removeRaw) > 0 {
+	if removeRaw, ok := common.Args(request)["remove_members"].([]any); ok && len(removeRaw) > 0 {
 		removeMembers = make([]string, 0, len(removeRaw))
 		for _, m := range removeRaw {
 			if memberStr, ok := m.(string); ok {
@@ -480,12 +481,12 @@ func TestableContactsModifyGroupMembers(ctx context.Context, request mcp.CallToo
 	}
 
 	if len(addMembers) == 0 && len(removeMembers) == 0 {
-		return mcp.NewToolResultError("Either add_members or remove_members must be provided"), nil
+		return common.NewToolResultError("Either add_members or remove_members must be provided"), nil
 	}
 
 	resp, err := srv.ModifyContactGroupMembers(ctx, resourceName, addMembers, removeMembers)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("People API error: %v", err)), nil
 	}
 
 	result := map[string]any{

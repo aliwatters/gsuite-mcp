@@ -11,13 +11,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/calendar"
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/aliwatters/gsuite-mcp/internal/drive"
 	"github.com/aliwatters/gsuite-mcp/internal/gmail"
 	"github.com/aliwatters/gsuite-mcp/internal/tasks"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // testAccount is the email address loaded from E2E_TEST_ACCOUNT.
@@ -109,7 +110,7 @@ func (f *e2eServiceFactory[S]) CreateService(ctx context.Context, email string) 
 // newE2EDeps creates HandlerDeps that use real auth for E2E tests.
 func newE2EDeps[S any](constructor common.ServiceConstructor[S]) *common.HandlerDeps[S] {
 	return &common.HandlerDeps[S]{
-		EmailResolver: func(request mcp.CallToolRequest) (string, error) {
+		EmailResolver: func(request *mcp.CallToolRequest) (string, error) {
 			// Always resolve to the test account
 			return testAccount, nil
 		},
@@ -138,7 +139,7 @@ func tasksDeps() *tasks.TasksHandlerDeps {
 }
 
 // makeRequest creates an MCP CallToolRequest with the given arguments.
-func makeRequest(args map[string]any) mcp.CallToolRequest {
+func makeRequest(args map[string]any) *mcp.CallToolRequest {
 	return common.CreateMCPRequest(args)
 }
 
@@ -162,7 +163,7 @@ func call(t *testing.T, result *mcp.CallToolResult, err error) callResult {
 	cr := callResult{IsError: result.IsError}
 
 	if len(result.Content) > 0 {
-		if tc, ok := result.Content[0].(mcp.TextContent); ok {
+		if tc, ok := result.Content[0].(*mcp.TextContent); ok {
 			cr.Text = tc.Text
 			// Try to parse as JSON
 			var data map[string]any

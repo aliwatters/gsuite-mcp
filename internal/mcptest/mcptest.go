@@ -4,6 +4,8 @@
 package mcptest
 
 import (
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/appsscript"
 	"github.com/aliwatters/gsuite-mcp/internal/calendar"
 	"github.com/aliwatters/gsuite-mcp/internal/chat"
@@ -19,7 +21,6 @@ import (
 	"github.com/aliwatters/gsuite-mcp/internal/sheets"
 	"github.com/aliwatters/gsuite-mcp/internal/slides"
 	"github.com/aliwatters/gsuite-mcp/internal/tasks"
-	"github.com/mark3labs/mcp-go/server"
 )
 
 const (
@@ -73,14 +74,14 @@ func sumCounts(counts map[string]int) int {
 // Chat, Meet, Drive Activity, and Apps Script are not registered.
 // No auth manager or credentials are needed — tools are registered
 // but will return auth errors when called without credentials.
-func NewTestServer() *server.MCPServer {
+func NewTestServer() *mcp.Server {
 	return NewTestServerWithFeatures(config.Features{})
 }
 
 // NewTestServerWithFeatures creates a test server and registers Chat, Meet,
 // Drive Activity, and Apps Script tools only for the flags that are true.
-func NewTestServerWithFeatures(features config.Features) *server.MCPServer {
-	s := server.NewMCPServer(ServerName, ServerVersion)
+func NewTestServerWithFeatures(features config.Features) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: ServerName, Version: ServerVersion}, nil)
 
 	gmail.RegisterTools(s)
 	calendar.RegisterTools(s)

@@ -7,10 +7,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/api/googleapi"
+
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
-	"google.golang.org/api/googleapi"
 )
 
 // TestSendAsResolvesAccountOnce proves each send-as handler resolves the default
@@ -22,7 +23,7 @@ func TestSendAsResolvesAccountOnce(t *testing.T) {
 		Errors: []googleapi.ErrorItem{{Reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT"}},
 	}
 	args := map[string]any{"send_as_email": "alias@example.com"}
-	handlers := map[string]func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error){
+	handlers := map[string]func(context.Context, *mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error){
 		"list":   TestableGmailListSendAs,
 		"get":    TestableGmailGetSendAs,
 		"create": TestableGmailCreateSendAs,
@@ -39,7 +40,7 @@ func TestSendAsResolvesAccountOnce(t *testing.T) {
 			var calls atomic.Int32
 			var created []string
 			deps := &GmailHandlerDeps{
-				EmailResolver: func(mcp.CallToolRequest) (string, error) {
+				EmailResolver: func(*mcp.CallToolRequest) (string, error) {
 					// The default account changes after the first resolution.
 					if calls.Add(1) == 1 {
 						return "first@example.com", nil

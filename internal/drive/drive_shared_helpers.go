@@ -7,9 +7,10 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // validMimeType matches standard MIME type patterns (e.g. "application/pdf", "image/").
@@ -24,10 +25,10 @@ var googleWorkspaceExportMIME = map[string]string{
 
 // extractRequiredFileID extracts, validates, and normalizes the file_id parameter.
 // Returns the cleaned ID or an error result if missing.
-func extractRequiredFileID(request mcp.CallToolRequest) (string, *mcp.CallToolResult) {
-	fileID := common.ParseStringArg(request.GetArguments(), "file_id", "")
+func extractRequiredFileID(request *mcp.CallToolRequest) (string, *mcp.CallToolResult) {
+	fileID := common.ParseStringArg(common.Args(request), "file_id", "")
 	if fileID == "" {
-		return "", mcp.NewToolResultError("file_id parameter is required")
+		return "", common.NewToolResultError("file_id parameter is required")
 	}
 	return common.ExtractGoogleResourceID(fileID), nil
 }
@@ -52,25 +53,25 @@ func openDriveContent(ctx context.Context, srv DriveService, fileID string, file
 	if strings.HasPrefix(file.MimeType, "application/vnd.google-apps.") {
 		exportMimeType, ok := googleWorkspaceExportMIME[file.MimeType]
 		if !ok {
-			return nil, "", mcp.NewToolResultError(fmt.Sprintf("Cannot download Google Workspace file of type: %s", file.MimeType))
+			return nil, "", common.NewToolResultError(fmt.Sprintf("Cannot download Google Workspace file of type: %s", file.MimeType))
 		}
 
 		body, err := srv.ExportFile(ctx, fileID, exportMimeType)
 		if err != nil {
-			return nil, "", mcp.NewToolResultError(fmt.Sprintf("Drive API error exporting file: %v", err))
+			return nil, "", common.NewToolResultError(fmt.Sprintf("Drive API error exporting file: %v", err))
 		}
 		if body == nil {
-			return nil, "", mcp.NewToolResultError("Drive API error exporting file: empty response body")
+			return nil, "", common.NewToolResultError("Drive API error exporting file: empty response body")
 		}
 		return body, exportMimeType, nil
 	}
 
 	body, err := srv.DownloadFile(ctx, fileID)
 	if err != nil {
-		return nil, "", mcp.NewToolResultError(fmt.Sprintf("Drive API error downloading file: %v", err))
+		return nil, "", common.NewToolResultError(fmt.Sprintf("Drive API error downloading file: %v", err))
 	}
 	if body == nil {
-		return nil, "", mcp.NewToolResultError("Drive API error downloading file: empty response body")
+		return nil, "", common.NewToolResultError("Drive API error downloading file: empty response body")
 	}
 	return body, "", nil
 }
@@ -87,7 +88,7 @@ func downloadFileContent(ctx context.Context, srv DriveService, fileID string, f
 
 	content, err := readLimited(body)
 	if err != nil {
-		return nil, "", mcp.NewToolResultError(fmt.Sprintf("Error reading file content: %v", err))
+		return nil, "", common.NewToolResultError(fmt.Sprintf("Error reading file content: %v", err))
 	}
 	return content, exportMimeType, nil
 }

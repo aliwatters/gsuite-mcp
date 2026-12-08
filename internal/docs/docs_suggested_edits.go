@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // suggestedEdit represents a single suggested edit found in the document.
@@ -94,7 +95,7 @@ func collectParagraphSuggestions(para *docs.Paragraph, edits []map[string]any) [
 }
 
 // TestableDocsGetSuggestedEdits retrieves all suggested edits in a document.
-func TestableDocsGetSuggestedEdits(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsGetSuggestedEdits(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -107,7 +108,7 @@ func TestableDocsGetSuggestedEdits(ctx context.Context, request mcp.CallToolRequ
 
 	doc, err := srv.GetDocumentWithSuggestions(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	edits := collectSuggestedEdits(doc)

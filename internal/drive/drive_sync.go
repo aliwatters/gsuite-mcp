@@ -24,10 +24,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/googleapi"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 const driveSyncDirDescription = `Sync a local directory with one Drive folder in an explicit direction. "up" treats the local directory as the source of truth and creates, updates, or server-side moves files in Drive. "down" treats the Drive folder as the source of truth and creates or updates local files. Direction is required; there is no bidirectional sync.
@@ -198,8 +199,8 @@ type syncEngine struct {
 type none struct{}
 
 // TestableDriveSyncDir syncs a local directory and a Drive folder in one direction.
-func TestableDriveSyncDir(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
-	args := request.GetArguments()
+func TestableDriveSyncDir(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+	args := common.Args(request)
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -209,7 +210,7 @@ func TestableDriveSyncDir(ctx context.Context, request mcp.CallToolRequest, deps
 	}
 	root, err := inspectLocalRoot(req.localDir, req.direction)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	req.localDir = root
 
@@ -231,23 +232,23 @@ func (e *syncEngine) run() (*syncOutcome, *mcp.CallToolResult) {
 	})
 	if err != nil {
 		log.Printf("drive: sync folder lookup %q failed: %v", e.req.folderID, err)
-		return nil, mcp.NewToolResultError(fmt.Sprintf("Drive folder %q: %v", e.req.folderID, err))
+		return nil, common.NewToolResultError(fmt.Sprintf("Drive folder %q: %v", e.req.folderID, err))
 	}
 	if folder.Trashed {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("drive_folder_id %q is in the trash", e.req.folderID))
+		return nil, common.NewToolResultError(fmt.Sprintf("drive_folder_id %q is in the trash", e.req.folderID))
 	}
 	if folder.MimeType != driveFolderMIME {
 		got := folder.MimeType
 		if got == "" {
 			got = "unknown type"
 		}
-		return nil, mcp.NewToolResultError(fmt.Sprintf("drive_folder_id %q is %s, not a folder", e.req.folderID, got))
+		return nil, common.NewToolResultError(fmt.Sprintf("drive_folder_id %q is %s, not a folder", e.req.folderID, got))
 	}
 
 	tree, err := listRemoteTree(e.ctx, e.srv, e.req.folderID)
 	if err != nil {
 		log.Printf("drive: sync list %q failed: %v", e.req.folderID, err)
-		return nil, mcp.NewToolResultError(err.Error())
+		return nil, common.NewToolResultError(err.Error())
 	}
 	for _, note := range tree.warnings {
 		e.rec.warn(note.rel, note.msg)
@@ -256,7 +257,7 @@ func (e *syncEngine) run() (*syncOutcome, *mcp.CallToolResult) {
 	local, err := walkLocal(e.req.localDir)
 	if err != nil {
 		log.Printf("drive: sync walk %q failed: %v", e.req.localDir, err)
-		return nil, mcp.NewToolResultError(err.Error())
+		return nil, common.NewToolResultError(err.Error())
 	}
 	for _, note := range local.warnings {
 		e.rec.warn(note.rel, note.msg)
@@ -270,13 +271,13 @@ func (e *syncEngine) run() (*syncOutcome, *mcp.CallToolResult) {
 		plan = e.planUp(tree, local)
 		if err := e.executeUp(plan); err != nil {
 			log.Printf("drive: sync up %q failed: %v", e.req.localDir, err)
-			return nil, mcp.NewToolResultError(err.Error())
+			return nil, common.NewToolResultError(err.Error())
 		}
 	} else {
 		plan = e.planDown(tree, local)
 		if err := e.executeDown(plan); err != nil {
 			log.Printf("drive: sync down %q failed: %v", e.req.localDir, err)
-			return nil, mcp.NewToolResultError(err.Error())
+			return nil, common.NewToolResultError(err.Error())
 		}
 	}
 	return e.outcome(), nil
@@ -297,7 +298,7 @@ func parseSyncRequest(args map[string]any) (syncRequest, *mcp.CallToolResult) {
 	}
 	folderID, err := extractDriveFolderID(rawFolder)
 	if err != nil {
-		return syncRequest{}, mcp.NewToolResultError(err.Error())
+		return syncRequest{}, common.NewToolResultError(err.Error())
 	}
 	include, errResult := parseStringList(args, "include")
 	if errResult != nil {
@@ -334,17 +335,17 @@ func parseSyncRequest(args map[string]any) (syncRequest, *mcp.CallToolResult) {
 func requireDirection(args map[string]any) (string, *mcp.CallToolResult) {
 	raw, present := args["direction"]
 	if !present || raw == nil {
-		return "", mcp.NewToolResultError("direction parameter is required")
+		return "", common.NewToolResultError("direction parameter is required")
 	}
 	if s, ok := raw.(string); ok && strings.TrimSpace(s) == "" {
-		return "", mcp.NewToolResultError("direction parameter is required")
+		return "", common.NewToolResultError("direction parameter is required")
 	}
 	direction, errResult := common.ParseEnumArg(args, "direction", "", "up", "down")
 	if errResult != nil {
 		return "", errResult
 	}
 	if direction == "" {
-		return "", mcp.NewToolResultError("direction parameter is required")
+		return "", common.NewToolResultError("direction parameter is required")
 	}
 	return direction, nil
 }
@@ -356,7 +357,7 @@ func parseOptionalBool(args map[string]any, key string, def bool) (bool, *mcp.Ca
 	}
 	b, ok := raw.(bool)
 	if !ok {
-		return false, mcp.NewToolResultError(fmt.Sprintf("%s: expected a boolean, got %T", key, raw))
+		return false, common.NewToolResultError(fmt.Sprintf("%s: expected a boolean, got %T", key, raw))
 	}
 	return b, nil
 }
@@ -370,7 +371,7 @@ func parseConcurrency(args map[string]any) (int, *mcp.CallToolResult) {
 	switch v := raw.(type) {
 	case float64:
 		if math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) {
-			return 0, mcp.NewToolResultError("concurrency must be an integer from 1 to 8")
+			return 0, common.NewToolResultError("concurrency must be an integer from 1 to 8")
 		}
 		n = int(v)
 	case int:
@@ -378,10 +379,10 @@ func parseConcurrency(args map[string]any) (int, *mcp.CallToolResult) {
 	case int64:
 		n = int(v)
 	default:
-		return 0, mcp.NewToolResultError(fmt.Sprintf("concurrency: expected a number, got %T", raw))
+		return 0, common.NewToolResultError(fmt.Sprintf("concurrency: expected a number, got %T", raw))
 	}
 	if n < 1 || n > maxSyncConcurrency {
-		return 0, mcp.NewToolResultError(fmt.Sprintf("concurrency must be an integer from 1 to 8, got %d", n))
+		return 0, common.NewToolResultError(fmt.Sprintf("concurrency must be an integer from 1 to 8, got %d", n))
 	}
 	return n, nil
 }
@@ -400,18 +401,18 @@ func parseStringList(args map[string]any, key string) ([]string, *mcp.CallToolRe
 		for i, item := range v {
 			s, ok := item.(string)
 			if !ok {
-				return nil, mcp.NewToolResultError(fmt.Sprintf("%s[%d]: expected a string, got %T", key, i, item))
+				return nil, common.NewToolResultError(fmt.Sprintf("%s[%d]: expected a string, got %T", key, i, item))
 			}
 			items[i] = s
 		}
 	default:
-		return nil, mcp.NewToolResultError(fmt.Sprintf("%s: expected an array of strings, got %T", key, raw))
+		return nil, common.NewToolResultError(fmt.Sprintf("%s: expected an array of strings, got %T", key, raw))
 	}
 	out := make([]string, 0, len(items))
 	for _, item := range items {
 		item = strings.TrimSpace(item)
 		if err := validateGlob(item); err != nil {
-			return nil, mcp.NewToolResultError(fmt.Sprintf("%s: %v", key, err))
+			return nil, common.NewToolResultError(fmt.Sprintf("%s: %v", key, err))
 		}
 		out = append(out, item)
 	}

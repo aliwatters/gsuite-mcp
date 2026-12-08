@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/calendar/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Calendar API field constants for optimized responses.
@@ -38,7 +39,7 @@ func updateEventTimes(event *calendar.Event, args map[string]any) *mcp.CallToolR
 		if event.Start.Date != "" {
 			startDate, err := extractDateFromDateTime(startTime)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid start_time for all-day event: %v", err))
+				return common.NewToolResultError(fmt.Sprintf("Invalid start_time for all-day event: %v", err))
 			}
 			event.Start = &calendar.EventDateTime{Date: startDate}
 		} else {
@@ -49,7 +50,7 @@ func updateEventTimes(event *calendar.Event, args map[string]any) *mcp.CallToolR
 		if event.End.Date != "" {
 			endDate, err := extractDateFromDateTime(endTime)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid end_time for all-day event: %v", err))
+				return common.NewToolResultError(fmt.Sprintf("Invalid end_time for all-day event: %v", err))
 			}
 			event.End = &calendar.EventDateTime{Date: endDate}
 		} else {
@@ -65,7 +66,7 @@ func updateEventTimes(event *calendar.Event, args map[string]any) *mcp.CallToolR
 func setNewEventTimes(event *calendar.Event, args map[string]any) *mcp.CallToolResult {
 	startTime := common.ParseStringArg(args, "start_time", "")
 	if startTime == "" {
-		return mcp.NewToolResultError("start_time parameter is required (RFC3339 format, e.g., 2024-01-15T09:00:00-08:00)")
+		return common.NewToolResultError("start_time parameter is required (RFC3339 format, e.g., 2024-01-15T09:00:00-08:00)")
 	}
 
 	allDay := common.ParseBoolArg(args, "all_day", false)
@@ -73,7 +74,7 @@ func setNewEventTimes(event *calendar.Event, args map[string]any) *mcp.CallToolR
 	if allDay {
 		startDate, err := extractDateFromDateTime(startTime)
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Invalid start_time for all-day event: %v", err))
+			return common.NewToolResultError(fmt.Sprintf("Invalid start_time for all-day event: %v", err))
 		}
 		event.Start = &calendar.EventDateTime{Date: startDate}
 
@@ -81,7 +82,7 @@ func setNewEventTimes(event *calendar.Event, args map[string]any) *mcp.CallToolR
 		if endTime != "" {
 			endDate, err := extractDateFromDateTime(endTime)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid end_time for all-day event: %v", err))
+				return common.NewToolResultError(fmt.Sprintf("Invalid end_time for all-day event: %v", err))
 			}
 			event.End = &calendar.EventDateTime{Date: endDate}
 		} else {
@@ -95,7 +96,7 @@ func setNewEventTimes(event *calendar.Event, args map[string]any) *mcp.CallToolR
 		} else {
 			t, err := time.Parse(time.RFC3339, startTime)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid start_time format: %v", err))
+				return common.NewToolResultError(fmt.Sprintf("Invalid start_time format: %v", err))
 			}
 			event.End = &calendar.EventDateTime{DateTime: t.Add(time.Hour).Format(time.RFC3339)}
 		}

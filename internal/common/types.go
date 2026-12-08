@@ -1,9 +1,5 @@
 package common
 
-import (
-	"github.com/mark3labs/mcp-go/mcp"
-)
-
 // MethodCall records a method call for test verification.
 // Args is a slice to support both positional and named arguments:
 // positional: Args = []any{arg1, arg2}
@@ -29,14 +25,4 @@ func WasMethodCalled(calls []MethodCall, method string) bool {
 		}
 	}
 	return false
-}
-
-// CreateMCPRequest creates an MCP request with the given arguments.
-// This helper function is used across test files.
-func CreateMCPRequest(args map[string]any) mcp.CallToolRequest {
-	return mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Arguments: args,
-		},
-	}
 }

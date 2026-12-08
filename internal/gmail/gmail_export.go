@@ -12,10 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/googleapi"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // HandleGmailExport is the MCP handler for gmail_export.
@@ -70,13 +71,13 @@ type exportItemError struct {
 // TestableGmailExport exports selected Gmail messages as raw RFC 822 .eml
 // files into a new private directory, with a SHA-256 MANIFEST.json published
 // last and only when the export is complete.
-func TestableGmailExport(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	opts, errResult := parseExportOptions(request.GetArguments())
+func TestableGmailExport(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	opts, errResult := parseExportOptions(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
 	if err := precheckExportOutputDir(opts.outputDir); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
@@ -86,12 +87,12 @@ func TestableGmailExport(ctx context.Context, request mcp.CallToolRequest, deps 
 
 	disc, err := discoverExportMessages(ctx, svc, opts)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	root, err := createExportRoot(opts.outputDir)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	defer func() {
 		if cerr := root.Close(); cerr != nil {
@@ -119,7 +120,7 @@ func parseStrictBoolArg(args map[string]any, key string, def bool) (bool, *mcp.C
 	}
 	b, ok := v.(bool)
 	if !ok {
-		return false, mcp.NewToolResultError(fmt.Sprintf("%s must be a boolean, got %T", key, v))
+		return false, common.NewToolResultError(fmt.Sprintf("%s must be a boolean, got %T", key, v))
 	}
 	return b, nil
 }
@@ -129,22 +130,22 @@ func parseExportOptions(args map[string]any) (exportOptions, *mcp.CallToolResult
 
 	rawDir, ok := args["output_dir"].(string)
 	if !ok || strings.TrimSpace(rawDir) == "" {
-		return opts, mcp.NewToolResultError("output_dir parameter is required and must be a non-empty string")
+		return opts, common.NewToolResultError("output_dir parameter is required and must be a non-empty string")
 	}
 	dir, err := resolveExportOutputDir(rawDir)
 	if err != nil {
-		return opts, mcp.NewToolResultError(err.Error())
+		return opts, common.NewToolResultError(err.Error())
 	}
 	opts.outputDir = dir
 
 	if v, present := args["query"]; present && v != nil {
 		q, ok := v.(string)
 		if !ok {
-			return opts, mcp.NewToolResultError(fmt.Sprintf("query must be a string, got %T", v))
+			return opts, common.NewToolResultError(fmt.Sprintf("query must be a string, got %T", v))
 		}
 		q = strings.TrimSpace(q)
 		if q == "" {
-			return opts, mcp.NewToolResultError("query must not be blank when provided")
+			return opts, common.NewToolResultError("query must not be blank when provided")
 		}
 		opts.query = q
 	}
@@ -161,7 +162,7 @@ func parseExportOptions(args map[string]any) (exportOptions, *mcp.CallToolResult
 		}
 	}
 	if opts.query == "" && len(opts.messageIDs) == 0 && len(opts.threadIDs) == 0 {
-		return opts, mcp.NewToolResultError("at least one of query, message_ids or thread_ids is required")
+		return opts, common.NewToolResultError("at least one of query, message_ids or thread_ids is required")
 	}
 
 	if opts.expandThreads, errResult = parseStrictBoolArg(args, "expand_threads", true); errResult != nil {
@@ -186,7 +187,7 @@ func parseExportIDs(args map[string]any, key string, maxItems int) ([]string, *m
 			if len(shown) > 64 {
 				shown = shown[:64] + "..."
 			}
-			return nil, mcp.NewToolResultError(fmt.Sprintf("%s contains an invalid Gmail ID %q (IDs must be 1-128 characters of A-Z, a-z, 0-9, '-' or '_')", key, shown))
+			return nil, common.NewToolResultError(fmt.Sprintf("%s contains an invalid Gmail ID %q (IDs must be 1-128 characters of A-Z, a-z, 0-9, '-' or '_')", key, shown))
 		}
 	}
 	return ids, nil

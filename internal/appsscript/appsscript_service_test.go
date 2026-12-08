@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/option"
 	scriptapi "google.golang.org/api/script/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestRealServiceCreateIsStandaloneAndVerifiesAccount(t *testing.T) {

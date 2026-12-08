@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/option"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -39,6 +40,6 @@ func InitDefaultDocsHandlerDeps(appDeps *common.Deps) {
 var DefaultDocsHandlerDeps = common.NewDefaultHandlerDeps(NewDocsService)
 
 // ResolveDocsServiceOrError resolves a Docs service, returning an MCP error result on failure.
-func ResolveDocsServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (DocsService, *mcp.CallToolResult, bool) {
+func ResolveDocsServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (DocsService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultDocsHandlerDeps)
 }

@@ -12,8 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 func TestDiagnoseOAuthCallback(t *testing.T) {

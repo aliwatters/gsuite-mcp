@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/calendar/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableCalendarListCalendars - List all calendars the user has access to
-func TestableCalendarListCalendars(ctx context.Context, request mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableCalendarListCalendars(ctx context.Context, request *mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveCalendarServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -19,7 +20,7 @@ func TestableCalendarListCalendars(ctx context.Context, request mcp.CallToolRequ
 	// Use field selection to reduce response payload size
 	resp, err := srv.ListCalendars(ctx, CalendarListFields)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
 	}
 
 	calendars := make([]map[string]any, 0, len(resp.Items))
@@ -53,27 +54,27 @@ func TestableCalendarListCalendars(ctx context.Context, request mcp.CallToolRequ
 }
 
 // TestableCalendarFreeBusy - Query free/busy information for calendars
-func TestableCalendarFreeBusy(ctx context.Context, request mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableCalendarFreeBusy(ctx context.Context, request *mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveCalendarServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	timeMin := common.ParseStringArg(request.GetArguments(), "time_min", "")
+	timeMin := common.ParseStringArg(common.Args(request), "time_min", "")
 	if timeMin == "" {
-		return mcp.NewToolResultError("time_min parameter is required (RFC3339 format)"), nil
+		return common.NewToolResultError("time_min parameter is required (RFC3339 format)"), nil
 	}
 
-	timeMax := common.ParseStringArg(request.GetArguments(), "time_max", "")
+	timeMax := common.ParseStringArg(common.Args(request), "time_max", "")
 	if timeMax == "" {
-		return mcp.NewToolResultError("time_max parameter is required (RFC3339 format)"), nil
+		return common.NewToolResultError("time_max parameter is required (RFC3339 format)"), nil
 	}
 
 	// Build calendar items
 	var items []*calendar.FreeBusyRequestItem
 
 	// Check for calendar_ids parameter (array)
-	if calendarIDsRaw, ok := request.GetArguments()["calendar_ids"].([]any); ok && len(calendarIDsRaw) > 0 {
+	if calendarIDsRaw, ok := common.Args(request)["calendar_ids"].([]any); ok && len(calendarIDsRaw) > 0 {
 		for _, id := range calendarIDsRaw {
 			if calID, ok := id.(string); ok && calID != "" {
 				items = append(items, &calendar.FreeBusyRequestItem{Id: calID})
@@ -92,7 +93,7 @@ func TestableCalendarFreeBusy(ctx context.Context, request mcp.CallToolRequest, 
 
 	resp, err := srv.GetFreeBusy(ctx, req)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
 	}
 
 	// Format response
@@ -120,37 +121,37 @@ func TestableCalendarFreeBusy(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableCalendarListInstances - List instances of a recurring event
-func TestableCalendarListInstances(ctx context.Context, request mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableCalendarListInstances(ctx context.Context, request *mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveCalendarServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	eventID, errResult := common.RequireStringArg(request.GetArguments(), "event_id")
+	eventID, errResult := common.RequireStringArg(common.Args(request), "event_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	calendarID := common.ParseStringArg(request.GetArguments(), "calendar_id", common.DefaultCalendarID)
+	calendarID := common.ParseStringArg(common.Args(request), "calendar_id", common.DefaultCalendarID)
 
 	opts := &ListInstancesOptions{
 		Fields: CalendarEventListFields,
 	}
 
-	if timeMin := common.ParseStringArg(request.GetArguments(), "time_min", ""); timeMin != "" {
+	if timeMin := common.ParseStringArg(common.Args(request), "time_min", ""); timeMin != "" {
 		opts.TimeMin = timeMin
 	}
 
-	if timeMax := common.ParseStringArg(request.GetArguments(), "time_max", ""); timeMax != "" {
+	if timeMax := common.ParseStringArg(common.Args(request), "time_max", ""); timeMax != "" {
 		opts.TimeMax = timeMax
 	}
 
-	opts.MaxResults = common.ParseMaxResults(request.GetArguments(), common.CalendarDefaultMaxResults, common.CalendarMaxResultsLimit)
-	opts.PageToken = common.ParseStringArg(request.GetArguments(), "page_token", "")
+	opts.MaxResults = common.ParseMaxResults(common.Args(request), common.CalendarDefaultMaxResults, common.CalendarMaxResultsLimit)
+	opts.PageToken = common.ParseStringArg(common.Args(request), "page_token", "")
 
 	resp, err := srv.ListInstances(ctx, calendarID, eventID, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
 	}
 
 	instances := make([]map[string]any, 0, len(resp.Items))
@@ -168,44 +169,44 @@ func TestableCalendarListInstances(ctx context.Context, request mcp.CallToolRequ
 }
 
 // TestableCalendarUpdateInstance - Update a single instance of a recurring event
-func TestableCalendarUpdateInstance(ctx context.Context, request mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableCalendarUpdateInstance(ctx context.Context, request *mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveCalendarServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	instanceID, errResult := common.RequireStringArg(request.GetArguments(), "instance_id")
+	instanceID, errResult := common.RequireStringArg(common.Args(request), "instance_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	calendarID := common.ParseStringArg(request.GetArguments(), "calendar_id", common.DefaultCalendarID)
+	calendarID := common.ParseStringArg(common.Args(request), "calendar_id", common.DefaultCalendarID)
 
 	// First, get the existing instance
 	event, err := srv.GetEvent(ctx, calendarID, instanceID, "")
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to get instance: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to get instance: %v", err)), nil
 	}
 
 	// Update fields that are provided
-	if summary := common.ParseStringArg(request.GetArguments(), "summary", ""); summary != "" {
+	if summary := common.ParseStringArg(common.Args(request), "summary", ""); summary != "" {
 		event.Summary = summary
 	}
-	if val, ok := request.GetArguments()["description"].(string); ok {
+	if val, ok := common.Args(request)["description"].(string); ok {
 		event.Description = val
 	}
-	if val, ok := request.GetArguments()["location"].(string); ok {
+	if val, ok := common.Args(request)["location"].(string); ok {
 		event.Location = val
 	}
 
 	// Update times if provided
-	if errResult := updateEventTimes(event, request.GetArguments()); errResult != nil {
+	if errResult := updateEventTimes(event, common.Args(request)); errResult != nil {
 		return errResult, nil
 	}
 
 	updated, err := srv.UpdateEvent(ctx, calendarID, instanceID, event)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
 	}
 
 	result := formatEvent(updated)

@@ -9,8 +9,10 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/googleapi"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 const usersettingsURL = "https://script.google.com/home/usersettings"
@@ -65,7 +67,7 @@ func formatAPIError(op, account, scriptID string, err error) *mcp.CallToolResult
 	} else if isAccessError(err) {
 		msg += ". " + AccessGuidance(account)
 	}
-	return mcp.NewToolResultError(msg)
+	return common.NewToolResultError(msg)
 }
 
 type writeFailure struct {
@@ -99,7 +101,7 @@ func partialWriteError(account, scriptID, stage string, cause error) *mcp.CallTo
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return mcp.NewToolResultError(detail + " script_id=" + scriptID)
+		return common.NewToolResultError(detail + " script_id=" + scriptID)
 	}
-	return mcp.NewToolResultError(string(body))
+	return common.NewToolResultError(string(body))
 }

@@ -15,8 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // MethodCall is an alias to common.MethodCall for backward compatibility in tests.

@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // conferenceRecordPrefix is the expected prefix for conference record resource names.
@@ -21,18 +22,18 @@ func ensureConferenceRecordName(name string) string {
 }
 
 // TestableListConferenceRecords lists conference records visible to the authenticated user.
-func TestableListConferenceRecords(ctx context.Context, request mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableListConferenceRecords(ctx context.Context, request *mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveMeetServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	pageSize := common.ParseMaxResults(request.GetArguments(), defaultPageSize, 100)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	pageSize := common.ParseMaxResults(common.Args(request), defaultPageSize, 100)
 
 	records, nextPageToken, err := srv.ListConferenceRecords(ctx, pageToken, pageSize)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
 	}
 
 	formatted := make([]map[string]any, 0, len(records))
@@ -52,13 +53,13 @@ func TestableListConferenceRecords(ctx context.Context, request mcp.CallToolRequ
 }
 
 // TestableGetConferenceRecord retrieves a specific conference record.
-func TestableGetConferenceRecord(ctx context.Context, request mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGetConferenceRecord(ctx context.Context, request *mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveMeetServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	name, errResult := common.RequireStringArg(request.GetArguments(), "name")
+	name, errResult := common.RequireStringArg(common.Args(request), "name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -66,31 +67,31 @@ func TestableGetConferenceRecord(ctx context.Context, request mcp.CallToolReques
 
 	record, err := srv.GetConferenceRecord(ctx, name)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
 	}
 
 	return common.MarshalToolResult(formatConferenceRecord(record))
 }
 
 // TestableListParticipants lists participants of a conference.
-func TestableListParticipants(ctx context.Context, request mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableListParticipants(ctx context.Context, request *mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveMeetServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	parent, errResult := common.RequireStringArg(request.GetArguments(), "conference_record")
+	parent, errResult := common.RequireStringArg(common.Args(request), "conference_record")
 	if errResult != nil {
 		return errResult, nil
 	}
 	parent = ensureConferenceRecordName(parent)
 
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	pageSize := common.ParseMaxResults(request.GetArguments(), defaultPageSize, 100)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	pageSize := common.ParseMaxResults(common.Args(request), defaultPageSize, 100)
 
 	participants, nextPageToken, totalSize, err := srv.ListParticipants(ctx, parent, pageToken, pageSize)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
 	}
 
 	formatted := make([]map[string]any, 0, len(participants))
@@ -114,23 +115,23 @@ func TestableListParticipants(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableListTranscripts lists transcripts for a conference.
-func TestableListTranscripts(ctx context.Context, request mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableListTranscripts(ctx context.Context, request *mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveMeetServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	parent, errResult := common.RequireStringArg(request.GetArguments(), "conference_record")
+	parent, errResult := common.RequireStringArg(common.Args(request), "conference_record")
 	if errResult != nil {
 		return errResult, nil
 	}
 	parent = ensureConferenceRecordName(parent)
 
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
 
 	transcripts, nextPageToken, err := srv.ListTranscripts(ctx, parent, pageToken)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
 	}
 
 	formatted := make([]map[string]any, 0, len(transcripts))
@@ -151,43 +152,43 @@ func TestableListTranscripts(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableGetTranscript retrieves a specific transcript.
-func TestableGetTranscript(ctx context.Context, request mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGetTranscript(ctx context.Context, request *mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveMeetServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	name, errResult := common.RequireStringArg(request.GetArguments(), "name")
+	name, errResult := common.RequireStringArg(common.Args(request), "name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	transcript, err := srv.GetTranscript(ctx, name)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
 	}
 
 	return common.MarshalToolResult(formatTranscript(transcript))
 }
 
 // TestableListTranscriptEntries lists transcript entries for summarization.
-func TestableListTranscriptEntries(ctx context.Context, request mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableListTranscriptEntries(ctx context.Context, request *mcp.CallToolRequest, deps *MeetHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveMeetServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	parent, errResult := common.RequireStringArg(request.GetArguments(), "transcript")
+	parent, errResult := common.RequireStringArg(common.Args(request), "transcript")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	pageSize := common.ParseMaxResults(request.GetArguments(), defaultPageSize, 250)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	pageSize := common.ParseMaxResults(common.Args(request), defaultPageSize, 250)
 
 	entries, nextPageToken, err := srv.ListTranscriptEntries(ctx, parent, pageToken, pageSize)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Meet API error: %v", err)), nil
 	}
 
 	formatted := make([]map[string]any, 0, len(entries))

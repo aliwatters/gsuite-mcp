@@ -1,12 +1,12 @@
 package sheets
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 func TestParseValueInputOption(t *testing.T) {
@@ -174,7 +174,7 @@ func assertValueInputError(t *testing.T, result *mcp.CallToolResult, parts ...st
 	if result == nil || !result.IsError {
 		t.Fatalf("expected tool error, got %#v", result)
 	}
-	text := fmt.Sprint(result.Content)
+	text := common.ResultText(result)
 	for _, part := range parts {
 		if !strings.Contains(text, part) {
 			t.Errorf("error %q does not contain %q", text, part)

@@ -4,24 +4,25 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	chatapi "google.golang.org/api/chat/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableChatListSpaces lists Chat spaces the user is a member of.
-func TestableChatListSpaces(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatListSpaces(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	pageSize := common.ParseMaxResults(request.GetArguments(), 20, 100)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
+	pageSize := common.ParseMaxResults(common.Args(request), 20, 100)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
 
 	spaces, nextPageToken, err := srv.ListSpaces(ctx, pageSize, pageToken)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	formattedSpaces := make([]map[string]any, 0, len(spaces))
@@ -41,13 +42,13 @@ func TestableChatListSpaces(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableChatGetSpace gets details about a Chat space.
-func TestableChatGetSpace(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatGetSpace(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	spaceName, errResult := common.RequireStringArg(request.GetArguments(), "space_name")
+	spaceName, errResult := common.RequireStringArg(common.Args(request), "space_name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -56,54 +57,54 @@ func TestableChatGetSpace(ctx context.Context, request mcp.CallToolRequest, deps
 
 	space, err := srv.GetSpace(ctx, spaceName)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	return common.MarshalToolResult(formatSpace(space))
 }
 
 // TestableChatCreateSpace creates a new Chat space.
-func TestableChatCreateSpace(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatCreateSpace(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	displayName, errResult := common.RequireStringArg(request.GetArguments(), "display_name")
+	displayName, errResult := common.RequireStringArg(common.Args(request), "display_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	spaceType := common.ParseStringArg(request.GetArguments(), "space_type", "SPACE")
+	spaceType := common.ParseStringArg(common.Args(request), "space_type", "SPACE")
 
 	space, err := srv.CreateSpace(ctx, displayName, spaceType)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	return common.MarshalToolResult(formatSpace(space))
 }
 
 // TestableChatListMessages lists messages in a Chat space.
-func TestableChatListMessages(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatListMessages(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	spaceName, errResult := common.RequireStringArg(request.GetArguments(), "space_name")
+	spaceName, errResult := common.RequireStringArg(common.Args(request), "space_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	spaceName = normalizeSpaceName(spaceName)
-	pageSize := common.ParseMaxResults(request.GetArguments(), 25, 100)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	filter := common.ParseStringArg(request.GetArguments(), "filter", "")
+	pageSize := common.ParseMaxResults(common.Args(request), 25, 100)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	filter := common.ParseStringArg(common.Args(request), "filter", "")
 
 	messages, nextPageToken, err := srv.ListMessages(ctx, spaceName, pageSize, pageToken, filter)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	formattedMessages := make([]map[string]any, 0, len(messages))
@@ -123,73 +124,73 @@ func TestableChatListMessages(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableChatGetMessage gets a specific message.
-func TestableChatGetMessage(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatGetMessage(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	messageName, errResult := common.RequireStringArg(request.GetArguments(), "message_name")
+	messageName, errResult := common.RequireStringArg(common.Args(request), "message_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	msg, err := srv.GetMessage(ctx, messageName)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	return common.MarshalToolResult(formatMessage(msg))
 }
 
 // TestableChatSendMessage sends a message to a Chat space.
-func TestableChatSendMessage(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatSendMessage(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	spaceName, errResult := common.RequireStringArg(request.GetArguments(), "space_name")
+	spaceName, errResult := common.RequireStringArg(common.Args(request), "space_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	text, errResult := common.RequireStringArg(request.GetArguments(), "text")
+	text, errResult := common.RequireStringArg(common.Args(request), "text")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	spaceName = normalizeSpaceName(spaceName)
-	threadName := common.ParseStringArg(request.GetArguments(), "thread_name", "")
+	threadName := common.ParseStringArg(common.Args(request), "thread_name", "")
 
 	msg, err := srv.SendMessage(ctx, spaceName, text, threadName)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	return common.MarshalToolResult(formatMessage(msg))
 }
 
 // TestableChatCreateReaction adds a reaction to a message.
-func TestableChatCreateReaction(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatCreateReaction(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	messageName, errResult := common.RequireStringArg(request.GetArguments(), "message_name")
+	messageName, errResult := common.RequireStringArg(common.Args(request), "message_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	emoji, errResult := common.RequireStringArg(request.GetArguments(), "emoji")
+	emoji, errResult := common.RequireStringArg(common.Args(request), "emoji")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	reaction, err := srv.CreateReaction(ctx, messageName, emoji)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -203,20 +204,20 @@ func TestableChatCreateReaction(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableChatDeleteReaction removes a reaction from a message.
-func TestableChatDeleteReaction(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatDeleteReaction(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	reactionName, errResult := common.RequireStringArg(request.GetArguments(), "reaction_name")
+	reactionName, errResult := common.RequireStringArg(common.Args(request), "reaction_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	err := srv.DeleteReaction(ctx, reactionName)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	return common.MarshalToolResult(map[string]any{
@@ -225,24 +226,24 @@ func TestableChatDeleteReaction(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableChatListMembers lists members of a Chat space.
-func TestableChatListMembers(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableChatListMembers(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveChatServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	spaceName, errResult := common.RequireStringArg(request.GetArguments(), "space_name")
+	spaceName, errResult := common.RequireStringArg(common.Args(request), "space_name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	spaceName = normalizeSpaceName(spaceName)
-	pageSize := common.ParseMaxResults(request.GetArguments(), 100, 1000)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
+	pageSize := common.ParseMaxResults(common.Args(request), 100, 1000)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
 
 	members, nextPageToken, err := srv.ListMembers(ctx, spaceName, pageSize, pageToken)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Chat API error: %v", err)), nil
 	}
 
 	formattedMembers := make([]map[string]any, 0, len(members))

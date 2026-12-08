@@ -4,25 +4,26 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/tasks/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableTasksListTasklists is the testable version of handleTasksListTasklists.
-func TestableTasksListTasklists(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksListTasklists(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
 	opts := &ListTaskListsOptions{}
-	opts.MaxResults = common.ParseMaxResults(request.GetArguments(), common.TasksDefaultMaxResults, common.TasksMaxResultsLimit)
-	opts.PageToken = common.ParseStringArg(request.GetArguments(), "page_token", "")
+	opts.MaxResults = common.ParseMaxResults(common.Args(request), common.TasksDefaultMaxResults, common.TasksMaxResultsLimit)
+	opts.PageToken = common.ParseStringArg(common.Args(request), "page_token", "")
 
 	resp, err := srv.ListTaskLists(ctx, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	taskLists := make([]map[string]any, 0, len(resp.Items))
@@ -44,27 +45,27 @@ func TestableTasksListTasklists(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableTasksList is the testable version of handleTasksList.
-func TestableTasksList(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksList(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskListID := common.ParseStringArg(request.GetArguments(), "tasklist_id", common.DefaultTaskListID)
+	taskListID := common.ParseStringArg(common.Args(request), "tasklist_id", common.DefaultTaskListID)
 
 	opts := &ListTasksOptions{}
-	opts.MaxResults = common.ParseMaxResults(request.GetArguments(), common.TasksDefaultMaxResults, common.TasksMaxResultsLimit)
-	opts.PageToken = common.ParseStringArg(request.GetArguments(), "page_token", "")
-	opts.ShowCompleted = common.ParseBoolArg(request.GetArguments(), "show_completed", true)
-	if common.ParseBoolArg(request.GetArguments(), "show_hidden", false) {
+	opts.MaxResults = common.ParseMaxResults(common.Args(request), common.TasksDefaultMaxResults, common.TasksMaxResultsLimit)
+	opts.PageToken = common.ParseStringArg(common.Args(request), "page_token", "")
+	opts.ShowCompleted = common.ParseBoolArg(common.Args(request), "show_completed", true)
+	if common.ParseBoolArg(common.Args(request), "show_hidden", false) {
 		opts.ShowHidden = true
 	}
-	opts.DueMin = common.ParseStringArg(request.GetArguments(), "due_min", "")
-	opts.DueMax = common.ParseStringArg(request.GetArguments(), "due_max", "")
+	opts.DueMin = common.ParseStringArg(common.Args(request), "due_min", "")
+	opts.DueMax = common.ParseStringArg(common.Args(request), "due_max", "")
 
 	resp, err := srv.ListTasks(ctx, taskListID, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	taskItems := make([]map[string]any, 0, len(resp.Items))
@@ -82,22 +83,22 @@ func TestableTasksList(ctx context.Context, request mcp.CallToolRequest, deps *T
 }
 
 // TestableTasksGet is the testable version of handleTasksGet.
-func TestableTasksGet(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksGet(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskID, errResult := common.RequireStringArg(request.GetArguments(), "task_id")
+	taskID, errResult := common.RequireStringArg(common.Args(request), "task_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	taskListID := common.ParseStringArg(request.GetArguments(), "tasklist_id", common.DefaultTaskListID)
+	taskListID := common.ParseStringArg(common.Args(request), "tasklist_id", common.DefaultTaskListID)
 
 	task, err := srv.GetTask(ctx, taskListID, taskID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := formatTaskFull(task)
@@ -106,39 +107,39 @@ func TestableTasksGet(ctx context.Context, request mcp.CallToolRequest, deps *Ta
 }
 
 // TestableTasksCreate is the testable version of handleTasksCreate.
-func TestableTasksCreate(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksCreate(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	title, errResult := common.RequireStringArg(request.GetArguments(), "title")
+	title, errResult := common.RequireStringArg(common.Args(request), "title")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	taskListID := common.ParseStringArg(request.GetArguments(), "tasklist_id", common.DefaultTaskListID)
+	taskListID := common.ParseStringArg(common.Args(request), "tasklist_id", common.DefaultTaskListID)
 
 	task := &tasks.Task{
 		Title: title,
 	}
 
-	if notes := common.ParseStringArg(request.GetArguments(), "notes", ""); notes != "" {
+	if notes := common.ParseStringArg(common.Args(request), "notes", ""); notes != "" {
 		task.Notes = notes
 	}
 
-	if due := common.ParseStringArg(request.GetArguments(), "due", ""); due != "" {
+	if due := common.ParseStringArg(common.Args(request), "due", ""); due != "" {
 		task.Due = due
 	}
 
 	var createOpts *CreateTaskOptions
-	if parent := common.ParseStringArg(request.GetArguments(), "parent", ""); parent != "" {
+	if parent := common.ParseStringArg(common.Args(request), "parent", ""); parent != "" {
 		createOpts = &CreateTaskOptions{Parent: parent}
 	}
 
 	created, err := srv.CreateTask(ctx, taskListID, task, createOpts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := formatTask(created)
@@ -147,34 +148,34 @@ func TestableTasksCreate(ctx context.Context, request mcp.CallToolRequest, deps 
 }
 
 // TestableTasksUpdate is the testable version of handleTasksUpdate.
-func TestableTasksUpdate(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksUpdate(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskID, errResult := common.RequireStringArg(request.GetArguments(), "task_id")
+	taskID, errResult := common.RequireStringArg(common.Args(request), "task_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	taskListID := common.ParseStringArg(request.GetArguments(), "tasklist_id", common.DefaultTaskListID)
+	taskListID := common.ParseStringArg(common.Args(request), "tasklist_id", common.DefaultTaskListID)
 
 	// First, get the existing task
 	task, err := srv.GetTask(ctx, taskListID, taskID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to get task: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to get task: %v", err)), nil
 	}
 
 	// Update fields that are provided
-	if title := common.ParseStringArg(request.GetArguments(), "title", ""); title != "" {
+	if title := common.ParseStringArg(common.Args(request), "title", ""); title != "" {
 		task.Title = title
 	}
 	// For notes and due, we need to handle empty string as "no change" if the key is missing,
 	// but common.ParseStringArg handles that by checking for existence.
 	// However, if the user explicitly passes empty string to clear it, we might want to allow it.
 	// But the current implementation logic was:
-	// if notes, ok := request.GetArguments()["notes"].(string); ok { task.Notes = notes }
+	// if notes, ok := common.Args(request)["notes"].(string); ok { task.Notes = notes }
 	// This means if "notes" is present (even empty), it updates.
 	// ParseStringArg returns default if missing OR empty. This might be a slight behavior change if empty string was allowed.
 	// But usually empty string means clear.
@@ -184,16 +185,16 @@ func TestableTasksUpdate(ctx context.Context, request mcp.CallToolRequest, deps 
 	// If I want to support clearing, I need to know if it was passed.
 	// Let's stick to the original logic for updates where empty string matters.
 
-	if val, ok := request.GetArguments()["notes"].(string); ok {
+	if val, ok := common.Args(request)["notes"].(string); ok {
 		task.Notes = val
 	}
-	if val, ok := request.GetArguments()["due"].(string); ok {
+	if val, ok := common.Args(request)["due"].(string); ok {
 		task.Due = val
 	}
 
 	updated, err := srv.UpdateTask(ctx, taskListID, taskID, task)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := formatTask(updated)
@@ -202,23 +203,23 @@ func TestableTasksUpdate(ctx context.Context, request mcp.CallToolRequest, deps 
 }
 
 // TestableTasksComplete is the testable version of handleTasksComplete.
-func TestableTasksComplete(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksComplete(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskID, errResult := common.RequireStringArg(request.GetArguments(), "task_id")
+	taskID, errResult := common.RequireStringArg(common.Args(request), "task_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	taskListID := common.ParseStringArg(request.GetArguments(), "tasklist_id", common.DefaultTaskListID)
+	taskListID := common.ParseStringArg(common.Args(request), "tasklist_id", common.DefaultTaskListID)
 
 	// Get the existing task
 	task, err := srv.GetTask(ctx, taskListID, taskID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to get task: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to get task: %v", err)), nil
 	}
 
 	// Mark as completed
@@ -226,7 +227,7 @@ func TestableTasksComplete(ctx context.Context, request mcp.CallToolRequest, dep
 
 	updated, err := srv.UpdateTask(ctx, taskListID, taskID, task)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := formatTask(updated)
@@ -236,22 +237,22 @@ func TestableTasksComplete(ctx context.Context, request mcp.CallToolRequest, dep
 }
 
 // TestableTasksDelete is the testable version of handleTasksDelete.
-func TestableTasksDelete(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksDelete(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskID, errResult := common.RequireStringArg(request.GetArguments(), "task_id")
+	taskID, errResult := common.RequireStringArg(common.Args(request), "task_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	taskListID := common.ParseStringArg(request.GetArguments(), "tasklist_id", common.DefaultTaskListID)
+	taskListID := common.ParseStringArg(common.Args(request), "tasklist_id", common.DefaultTaskListID)
 
 	err := srv.DeleteTask(ctx, taskListID, taskID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -267,13 +268,13 @@ func TestableTasksDelete(ctx context.Context, request mcp.CallToolRequest, deps 
 // === Phase 2 Testable Functions: Task List Management ===
 
 // TestableTasksCreateTasklist is the testable version of handleTasksCreateTasklist.
-func TestableTasksCreateTasklist(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksCreateTasklist(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	title, errResult := common.RequireStringArg(request.GetArguments(), "title")
+	title, errResult := common.RequireStringArg(common.Args(request), "title")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -284,7 +285,7 @@ func TestableTasksCreateTasklist(ctx context.Context, request mcp.CallToolReques
 
 	created, err := srv.CreateTaskList(ctx, taskList)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -298,18 +299,18 @@ func TestableTasksCreateTasklist(ctx context.Context, request mcp.CallToolReques
 }
 
 // TestableTasksUpdateTasklist is the testable version of handleTasksUpdateTasklist.
-func TestableTasksUpdateTasklist(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksUpdateTasklist(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskListID, errResult := common.RequireStringArg(request.GetArguments(), "tasklist_id")
+	taskListID, errResult := common.RequireStringArg(common.Args(request), "tasklist_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	title, errResult := common.RequireStringArg(request.GetArguments(), "title")
+	title, errResult := common.RequireStringArg(common.Args(request), "title")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -317,7 +318,7 @@ func TestableTasksUpdateTasklist(ctx context.Context, request mcp.CallToolReques
 	// Get the existing task list
 	taskList, err := srv.GetTaskList(ctx, taskListID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to get task list: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to get task list: %v", err)), nil
 	}
 
 	// Update the title
@@ -325,7 +326,7 @@ func TestableTasksUpdateTasklist(ctx context.Context, request mcp.CallToolReques
 
 	updated, err := srv.UpdateTaskList(ctx, taskListID, taskList)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -339,20 +340,20 @@ func TestableTasksUpdateTasklist(ctx context.Context, request mcp.CallToolReques
 }
 
 // TestableTasksDeleteTasklist is the testable version of handleTasksDeleteTasklist.
-func TestableTasksDeleteTasklist(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksDeleteTasklist(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskListID, errResult := common.RequireStringArg(request.GetArguments(), "tasklist_id")
+	taskListID, errResult := common.RequireStringArg(common.Args(request), "tasklist_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	err := srv.DeleteTaskList(ctx, taskListID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -367,34 +368,34 @@ func TestableTasksDeleteTasklist(ctx context.Context, request mcp.CallToolReques
 // === Phase 2 Testable Functions: Task Organization ===
 
 // TestableTasksMove is the testable version of handleTasksMove.
-func TestableTasksMove(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksMove(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskID, errResult := common.RequireStringArg(request.GetArguments(), "task_id")
+	taskID, errResult := common.RequireStringArg(common.Args(request), "task_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	taskListID := common.ParseStringArg(request.GetArguments(), "tasklist_id", common.DefaultTaskListID)
+	taskListID := common.ParseStringArg(common.Args(request), "tasklist_id", common.DefaultTaskListID)
 
 	opts := &MoveTaskOptions{}
 
 	// Optional: set parent (for making subtasks)
-	if parent := common.ParseStringArg(request.GetArguments(), "parent", ""); parent != "" {
+	if parent := common.ParseStringArg(common.Args(request), "parent", ""); parent != "" {
 		opts.Parent = parent
 	}
 
 	// Optional: set previous sibling (for ordering)
-	if previous := common.ParseStringArg(request.GetArguments(), "previous", ""); previous != "" {
+	if previous := common.ParseStringArg(common.Args(request), "previous", ""); previous != "" {
 		opts.Previous = previous
 	}
 
 	moved, err := srv.MoveTask(ctx, taskListID, taskID, opts)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := formatTask(moved)
@@ -404,17 +405,17 @@ func TestableTasksMove(ctx context.Context, request mcp.CallToolRequest, deps *T
 }
 
 // TestableTasksClearCompleted is the testable version of handleTasksClearCompleted.
-func TestableTasksClearCompleted(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableTasksClearCompleted(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveTasksServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	taskListID := common.ParseStringArg(request.GetArguments(), "tasklist_id", common.DefaultTaskListID)
+	taskListID := common.ParseStringArg(common.Args(request), "tasklist_id", common.DefaultTaskListID)
 
 	err := srv.ClearCompleted(ctx, taskListID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Tasks API error: %v", err)), nil
 	}
 
 	result := map[string]any{

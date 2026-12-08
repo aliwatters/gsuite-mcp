@@ -3,8 +3,9 @@ package contacts
 import (
 	"context"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/people/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // ContactsTestFixtures provides pre-configured test data for Contacts tests.

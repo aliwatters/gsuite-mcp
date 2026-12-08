@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -34,23 +35,23 @@ func InitDefaultGmailHandlerDeps(appDeps *common.Deps) {
 var DefaultGmailHandlerDeps = common.NewDefaultHandlerDeps(NewGmailService)
 
 // ResolveGmailServiceOrError resolves a Gmail service, returning an MCP error result on failure.
-func ResolveGmailServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (GmailService, *mcp.CallToolResult, bool) {
+func ResolveGmailServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (GmailService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultGmailHandlerDeps)
 }
 
 // resolveGmailServiceForAccount returns the same account used to create the
 // service so attribution stays correct if the default changes during the call.
-func resolveGmailServiceForAccount(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (GmailService, string, *mcp.CallToolResult) {
+func resolveGmailServiceForAccount(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (GmailService, string, *mcp.CallToolResult) {
 	if deps == nil {
 		deps = DefaultGmailHandlerDeps
 	}
 	account, err := deps.EmailResolver(request)
 	if err != nil {
-		return nil, "", mcp.NewToolResultError(err.Error())
+		return nil, "", common.NewToolResultError(err.Error())
 	}
 	svc, err := deps.ServiceFactory.CreateService(ctx, account)
 	if err != nil {
-		return nil, "", mcp.NewToolResultError(err.Error())
+		return nil, "", common.NewToolResultError(err.Error())
 	}
 	return svc, account, nil
 }

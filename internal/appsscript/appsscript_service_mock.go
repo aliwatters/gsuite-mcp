@@ -3,8 +3,9 @@ package appsscript
 import (
 	"context"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	scriptapi "google.golang.org/api/script/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // MockAppsScriptService is an AppsScriptService for unit tests.

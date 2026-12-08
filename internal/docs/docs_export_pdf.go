@@ -5,13 +5,14 @@ import (
 	"encoding/base64"
 	"fmt"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // TestableDocsExportToPDF exports a Google Doc, Sheet, or Slides presentation to PDF.
 // Uses the Drive API export endpoint with application/pdf MIME type.
-func TestableDocsExportToPDF(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsExportToPDF(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -24,7 +25,7 @@ func TestableDocsExportToPDF(ctx context.Context, request mcp.CallToolRequest, d
 
 	data, file, err := srv.ExportPDF(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Export error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Export error: %v", err)), nil
 	}
 
 	// Verify it's a supported Google Workspace type
@@ -34,12 +35,12 @@ func TestableDocsExportToPDF(ctx context.Context, request mcp.CallToolRequest, d
 		"application/vnd.google-apps.presentation": true,
 	}
 	if file != nil && !supportedTypes[file.MimeType] {
-		return mcp.NewToolResultError(fmt.Sprintf(
+		return common.NewToolResultError(fmt.Sprintf(
 			"File type '%s' cannot be exported to PDF. Supported types: Google Docs, Sheets, Slides", file.MimeType)), nil
 	}
 
 	if int64(len(data)) > maxExportSize {
-		return mcp.NewToolResultError(fmt.Sprintf("PDF export exceeds maximum size of %d bytes", maxExportSize)), nil
+		return common.NewToolResultError(fmt.Sprintf("PDF export exceeds maximum size of %d bytes", maxExportSize)), nil
 	}
 
 	encoded := base64.StdEncoding.EncodeToString(data)

@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // extractDocumentMarkdown converts a Google Docs document structure to clean markdown.
@@ -259,7 +260,7 @@ func isMonospaceFont(fontFamily string) bool {
 }
 
 // TestableDocsGetAsMarkdown is the testable version of HandleDocsGetAsMarkdown.
-func TestableDocsGetAsMarkdown(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsGetAsMarkdown(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -272,7 +273,7 @@ func TestableDocsGetAsMarkdown(ctx context.Context, request mcp.CallToolRequest,
 
 	doc, err := srv.GetDocument(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	markdown := extractDocumentMarkdown(doc)

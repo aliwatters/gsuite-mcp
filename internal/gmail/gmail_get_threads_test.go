@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestGmailGetThreads_MixedSizesPreserveOrder(t *testing.T) {
@@ -275,7 +276,7 @@ func TestGmailGetThreads_RejectsInvalidEnums(t *testing.T) {
 		want []string
 	}{
 		{name: "format", args: map[string]any{"format": "raw"}, want: []string{"raw", "full", "metadata", "minimal"}},
-		{name: "format type", args: map[string]any{"format": 1}, want: []string{"format", "int"}},
+		{name: "format type", args: map[string]any{"format": 1}, want: []string{"format", "float64"}},
 		{name: "headers", args: map[string]any{"headers": "rawish"}, want: []string{"rawish", "summary", "raw"}},
 		{name: "headers type", args: map[string]any{"headers": true}, want: []string{"headers", "bool"}},
 		{name: "body_format", args: map[string]any{"body_format": "plain"}, want: []string{"plain", "text", "html", "full"}},
@@ -430,7 +431,7 @@ func toolErrorText(t *testing.T, result *mcp.CallToolResult) string {
 	if !result.IsError {
 		t.Fatalf("expected tool error, got: %v", result.Content)
 	}
-	return fmt.Sprint(result.Content)
+	return common.ResultText(result)
 }
 
 func decodeToolJSON(t *testing.T, result *mcp.CallToolResult) map[string]any {
@@ -438,7 +439,7 @@ func decodeToolJSON(t *testing.T, result *mcp.CallToolResult) map[string]any {
 	if len(result.Content) == 0 {
 		t.Fatal("result has no content")
 	}
-	textContent, ok := result.Content[0].(mcp.TextContent)
+	textContent, ok := result.Content[0].(*mcp.TextContent)
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", result.Content[0])
 	}

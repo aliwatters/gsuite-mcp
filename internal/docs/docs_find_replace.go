@@ -4,14 +4,15 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableDocsFindAndReplace searches and replaces text across a Google Doc.
 // Uses the Docs API batchUpdate with ReplaceAllText requests.
-func TestableDocsFindAndReplace(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsFindAndReplace(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -22,13 +23,13 @@ func TestableDocsFindAndReplace(ctx context.Context, request mcp.CallToolRequest
 		return errResult, nil
 	}
 
-	findText, errResult := common.RequireStringArg(request.GetArguments(), "find_text")
+	findText, errResult := common.RequireStringArg(common.Args(request), "find_text")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	replaceText := common.ParseStringArg(request.GetArguments(), "replace_text", "")
-	matchCase := common.ParseBoolArg(request.GetArguments(), "match_case", true)
+	replaceText := common.ParseStringArg(common.Args(request), "replace_text", "")
+	matchCase := common.ParseBoolArg(common.Args(request), "match_case", true)
 
 	replaceReq := &docs.ReplaceAllTextRequest{
 		ContainsText: &docs.SubstringMatchCriteria{
@@ -42,7 +43,7 @@ func TestableDocsFindAndReplace(ctx context.Context, request mcp.CallToolRequest
 
 	resp, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	replacementsCount := int64(0)

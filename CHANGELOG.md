@@ -9,6 +9,7 @@ This project uses a patch-first versioning policy — see [RELEASING.md](RELEASI
 
 ### Changed
 
+- The MCP server uses `github.com/modelcontextprotocol/go-sdk` v1.9.1 (protocol `2026-07-28`) instead of `mark3labs/mcp-go`. Tool names, arguments, and handler checks are unchanged (#200)
 - Google Chat, Meet, and Drive Activity tools and their OAuth scopes are opt-in via `config.json` `features` (`chat`, `meet`, `drive_activity`). Enable the matching Google API and run `gsuite-mcp auth <email>` after turning a flag on. Existing tokens are unchanged until then (#221)
 
 ### Fixed

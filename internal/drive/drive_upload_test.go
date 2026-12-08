@@ -10,15 +10,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/googleapi"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func resultText(t *testing.T, r *mcp.CallToolResult) string {
 	t.Helper()
-	return r.Content[0].(mcp.TextContent).Text
+	return r.Content[0].(*mcp.TextContent).Text
 }
 
 func writeTemp(t *testing.T, data []byte) string {

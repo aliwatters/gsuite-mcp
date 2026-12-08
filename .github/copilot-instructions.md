@@ -18,7 +18,7 @@ alternative to Python-based Google Workspace integrations.
 | Component | Technology |
 |-----------|------------|
 | Language | Go 1.27.3+ |
-| MCP Framework | [mcp-go](https://github.com/mark3labs/mcp-go) by mark3labs |
+| MCP Framework | [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk) v1.9.1 (protocol `2026-07-28`) |
 | Auth | OAuth2 via `golang.org/x/oauth2` with Google provider |
 | APIs | Gmail, Calendar, Docs, Drive, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Chat, Drive Activity, Apps Script |
 | Concurrency | `golang.org/x/sync/errgroup` for bounded parallel API calls |
@@ -92,12 +92,12 @@ All tools follow the same registration pattern. Always include `common.WithAccou
 
 ```go
 // register.go
-func RegisterTools(s *server.MCPServer) {
-    s.AddTool(mcp.NewTool("service_action",
-        mcp.WithDescription("What this tool does"),
-        mcp.WithString("param", mcp.Required(), mcp.Description("...")),
+func RegisterTools(s *mcp.Server) {
+    s.AddTool(common.NewTool("service_action",
+        common.WithDescription("What this tool does"),
+        common.WithString("param", common.Required(), common.Description("...")),
         common.WithAccountParam(),
-    ), HandleServiceAction)
+    ), common.Guard(HandleServiceAction))
 }
 ```
 
@@ -114,7 +114,7 @@ var HandleServiceAction = common.WrapHandler[ServiceInterface](TestableServiceAc
 // testable_actions.go — testable implementation
 func TestableServiceAction(
     ctx context.Context,
-    request mcp.CallToolRequest,
+    request *mcp.CallToolRequest,
     deps *ServiceHandlerDeps,
 ) (*mcp.CallToolResult, error) {
     svc, errResult, ok := ResolveServiceOrError(ctx, request, deps)
@@ -122,14 +122,14 @@ func TestableServiceAction(
         return errResult, nil
     }
 
-    param, errResult := common.RequireStringArg(request.Params.Arguments, "param")
+    param, errResult := common.RequireStringArg(common.Args(request), "param")
     if errResult != nil {
         return errResult, nil
     }
 
     result, err := svc.DoSomething(ctx, param)
     if err != nil {
-        return mcp.NewToolResultError(fmt.Sprintf("API error: %v", err)), nil
+        return common.NewToolResultError(fmt.Sprintf("API error: %v", err)), nil
     }
 
     return common.MarshalToolResult(result)
@@ -160,10 +160,10 @@ maxResults := common.ParseMaxResults(args, common.GmailDefaultMaxResults, common
 return common.MarshalToolResult(myStruct)
 
 // Simple text result
-return mcp.NewToolResultText("success"), nil
+return common.NewToolResultText("success"), nil
 
 // Error result (user-facing, not a Go error)
-return mcp.NewToolResultError("message_id is required"), nil
+return common.NewToolResultError("message_id is required"), nil
 ```
 
 ## Google API Specifics
@@ -179,7 +179,7 @@ import (
 // client comes from common.GetDeps().AuthManager.GetClientOrAuthenticate(...)
 srv, err := gmail.NewService(ctx, option.WithHTTPClient(client))
 if err != nil {
-    return mcp.NewToolResultError(fmt.Sprintf("creating service: %v", err)), nil
+    return common.NewToolResultError(fmt.Sprintf("creating service: %v", err)), nil
 }
 ```
 
@@ -207,7 +207,7 @@ for i, id := range ids {
     })
 }
 if err := g.Wait(); err != nil {
-    return mcp.NewToolResultError(fmt.Sprintf("API error: %v", err)), nil
+    return common.NewToolResultError(fmt.Sprintf("API error: %v", err)), nil
 }
 ```
 
@@ -243,12 +243,12 @@ var apiErr *googleapi.Error
 if errors.As(err, &apiErr) {
     switch apiErr.Code {
     case 404:
-        return mcp.NewToolResultError("not found"), nil
+        return common.NewToolResultError("not found"), nil
     case 403:
         // Could be quota, permission, or disabled API
-        return mcp.NewToolResultError(fmt.Sprintf("permission denied: %v", apiErr.Message)), nil
+        return common.NewToolResultError(fmt.Sprintf("permission denied: %v", apiErr.Message)), nil
     case 429:
-        return mcp.NewToolResultError("rate limit exceeded — try again later"), nil
+        return common.NewToolResultError("rate limit exceeded — try again later"), nil
     }
 }
 ```
@@ -256,7 +256,7 @@ if errors.As(err, &apiErr) {
 ## Error Handling Rules
 
 1. **Never swallow errors** — if you catch and retry, log the original error first
-2. **User errors → `mcp.NewToolResultError()`** — for invalid inputs, missing params, API errors
+2. **User errors → `common.NewToolResultError()`** — for invalid inputs, missing params, API errors
 3. **Unexpected failures → `return nil, err`** — for framework-level issues only
 4. **Wrap errors with context** — `fmt.Errorf("doing X: %w", err)`, never discard inner error
 5. **Partial batch failures** — collect errors, succeed on successful items, report failures
@@ -290,13 +290,9 @@ func TestMyTool_Success(t *testing.T) {
     fixtures.MockService.AddMessage(newTestMessage(...))
 
     // Build request
-    request := mcp.CallToolRequest{
-        Params: struct{ ... }{
-            Arguments: map[string]any{
-                "message_id": "msg123",
-            },
-        },
-    }
+    request := common.CreateMCPRequest(map[string]any{
+        "message_id": "msg123",
+    })
 
     result, err := TestableGmailGetMessage(context.Background(), request, fixtures.Deps)
     if err != nil {
@@ -347,7 +343,7 @@ for _, tc := range cases {
 2. **Don't break multi-account support** — all tools must accept the `account` parameter
 3. **Don't commit credentials** — never include tokens, emails, or client secrets
 4. **Don't add unnecessary dependencies** — keep the binary lean
-5. **Don't return Go errors for user errors** — use `mcp.NewToolResultError()` instead
+5. **Don't return Go errors for user errors** — use `common.NewToolResultError()` instead
 6. **Don't use `base64.URLEncoding` to decode Gmail API data** that may not have padding — use `base64.StdEncoding` or `base64.RawURLEncoding` as appropriate, and check which the API actually returns
 7. **Experimental features need `[EXPERIMENTAL]` prefix** in tool descriptions
 8. **Capture loop variables** in goroutines: `i, id := i, id` before the `g.Go(func() {...})`
@@ -368,6 +364,6 @@ test(config): add tests for edge cases
 - [docs/AGENTS.md](../docs/AGENTS.md) — Full AI agent development guidelines
 - [docs/ROADMAP.md](../docs/ROADMAP.md) — Development phases and priorities
 - [Gmail API Reference](https://developers.google.com/gmail/api/reference/rest)
-- [mcp-go Framework](https://github.com/mark3labs/mcp-go)
+- [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk)
 - [MCP Specification](https://modelcontextprotocol.io/)
 - [Google API Go Client](https://github.com/googleapis/google-api-go-client)

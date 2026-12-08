@@ -11,9 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/drive/v3"
 	gslides "google.golang.org/api/slides/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // DocumentChunker splits a document into searchable Chunk values.

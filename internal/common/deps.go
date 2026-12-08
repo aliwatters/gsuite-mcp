@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // Deps holds shared dependencies for all service handlers.
@@ -38,17 +39,17 @@ func GetDeps() *Deps {
 // ResolveAccountFromRequest extracts and validates the account parameter.
 // It reads from the global deps singleton; use ResolveAccountFromRequestWithDeps
 // to pass deps explicitly.
-func ResolveAccountFromRequest(request mcp.CallToolRequest) (string, error) {
+func ResolveAccountFromRequest(request *mcp.CallToolRequest) (string, error) {
 	return ResolveAccountFromRequestWithDeps(request, GetDeps())
 }
 
 // ResolveAccountFromRequestWithDeps extracts and validates the account parameter
 // using explicitly provided dependencies. Passing nil falls back to the global singleton.
-func ResolveAccountFromRequestWithDeps(request mcp.CallToolRequest, d *Deps) (string, error) {
+func ResolveAccountFromRequestWithDeps(request *mcp.CallToolRequest, d *Deps) (string, error) {
 	if d == nil {
 		d = GetDeps()
 	}
-	accountParam := ParseStringArg(request.GetArguments(), "account", "")
+	accountParam := ParseStringArg(Args(request), "account", "")
 
 	if accountParam == "" {
 		// No account specified - use first authenticated email

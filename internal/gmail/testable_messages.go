@@ -9,14 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableGmailSearch performs a Gmail search using the provided service.
-func TestableGmailSearch(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	query, errResult := common.RequireStringArg(request.GetArguments(), "query")
+func TestableGmailSearch(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	query, errResult := common.RequireStringArg(common.Args(request), "query")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -26,12 +27,12 @@ func TestableGmailSearch(ctx context.Context, request mcp.CallToolRequest, deps 
 		return errResult, nil
 	}
 
-	maxResults := common.ParseMaxResults(request.GetArguments(), common.GmailDefaultMaxResults, common.GmailMaxResultsLimit)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
+	maxResults := common.ParseMaxResults(common.Args(request), common.GmailDefaultMaxResults, common.GmailMaxResultsLimit)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
 
 	resp, err := svc.ListMessages(ctx, query, maxResults, pageToken)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	type messageInfo struct {
@@ -57,8 +58,8 @@ func TestableGmailSearch(ctx context.Context, request mcp.CallToolRequest, deps 
 }
 
 // TestableGmailGetMessage retrieves a single message using the provided service.
-func TestableGmailGetMessage(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	messageID, errResult := common.RequireStringArg(request.GetArguments(), "message_id")
+func TestableGmailGetMessage(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	messageID, errResult := common.RequireStringArg(common.Args(request), "message_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -68,20 +69,20 @@ func TestableGmailGetMessage(ctx context.Context, request mcp.CallToolRequest, d
 		return errResult, nil
 	}
 
-	format := common.ParseStringArg(request.GetArguments(), "format", "full")
+	format := common.ParseStringArg(common.Args(request), "format", "full")
 
-	headerMode, errResult := parseHeaderMode(request.GetArguments())
+	headerMode, errResult := parseHeaderMode(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
-	bodyFormat, errResult := parseBodyFormat(request.GetArguments())
+	bodyFormat, errResult := parseBodyFormat(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	msg, err := svc.GetMessage(ctx, messageID, format)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := FormatMessageWithOptions(msg, FormatMessageOptions{BodyFormat: bodyFormat, HeaderMode: headerMode})
@@ -89,14 +90,14 @@ func TestableGmailGetMessage(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableGmailGetMessages retrieves multiple messages using the provided service.
-func TestableGmailGetMessages(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	messageIDsRaw, ok := request.GetArguments()["message_ids"].([]any)
+func TestableGmailGetMessages(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	messageIDsRaw, ok := common.Args(request)["message_ids"].([]any)
 	if !ok || len(messageIDsRaw) == 0 {
-		return mcp.NewToolResultError("message_ids parameter is required (array of message IDs)"), nil
+		return common.NewToolResultError("message_ids parameter is required (array of message IDs)"), nil
 	}
 
 	if len(messageIDsRaw) > common.GmailMaxBatchMessages {
-		return mcp.NewToolResultError(fmt.Sprintf("maximum %d messages per request", common.GmailMaxBatchMessages)), nil
+		return common.NewToolResultError(fmt.Sprintf("maximum %d messages per request", common.GmailMaxBatchMessages)), nil
 	}
 
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
@@ -104,13 +105,13 @@ func TestableGmailGetMessages(ctx context.Context, request mcp.CallToolRequest, 
 		return errResult, nil
 	}
 
-	format := common.ParseStringArg(request.GetArguments(), "format", "full")
+	format := common.ParseStringArg(common.Args(request), "format", "full")
 
-	headerMode, errResult := parseHeaderMode(request.GetArguments())
+	headerMode, errResult := parseHeaderMode(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
-	bodyFormat, errResult := parseBodyFormat(request.GetArguments())
+	bodyFormat, errResult := parseBodyFormat(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -146,8 +147,8 @@ func TestableGmailGetMessages(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableGmailSend sends a new email using the provided service.
-func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	if _, errResult := common.RequireStringArg(request.GetArguments(), "to"); errResult != nil {
+func TestableGmailSend(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	if _, errResult := common.RequireStringArg(common.Args(request), "to"); errResult != nil {
 		return errResult, nil
 	}
 
@@ -161,15 +162,15 @@ func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *G
 		return errResult, nil
 	}
 
-	message, err := buildOutgoingMessage(request.GetArguments(), sender, "")
+	message, err := buildOutgoingMessage(common.Args(request), sender, "")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	sent, err := svc.SendMessage(ctx, message)
 	if err != nil {
 		logOutboundAPIError(OperationSend, account, err)
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result, errResult := finishSentResult(ctx, svc, sent, sender, account, OperationSend, "")
@@ -181,13 +182,13 @@ func TestableGmailSend(ctx context.Context, request mcp.CallToolRequest, deps *G
 }
 
 // TestableGmailReply replies to an email using the provided service.
-func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	messageID := common.ParseStringArg(request.GetArguments(), "message_id", "")
+func TestableGmailReply(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	messageID := common.ParseStringArg(common.Args(request), "message_id", "")
 	if messageID == "" {
-		return mcp.NewToolResultError("message_id parameter is required (the message you're replying to)"), nil
+		return common.NewToolResultError("message_id parameter is required (the message you're replying to)"), nil
 	}
 
-	body, bodyErr := common.RequireStringArg(request.GetArguments(), "body")
+	body, bodyErr := common.RequireStringArg(common.Args(request), "body")
 	if bodyErr != nil {
 		return bodyErr, nil
 	}
@@ -200,7 +201,7 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 	// Get the original message to extract headers
 	origMsg, err := svc.GetMessage(ctx, messageID, "metadata")
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to get original message: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to get original message: %v", err)), nil
 	}
 
 	var origFrom, origTo, origCc, origSubject, origMessageID, origReferences string
@@ -232,11 +233,11 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 	}
 
 	replyTo := origFrom
-	if to := common.ParseStringArg(request.GetArguments(), "to", ""); to != "" {
+	if to := common.ParseStringArg(common.Args(request), "to", ""); to != "" {
 		replyTo = to
 	}
 
-	replyAll := common.ParseBoolArg(request.GetArguments(), "reply_all", false)
+	replyAll := common.ParseBoolArg(common.Args(request), "reply_all", false)
 
 	var cc string
 	if replyAll {
@@ -249,7 +250,7 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 		}
 		cc = strings.Join(ccList, ", ")
 	}
-	if ccOverride := common.ParseStringArg(request.GetArguments(), "cc", ""); ccOverride != "" {
+	if ccOverride := common.ParseStringArg(common.Args(request), "cc", ""); ccOverride != "" {
 		cc = ccOverride
 	}
 
@@ -276,14 +277,14 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 		},
 	}
 
-	attachments, err := loadEmailAttachments(request.GetArguments()["attachments"])
+	attachments, err := loadEmailAttachments(common.Args(request)["attachments"])
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	raw, err := buildEmailMessageWithAttachments(emailMsg, attachments)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	message := &gmail.Message{
@@ -294,7 +295,7 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 	sent, err := svc.SendMessage(ctx, message)
 	if err != nil {
 		logOutboundAPIError(OperationReply, account, err)
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result, errResult := finishSentResult(ctx, svc, sent, sender, account, OperationReply, "")
@@ -306,18 +307,18 @@ func TestableGmailReply(ctx context.Context, request mcp.CallToolRequest, deps *
 }
 
 // TestableGmailSpam marks messages or threads as spam (add SPAM, remove INBOX).
-func TestableGmailSpam(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailSpam(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	return modifySpamLabels(ctx, request, deps, []string{"SPAM"}, []string{"INBOX"})
 }
 
 // TestableGmailNotSpam restores messages or threads from spam (remove SPAM, add INBOX).
-func TestableGmailNotSpam(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailNotSpam(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	return modifySpamLabels(ctx, request, deps, []string{"INBOX"}, []string{"SPAM"})
 }
 
 // TestableGmailTrash moves a message to trash.
-func TestableGmailTrash(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	messageID, errResult := common.RequireStringArg(request.GetArguments(), "message_id")
+func TestableGmailTrash(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	messageID, errResult := common.RequireStringArg(common.Args(request), "message_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -329,7 +330,7 @@ func TestableGmailTrash(ctx context.Context, request mcp.CallToolRequest, deps *
 
 	msg, err := svc.TrashMessage(ctx, messageID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -342,8 +343,8 @@ func TestableGmailTrash(ctx context.Context, request mcp.CallToolRequest, deps *
 }
 
 // TestableGmailUntrash removes a message from trash.
-func TestableGmailUntrash(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	messageID, errResult := common.RequireStringArg(request.GetArguments(), "message_id")
+func TestableGmailUntrash(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	messageID, errResult := common.RequireStringArg(common.Args(request), "message_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -355,7 +356,7 @@ func TestableGmailUntrash(ctx context.Context, request mcp.CallToolRequest, deps
 
 	msg, err := svc.UntrashMessage(ctx, messageID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -368,13 +369,13 @@ func TestableGmailUntrash(ctx context.Context, request mcp.CallToolRequest, deps
 }
 
 // TestableGmailGetAttachment downloads an attachment.
-func TestableGmailGetAttachment(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	messageID, errResult := common.RequireStringArg(request.GetArguments(), "message_id")
+func TestableGmailGetAttachment(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	messageID, errResult := common.RequireStringArg(common.Args(request), "message_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	attachmentID, errResult := common.RequireStringArg(request.GetArguments(), "attachment_id")
+	attachmentID, errResult := common.RequireStringArg(common.Args(request), "attachment_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -386,7 +387,7 @@ func TestableGmailGetAttachment(ctx context.Context, request mcp.CallToolRequest
 
 	attach, err := svc.GetAttachment(ctx, messageID, attachmentID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -400,8 +401,8 @@ func TestableGmailGetAttachment(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableGmailListAttachments lists downloadable attachments on a message.
-func TestableGmailListAttachments(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	messageID, errResult := common.RequireStringArg(request.GetArguments(), "message_id")
+func TestableGmailListAttachments(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	messageID, errResult := common.RequireStringArg(common.Args(request), "message_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -413,7 +414,7 @@ func TestableGmailListAttachments(ctx context.Context, request mcp.CallToolReque
 
 	msg, err := svc.GetMessage(ctx, messageID, "full")
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	attachments := ExtractAttachments(msg.Payload)
@@ -431,8 +432,8 @@ func TestableGmailListAttachments(ctx context.Context, request mcp.CallToolReque
 }
 
 // TestableGmailDownloadAttachment decodes a Gmail attachment and writes it to disk.
-func TestableGmailDownloadAttachment(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	args := request.GetArguments()
+func TestableGmailDownloadAttachment(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	args := common.Args(request)
 	messageID, errResult := common.RequireStringArg(args, "message_id")
 	if errResult != nil {
 		return errResult, nil
@@ -445,19 +446,19 @@ func TestableGmailDownloadAttachment(ctx context.Context, request mcp.CallToolRe
 
 	msg, err := svc.GetMessage(ctx, messageID, "full")
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	attachments := ExtractAttachments(msg.Payload)
 	selection, selectErr := selectAttachment(attachments, common.ParseStringArg(args, "attachment_id", ""), common.ParseStringArg(args, "part_id", ""))
 	if selectErr != nil {
-		return mcp.NewToolResultError(selectErr.Error()), nil
+		return common.NewToolResultError(selectErr.Error()), nil
 	}
 
 	attachmentID := selection.attachmentID
 	attach, err := svc.GetAttachment(ctx, messageID, attachmentID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	// A passed-through token carries no metadata of its own, so the fetched
@@ -477,7 +478,7 @@ func TestableGmailDownloadAttachment(ctx context.Context, request mcp.CallToolRe
 		// identifiers point at different attachments and writing the fetched
 		// bytes under the named part's filename would mislabel real data.
 		if listed := attachmentInt64(selection.entry, "size"); listed != attach.Size {
-			return mcp.NewToolResultError(fmt.Sprintf(
+			return common.NewToolResultError(fmt.Sprintf(
 				"attachment_id %q returned %d bytes, but %s is %d bytes; the two identifiers refer to different attachments",
 				attachmentID, attach.Size, describeAttachment(selection.entry), listed)), nil
 		}
@@ -486,17 +487,17 @@ func TestableGmailDownloadAttachment(ctx context.Context, request mcp.CallToolRe
 
 	data, err := decodeGmailAttachmentData(attach.Data)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	filename := sanitizeAttachmentFilename(attachmentString(selected, "filename"), "attachment-"+attachmentID)
 	outputPath, err := resolveAttachmentOutputPath(args, filename)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	if err := writeAttachmentFile(outputPath, data, common.ParseBoolArg(args, "overwrite", false)); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	sum := sha256.Sum256(data)
@@ -811,7 +812,7 @@ func writeAttachmentFile(path string, data []byte, overwrite bool) error {
 }
 
 // TestableGmailArchive archives a message.
-func TestableGmailArchive(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailArchive(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -820,7 +821,7 @@ func TestableGmailArchive(ctx context.Context, request mcp.CallToolRequest, deps
 }
 
 // TestableGmailMarkRead marks a message as read.
-func TestableGmailMarkRead(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailMarkRead(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -829,7 +830,7 @@ func TestableGmailMarkRead(ctx context.Context, request mcp.CallToolRequest, dep
 }
 
 // TestableGmailMarkUnread marks a message as unread.
-func TestableGmailMarkUnread(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailMarkUnread(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -838,7 +839,7 @@ func TestableGmailMarkUnread(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableGmailStar stars a message.
-func TestableGmailStar(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailStar(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -847,7 +848,7 @@ func TestableGmailStar(ctx context.Context, request mcp.CallToolRequest, deps *G
 }
 
 // TestableGmailUnstar unstars a message.
-func TestableGmailUnstar(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailUnstar(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil

@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 func TestResolveAccountFromRequestWithDepsRejectsInvalidAccount(t *testing.T) {
@@ -20,11 +18,7 @@ func TestResolveAccountFromRequestWithDepsRejectsInvalidAccount(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{
-				Params: mcp.CallToolParams{
-					Arguments: map[string]any{"account": tt.account},
-				},
-			}
+			request := CreateMCPRequest(map[string]any{"account": tt.account})
 
 			email, err := ResolveAccountFromRequestWithDeps(request, nil)
 			if err == nil {

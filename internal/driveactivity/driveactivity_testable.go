@@ -5,29 +5,30 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/driveactivity/v2"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // maxActivityPages limits pagination to prevent unbounded memory growth.
 const maxActivityPages = 10
 
 // TestableDriveActivityQuery queries activity for a Drive item or folder.
-func TestableDriveActivityQuery(ctx context.Context, request mcp.CallToolRequest, deps *DriveActivityHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveActivityQuery(ctx context.Context, request *mcp.CallToolRequest, deps *DriveActivityHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveActivityServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	itemID := common.ParseStringArg(request.GetArguments(), "item_id", "")
-	folderID := common.ParseStringArg(request.GetArguments(), "folder_id", "")
-	filter := common.ParseStringArg(request.GetArguments(), "filter", "")
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	pageSize := common.ParseMaxResults(request.GetArguments(), 20, 100)
+	itemID := common.ParseStringArg(common.Args(request), "item_id", "")
+	folderID := common.ParseStringArg(common.Args(request), "folder_id", "")
+	filter := common.ParseStringArg(common.Args(request), "filter", "")
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	pageSize := common.ParseMaxResults(common.Args(request), 20, 100)
 
 	if itemID == "" && folderID == "" {
-		return mcp.NewToolResultError("either item_id or folder_id parameter is required"), nil
+		return common.NewToolResultError("either item_id or folder_id parameter is required"), nil
 	}
 
 	// Normalize IDs: extract from URLs if needed
@@ -66,7 +67,7 @@ func TestableDriveActivityQuery(ctx context.Context, request mcp.CallToolRequest
 	for page := 0; page < maxActivityPages; page++ {
 		resp, err := srv.QueryActivity(ctx, req)
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Drive Activity API error: %v", err)), nil
+			return common.NewToolResultError(fmt.Sprintf("Drive Activity API error: %v", err)), nil
 		}
 
 		allActivities = append(allActivities, resp.Activities...)

@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableGmailGetProfile gets the user's profile.
-func TestableGmailGetProfile(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailGetProfile(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -18,7 +19,7 @@ func TestableGmailGetProfile(ctx context.Context, request mcp.CallToolRequest, d
 
 	profile, err := svc.GetProfile(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -32,7 +33,7 @@ func TestableGmailGetProfile(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableGmailGetVacation gets vacation settings.
-func TestableGmailGetVacation(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailGetVacation(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -40,7 +41,7 @@ func TestableGmailGetVacation(ctx context.Context, request mcp.CallToolRequest, 
 
 	settings, err := svc.GetVacationSettings(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -63,7 +64,7 @@ func TestableGmailGetVacation(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableGmailSetVacation sets vacation settings.
-func TestableGmailSetVacation(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailSetVacation(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -71,34 +72,34 @@ func TestableGmailSetVacation(ctx context.Context, request mcp.CallToolRequest, 
 
 	settings := &gmail.VacationSettings{}
 
-	if val, ok := request.GetArguments()["enabled"].(bool); ok {
+	if val, ok := common.Args(request)["enabled"].(bool); ok {
 		settings.EnableAutoReply = val
 	}
-	if val, ok := request.GetArguments()["subject"].(string); ok {
+	if val, ok := common.Args(request)["subject"].(string); ok {
 		settings.ResponseSubject = val
 	}
-	if val, ok := request.GetArguments()["body"].(string); ok {
+	if val, ok := common.Args(request)["body"].(string); ok {
 		settings.ResponseBodyPlainText = val
 	}
-	if val, ok := request.GetArguments()["body_html"].(string); ok {
+	if val, ok := common.Args(request)["body_html"].(string); ok {
 		settings.ResponseBodyHtml = val
 	}
-	if val, ok := request.GetArguments()["restrict_to_contacts"].(bool); ok {
+	if val, ok := common.Args(request)["restrict_to_contacts"].(bool); ok {
 		settings.RestrictToContacts = val
 	}
-	if val, ok := request.GetArguments()["restrict_to_domain"].(bool); ok {
+	if val, ok := common.Args(request)["restrict_to_domain"].(bool); ok {
 		settings.RestrictToDomain = val
 	}
-	if val, ok := request.GetArguments()["start_time"].(float64); ok {
+	if val, ok := common.Args(request)["start_time"].(float64); ok {
 		settings.StartTime = int64(val)
 	}
-	if val, ok := request.GetArguments()["end_time"].(float64); ok {
+	if val, ok := common.Args(request)["end_time"].(float64); ok {
 		settings.EndTime = int64(val)
 	}
 
 	updated, err := svc.UpdateVacationSettings(ctx, settings)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{

@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // docsEditURLFormat is the URL template for Google Docs edit links.
@@ -16,53 +17,53 @@ const docsEditURLFormat = "https://docs.google.com/document/d/%s/edit"
 
 // extractRequiredDocID extracts, validates, and normalizes the document_id parameter.
 // Returns the cleaned ID or an error result if missing.
-func extractRequiredDocID(request mcp.CallToolRequest) (string, *mcp.CallToolResult) {
-	docID := common.ParseStringArg(request.GetArguments(), "document_id", "")
+func extractRequiredDocID(request *mcp.CallToolRequest) (string, *mcp.CallToolResult) {
+	docID := common.ParseStringArg(common.Args(request), "document_id", "")
 	if docID == "" {
-		return "", mcp.NewToolResultError("document_id parameter is required")
+		return "", common.NewToolResultError("document_id parameter is required")
 	}
 	return common.ExtractGoogleResourceID(docID), nil
 }
 
 // extractIndexRange extracts and validates start_index and end_index from a request.
 // Both must be present, start_index >= 1, and end_index > start_index.
-func extractIndexRange(request mcp.CallToolRequest) (startIndex, endIndex int64, errResult *mcp.CallToolResult) {
-	startIndexFloat, ok := request.GetArguments()["start_index"].(float64)
+func extractIndexRange(request *mcp.CallToolRequest) (startIndex, endIndex int64, errResult *mcp.CallToolResult) {
+	startIndexFloat, ok := common.Args(request)["start_index"].(float64)
 	if !ok {
-		return 0, 0, mcp.NewToolResultError("start_index parameter is required (1-based position in document)")
+		return 0, 0, common.NewToolResultError("start_index parameter is required (1-based position in document)")
 	}
 	startIndex = int64(startIndexFloat)
 	if startIndex < 1 {
-		return 0, 0, mcp.NewToolResultError("start_index must be at least 1")
+		return 0, 0, common.NewToolResultError("start_index must be at least 1")
 	}
 
-	endIndexFloat, ok := request.GetArguments()["end_index"].(float64)
+	endIndexFloat, ok := common.Args(request)["end_index"].(float64)
 	if !ok {
-		return 0, 0, mcp.NewToolResultError("end_index parameter is required (1-based position in document)")
+		return 0, 0, common.NewToolResultError("end_index parameter is required (1-based position in document)")
 	}
 	endIndex = int64(endIndexFloat)
 	if endIndex <= startIndex {
-		return 0, 0, mcp.NewToolResultError("end_index must be greater than start_index")
+		return 0, 0, common.NewToolResultError("end_index must be greater than start_index")
 	}
 
 	return startIndex, endIndex, nil
 }
 
 // TestableDocsCreate is the testable version of HandleDocsCreate.
-func TestableDocsCreate(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsCreate(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	title, errResult := common.RequireStringArg(request.GetArguments(), "title")
+	title, errResult := common.RequireStringArg(common.Args(request), "title")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	created, err := srv.CreateDocument(ctx, title)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -75,7 +76,7 @@ func TestableDocsCreate(ctx context.Context, request mcp.CallToolRequest, deps *
 }
 
 // TestableDocsGet is the testable version of HandleDocsGet.
-func TestableDocsGet(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsGet(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -88,7 +89,7 @@ func TestableDocsGet(ctx context.Context, request mcp.CallToolRequest, deps *Doc
 
 	doc, err := srv.GetDocument(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	content := extractDocumentText(doc)
@@ -104,7 +105,7 @@ func TestableDocsGet(ctx context.Context, request mcp.CallToolRequest, deps *Doc
 }
 
 // TestableDocsGetMetadata is the testable version of HandleDocsGetMetadata.
-func TestableDocsGetMetadata(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsGetMetadata(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -117,7 +118,7 @@ func TestableDocsGetMetadata(ctx context.Context, request mcp.CallToolRequest, d
 
 	doc, err := srv.GetDocument(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -138,7 +139,7 @@ func TestableDocsGetMetadata(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableDocsAppendText is the testable version of HandleDocsAppendText.
-func TestableDocsAppendText(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsAppendText(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -149,7 +150,7 @@ func TestableDocsAppendText(ctx context.Context, request mcp.CallToolRequest, de
 		return errResult, nil
 	}
 
-	text, errResult := common.RequireStringArg(request.GetArguments(), "text")
+	text, errResult := common.RequireStringArg(common.Args(request), "text")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -157,7 +158,7 @@ func TestableDocsAppendText(ctx context.Context, request mcp.CallToolRequest, de
 	// First get the document to find the end index
 	doc, err := srv.GetDocument(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error getting document: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error getting document: %v", err)), nil
 	}
 
 	// Find the end of the document body
@@ -184,7 +185,7 @@ func TestableDocsAppendText(ctx context.Context, request mcp.CallToolRequest, de
 	}}
 	_, err = srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -198,7 +199,7 @@ func TestableDocsAppendText(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableDocsInsertText is the testable version of HandleDocsInsertText.
-func TestableDocsInsertText(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsInsertText(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -209,18 +210,18 @@ func TestableDocsInsertText(ctx context.Context, request mcp.CallToolRequest, de
 		return errResult, nil
 	}
 
-	text, errResult := common.RequireStringArg(request.GetArguments(), "text")
+	text, errResult := common.RequireStringArg(common.Args(request), "text")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	indexFloat, ok := request.GetArguments()["index"].(float64)
+	indexFloat, ok := common.Args(request)["index"].(float64)
 	if !ok {
-		return mcp.NewToolResultError("index parameter is required (1-based position in document)"), nil
+		return common.NewToolResultError("index parameter is required (1-based position in document)"), nil
 	}
 	index := int64(indexFloat)
 	if index < 1 {
-		return mcp.NewToolResultError("index must be at least 1"), nil
+		return common.NewToolResultError("index must be at least 1"), nil
 	}
 
 	requests := []*docs.Request{{
@@ -231,7 +232,7 @@ func TestableDocsInsertText(ctx context.Context, request mcp.CallToolRequest, de
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -245,7 +246,7 @@ func TestableDocsInsertText(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableDocsReplaceText is the testable version of HandleDocsReplaceText.
-func TestableDocsReplaceText(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsReplaceText(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -256,15 +257,15 @@ func TestableDocsReplaceText(ctx context.Context, request mcp.CallToolRequest, d
 		return errResult, nil
 	}
 
-	findText, errResult := common.RequireStringArg(request.GetArguments(), "find_text")
+	findText, errResult := common.RequireStringArg(common.Args(request), "find_text")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	replaceText := common.ParseStringArg(request.GetArguments(), "replace_text", "")
+	replaceText := common.ParseStringArg(common.Args(request), "replace_text", "")
 	// replace_text can be empty (to delete matched text)
 
-	matchCase := common.ParseBoolArg(request.GetArguments(), "match_case", false)
+	matchCase := common.ParseBoolArg(common.Args(request), "match_case", false)
 
 	replaceReq := &docs.ReplaceAllTextRequest{
 		ContainsText: &docs.SubstringMatchCriteria{
@@ -277,7 +278,7 @@ func TestableDocsReplaceText(ctx context.Context, request mcp.CallToolRequest, d
 	requests := []*docs.Request{{ReplaceAllText: replaceReq}}
 	resp, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	replacementsCount := int64(0)
@@ -298,7 +299,7 @@ func TestableDocsReplaceText(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableDocsDeleteText is the testable version of HandleDocsDeleteText.
-func TestableDocsDeleteText(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsDeleteText(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -324,7 +325,7 @@ func TestableDocsDeleteText(ctx context.Context, request mcp.CallToolRequest, de
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -340,7 +341,7 @@ func TestableDocsDeleteText(ctx context.Context, request mcp.CallToolRequest, de
 // TestableDocsBatchUpdate is the testable version of HandleDocsBatchUpdate.
 // Uses raw JSON passthrough to support all Docs API request types, including
 // those not yet in the Go client library's typed Request struct (e.g., updateNamedStyle).
-func TestableDocsBatchUpdate(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsBatchUpdate(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -351,26 +352,26 @@ func TestableDocsBatchUpdate(ctx context.Context, request mcp.CallToolRequest, d
 		return errResult, nil
 	}
 
-	requestsJSON := common.ParseStringArg(request.GetArguments(), "requests", "")
+	requestsJSON := common.ParseStringArg(common.Args(request), "requests", "")
 	if requestsJSON == "" {
-		return mcp.NewToolResultError("requests parameter is required (JSON array of batch update requests)"), nil
+		return common.NewToolResultError("requests parameter is required (JSON array of batch update requests)"), nil
 	}
 
 	// Validate that the JSON is a non-empty array
 	var rawRequests []json.RawMessage
 	if err := json.Unmarshal([]byte(requestsJSON), &rawRequests); err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to parse requests JSON: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to parse requests JSON: %v", err)), nil
 	}
 
 	if len(rawRequests) == 0 {
-		return mcp.NewToolResultError("requests array cannot be empty"), nil
+		return common.NewToolResultError("requests array cannot be empty"), nil
 	}
 
 	// Use raw JSON passthrough to support all request types, including those
 	// the Go client library doesn't have typed structs for yet.
 	resp, err := srv.BatchUpdateRaw(ctx, docID, json.RawMessage(requestsJSON))
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	repliesCount := 0

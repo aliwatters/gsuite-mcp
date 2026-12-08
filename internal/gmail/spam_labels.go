@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 const (
@@ -23,10 +24,10 @@ const (
 func parseStrictIDArray(args map[string]any, key string, maxItems int) ([]string, *mcp.CallToolResult) {
 	raw, ok := args[key].([]any)
 	if !ok {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("%s must be an array of strings", key))
+		return nil, common.NewToolResultError(fmt.Sprintf("%s must be an array of strings", key))
 	}
 	if len(raw) == 0 {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("%s must not be empty", key))
+		return nil, common.NewToolResultError(fmt.Sprintf("%s must not be empty", key))
 	}
 
 	seen := make(map[string]struct{}, len(raw))
@@ -34,11 +35,11 @@ func parseStrictIDArray(args map[string]any, key string, maxItems int) ([]string
 	for i, item := range raw {
 		s, ok := item.(string)
 		if !ok {
-			return nil, mcp.NewToolResultError(fmt.Sprintf("%s[%d] must be a string, got %T", key, i, item))
+			return nil, common.NewToolResultError(fmt.Sprintf("%s[%d] must be a string, got %T", key, i, item))
 		}
 		s = strings.TrimSpace(s)
 		if s == "" {
-			return nil, mcp.NewToolResultError(fmt.Sprintf("%s[%d] must not be blank", key, i))
+			return nil, common.NewToolResultError(fmt.Sprintf("%s[%d] must not be blank", key, i))
 		}
 		if _, dup := seen[s]; dup {
 			continue
@@ -47,7 +48,7 @@ func parseStrictIDArray(args map[string]any, key string, maxItems int) ([]string
 		ids = append(ids, s)
 	}
 	if len(ids) > maxItems {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("%s has %d unique IDs; at most %d are allowed per call", key, len(ids), maxItems))
+		return nil, common.NewToolResultError(fmt.Sprintf("%s has %d unique IDs; at most %d are allowed per call", key, len(ids), maxItems))
 	}
 	return ids, nil
 }
@@ -56,7 +57,7 @@ func parseStrictIDArray(args map[string]any, key string, maxItems int) ([]string
 // and adds TRASH. Label IDs are compared trimmed and case-insensitively.
 func validateNoSpamToTrash(addLabels, removeLabels []string) *mcp.CallToolResult {
 	if labelListHas(removeLabels, "SPAM") && labelListHas(addLabels, "TRASH") {
-		return mcp.NewToolResultError("refusing to remove SPAM and add TRASH in one call: " +
+		return common.NewToolResultError("refusing to remove SPAM and add TRASH in one call: " +
 			"call gmail_not_spam first, then trash the item in a separate call (gmail_trash, gmail_batch_trash or gmail_thread_trash)")
 	}
 	return nil
@@ -76,8 +77,8 @@ var spamSelectors = []string{"message_id", "message_ids", "thread_ids"}
 
 // modifySpamLabels implements gmail_spam / gmail_not_spam. Exactly one of
 // message_id, message_ids or thread_ids must be supplied.
-func modifySpamLabels(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps, addLabels, removeLabels []string) (*mcp.CallToolResult, error) {
-	args := request.GetArguments()
+func modifySpamLabels(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps, addLabels, removeLabels []string) (*mcp.CallToolResult, error) {
+	args := common.Args(request)
 
 	var present []string
 	for _, k := range spamSelectors {
@@ -87,10 +88,10 @@ func modifySpamLabels(ctx context.Context, request mcp.CallToolRequest, deps *Gm
 	}
 	switch len(present) {
 	case 0:
-		return mcp.NewToolResultError("one of message_id, message_ids or thread_ids is required"), nil
+		return common.NewToolResultError("one of message_id, message_ids or thread_ids is required"), nil
 	case 1:
 	default:
-		return mcp.NewToolResultError(fmt.Sprintf("message_id, message_ids and thread_ids are mutually exclusive; got %s", strings.Join(present, ", "))), nil
+		return common.NewToolResultError(fmt.Sprintf("message_id, message_ids and thread_ids are mutually exclusive; got %s", strings.Join(present, ", "))), nil
 	}
 
 	var (
@@ -121,7 +122,7 @@ func modifySpamLabels(ctx context.Context, request mcp.CallToolRequest, deps *Gm
 			RemoveLabelIds: removeLabels,
 		})
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+			return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 		}
 		return common.MarshalToolResult(map[string]any{
 			"success":        true,

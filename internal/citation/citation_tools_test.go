@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // mockCitationService is an in-memory CitationService for testing.
@@ -104,12 +105,8 @@ func (m *mockCitationService) RefreshIndex(_ context.Context, _ string) (*Refres
 }
 
 // makeToolRequest creates a CallToolRequest with the given arguments.
-func makeToolRequest(args map[string]any) mcp.CallToolRequest {
-	return mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Arguments: args,
-		},
-	}
+func makeToolRequest(args map[string]any) *mcp.CallToolRequest {
+	return common.CreateMCPRequest(args)
 }
 
 // extractText returns the text content from an MCP tool result.
@@ -118,7 +115,7 @@ func extractText(t *testing.T, result *mcp.CallToolResult) string {
 	if len(result.Content) == 0 {
 		t.Fatal("result has no content")
 	}
-	tc, ok := result.Content[0].(mcp.TextContent)
+	tc, ok := result.Content[0].(*mcp.TextContent)
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", result.Content[0])
 	}

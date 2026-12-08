@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/option"
 	scapi "google.golang.org/api/searchconsole/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // SearchConsoleHandlerDeps carries the account resolver and service factory.
@@ -32,6 +33,6 @@ func InitDefaultSearchConsoleHandlerDeps(appDeps *common.Deps) {
 var DefaultSearchConsoleHandlerDeps = common.NewDefaultHandlerDeps(NewSearchConsoleService)
 
 // ResolveSearchConsoleServiceOrError returns a service or an MCP error result.
-func ResolveSearchConsoleServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *SearchConsoleHandlerDeps) (SearchConsoleService, *mcp.CallToolResult, bool) {
+func ResolveSearchConsoleServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *SearchConsoleHandlerDeps) (SearchConsoleService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultSearchConsoleHandlerDeps)
 }

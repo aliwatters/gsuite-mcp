@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	chatapi "google.golang.org/api/chat/v1"
 	"google.golang.org/api/option"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -32,6 +33,6 @@ func InitDefaultChatHandlerDeps(appDeps *common.Deps) {
 var DefaultChatHandlerDeps = common.NewDefaultHandlerDeps(NewChatService)
 
 // ResolveChatServiceOrError resolves a Chat service, returning an MCP error result on failure.
-func ResolveChatServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *ChatHandlerDeps) (ChatService, *mcp.CallToolResult, bool) {
+func ResolveChatServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *ChatHandlerDeps) (ChatService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultChatHandlerDeps)
 }

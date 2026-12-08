@@ -5,9 +5,10 @@ import (
 	"io"
 	"testing"
 
+	"google.golang.org/api/drive/v3"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
-	"google.golang.org/api/drive/v3"
 )
 
 func newTestFilter(allowed, blocked []string) *common.DriveAccessFilter {

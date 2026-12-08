@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
 )
 
@@ -14,7 +14,7 @@ func resultText(t *testing.T, r *mcp.CallToolResult) string {
 	t.Helper()
 	var sb strings.Builder
 	for _, c := range r.Content {
-		if tc, ok := c.(mcp.TextContent); ok {
+		if tc, ok := c.(*mcp.TextContent); ok {
 			sb.WriteString(tc.Text)
 		}
 	}
@@ -44,7 +44,7 @@ func TestSpam_SingleMessageCompat(t *testing.T) {
 func TestSpam_MessageIDsBatch(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		handler func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+		handler func(context.Context, *mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
 		start   []string
 		add     string
 		remove  string
@@ -144,7 +144,7 @@ func TestSpam_InvalidSelectors(t *testing.T) {
 		"too many threads":  {"thread_ids": makeIDs(maxSpamThreadIDs + 1)},
 	}
 	for name, args := range cases {
-		for hname, h := range map[string]func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error){
+		for hname, h := range map[string]func(context.Context, *mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error){
 			"spam": TestableGmailSpam, "not_spam": TestableGmailNotSpam,
 		} {
 			t.Run(name+"/"+hname, func(t *testing.T) {

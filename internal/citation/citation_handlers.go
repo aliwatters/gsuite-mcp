@@ -4,8 +4,9 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // CitationHandlerDeps is the handler dependency type for citation tools.
@@ -24,6 +25,6 @@ func InitDefaultDeps(cfg *CitationConfig) {
 }
 
 // ResolveCitationServiceOrError resolves a citation service from the request.
-func ResolveCitationServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *CitationHandlerDeps) (CitationService, *mcp.CallToolResult, bool) {
+func ResolveCitationServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *CitationHandlerDeps) (CitationService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultCitationHandlerDeps)
 }

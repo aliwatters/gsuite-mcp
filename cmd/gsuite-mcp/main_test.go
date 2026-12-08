@@ -11,11 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	gmailapi "google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"github.com/aliwatters/gsuite-mcp/internal/gmail"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
-	gmailapi "google.golang.org/api/gmail/v1"
 )
 
 func TestParseAuthTarget(t *testing.T) {
@@ -41,13 +42,13 @@ func TestParseAuthTarget(t *testing.T) {
 }
 
 func TestExecuteCallWritesOnlyJSONToStdout(t *testing.T) {
-	registry := server.NewMCPServer("test", "test")
-	registry.AddTool(mcp.NewTool("example"), func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if req.GetArguments()["account"] != "user@example.com" {
-			t.Fatalf("account argument = %v", req.GetArguments()["account"])
+	registry := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
+	registry.AddTool(common.NewTool("example"), common.Guard(func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if common.Args(req)["account"] != "user@example.com" {
+			t.Fatalf("account argument = %v", common.Args(req)["account"])
 		}
-		return mcp.NewToolResultText(`{"ok":true}`), nil
-	})
+		return common.NewToolResultText(`{"ok":true}`), nil
+	}))
 	var stdout, stderr bytes.Buffer
 	code := executeCall(registry, "example", "user@example.com", map[string]any{"account": "user@example.com"}, &stdout, &stderr)
 	if code != 0 || stdout.String() != "{\"ok\":true}\n" || stderr.Len() != 0 {
@@ -56,10 +57,10 @@ func TestExecuteCallWritesOnlyJSONToStdout(t *testing.T) {
 }
 
 func TestExecuteCallReturnsToolError(t *testing.T) {
-	registry := server.NewMCPServer("test", "test")
-	registry.AddTool(mcp.NewTool("example"), func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return mcp.NewToolResultError("bad arguments"), nil
-	})
+	registry := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
+	registry.AddTool(common.NewTool("example"), common.Guard(func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return common.NewToolResultError("bad arguments"), nil
+	}))
 	var stdout, stderr bytes.Buffer
 	code := executeCall(registry, "example", "user@example.com", nil, &stdout, &stderr)
 	if code != callExitError || stdout.Len() != 0 || !strings.Contains(stderr.String(), "example account=user@example.com: bad arguments") {
@@ -71,10 +72,10 @@ func TestExecuteCallIncompleteGmailExportExitsNonZero(t *testing.T) {
 	fixtures := gmail.NewGmailTestFixtures()
 	// A message without a raw payload makes the export incomplete.
 	fixtures.MockService.Messages["m1"] = &gmailapi.Message{Id: "m1", ThreadId: "t1", InternalDate: 1709251200000}
-	registry := server.NewMCPServer("test", "test")
-	registry.AddTool(mcp.NewTool("gmail_export"), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	registry := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
+	registry.AddTool(common.NewTool("gmail_export"), common.Guard(func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return gmail.TestableGmailExport(ctx, req, fixtures.Deps)
-	})
+	}))
 	outDir := filepath.Join(t.TempDir(), "export")
 	var stdout, stderr bytes.Buffer
 	code := executeCall(registry, "gmail_export", "user@example.com", map[string]any{"query": "q", "output_dir": outDir, "expand_threads": false}, &stdout, &stderr)
@@ -87,10 +88,10 @@ func TestExecuteCallIncompleteGmailExportExitsNonZero(t *testing.T) {
 }
 
 func TestExecuteCallClassifiesAuthenticationRequired(t *testing.T) {
-	registry := server.NewMCPServer("test", "test")
-	registry.AddTool(mcp.NewTool("example"), func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return mcp.NewToolResultError("auth_expired: run 'gsuite-mcp auth user@example.com' to re-authenticate"), nil
-	})
+	registry := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
+	registry.AddTool(common.NewTool("example"), common.Guard(func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return common.NewToolResultError("auth_expired: run 'gsuite-mcp auth user@example.com' to re-authenticate"), nil
+	}))
 	var stdout, stderr bytes.Buffer
 	code := executeCall(registry, "example", "user@example.com", nil, &stdout, &stderr)
 	if code != callExitAuthRequired || stdout.Len() != 0 || !strings.Contains(stderr.String(), "gsuite-mcp auth user@example.com") {
@@ -236,28 +237,17 @@ func TestNewRegisteredServerLogsConfigLoadError(t *testing.T) {
 	}
 }
 
-func registeredToolNames(t *testing.T, s *server.MCPServer) []string {
+func registeredToolNames(t *testing.T, s *mcp.Server) []string {
 	t.Helper()
-	initMsg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`)
-	s.HandleMessage(context.Background(), initMsg)
-	listMsg := json.RawMessage(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
-	data, err := json.Marshal(s.HandleMessage(context.Background(), listMsg))
+	tools, err := common.ListServerTools(t.Context(), s)
 	if err != nil {
-		t.Fatalf("marshal tools/list: %v", err)
+		t.Fatalf("list tools: %v", err)
 	}
-	var result struct {
-		Result struct {
-			Tools []mcp.Tool `json:"tools"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(data, &result); err != nil {
-		t.Fatalf("unmarshal tools/list: %v", err)
-	}
-	if len(result.Result.Tools) == 0 {
+	if len(tools) == 0 {
 		t.Fatal("tools/list returned no tools")
 	}
-	names := make([]string, len(result.Result.Tools))
-	for i, tool := range result.Result.Tools {
+	names := make([]string, len(tools))
+	for i, tool := range tools {
 		names[i] = tool.Name
 	}
 	return names

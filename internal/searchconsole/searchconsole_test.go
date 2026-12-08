@@ -12,10 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/googleapi"
 	scapi "google.golang.org/api/searchconsole/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestListSites(t *testing.T) {
@@ -581,7 +582,7 @@ func insufficientScopeErr() error {
 	}
 }
 
-func callTool(t *testing.T, fn func(context.Context, mcp.CallToolRequest, *SearchConsoleHandlerDeps) (*mcp.CallToolResult, error), fixtures *SearchConsoleTestFixtures, args map[string]any) map[string]any {
+func callTool(t *testing.T, fn func(context.Context, *mcp.CallToolRequest, *SearchConsoleHandlerDeps) (*mcp.CallToolResult, error), fixtures *SearchConsoleTestFixtures, args map[string]any) map[string]any {
 	t.Helper()
 	result, err := fn(t.Context(), common.CreateMCPRequest(args), fixtures.Deps)
 	if err != nil {
@@ -598,7 +599,7 @@ func callTool(t *testing.T, fn func(context.Context, mcp.CallToolRequest, *Searc
 	return decoded
 }
 
-func assertToolError(t *testing.T, fn func(context.Context, mcp.CallToolRequest, *SearchConsoleHandlerDeps) (*mcp.CallToolResult, error), fixtures *SearchConsoleTestFixtures, args map[string]any, want string) string {
+func assertToolError(t *testing.T, fn func(context.Context, *mcp.CallToolRequest, *SearchConsoleHandlerDeps) (*mcp.CallToolResult, error), fixtures *SearchConsoleTestFixtures, args map[string]any, want string) string {
 	t.Helper()
 	result, err := fn(t.Context(), common.CreateMCPRequest(args), fixtures.Deps)
 	if err != nil {

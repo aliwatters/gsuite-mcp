@@ -9,9 +9,13 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/aliwatters/gsuite-mcp/internal/appsscript"
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
@@ -31,8 +35,6 @@ import (
 	"github.com/aliwatters/gsuite-mcp/internal/sheets"
 	"github.com/aliwatters/gsuite-mcp/internal/slides"
 	"github.com/aliwatters/gsuite-mcp/internal/tasks"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
 
 const (
@@ -112,11 +114,18 @@ func main() {
 
 	s := newRegisteredServer()
 
-	// Start server
-	if err := server.ServeStdio(s); err != nil {
+	// Stdio runs until the client closes the pipe or the process is signaled.
+	// A closed connection and cancellation are normal shutdowns, so defers still run.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil && !stdioClosed(err) {
 		fmt.Fprintf(os.Stderr, "Server error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func stdioClosed(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) || errors.Is(err, mcp.ErrConnectionClosed)
 }
 
 // initializeApp sets up the auth manager, drive access filter, and shared dependencies.
@@ -181,8 +190,8 @@ func initializeApp() error {
 
 // newRegisteredServer creates the same in-process tool registry used by stdio and call mode.
 // Chat, Meet, Drive Activity, Apps Script, and citation tools are registered only when config enables them.
-func newRegisteredServer() *server.MCPServer {
-	s := server.NewMCPServer(serverName, serverVersion)
+func newRegisteredServer() *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: serverVersion}, nil)
 	gmail.RegisterTools(s)
 	calendar.RegisterTools(s)
 	docs.RegisterTools(s)
@@ -205,7 +214,7 @@ func newRegisteredServer() *server.MCPServer {
 }
 
 // registerOptionalTools registers feature-gated tools from an already loaded config.
-func registerOptionalTools(s *server.MCPServer, cfg config.Config) {
+func registerOptionalTools(s *mcp.Server, cfg config.Config) {
 	if cfg.Features != nil && cfg.Features.Chat {
 		chat.RegisterTools(s)
 		fmt.Fprintln(os.Stderr, "chat tools enabled (features.chat)")
@@ -275,7 +284,12 @@ func runCall(args []string, stdout, stderr io.Writer) int {
 	toolArgs["account"] = *account
 
 	registry := newRegisteredServer()
-	if registry.GetTool(toolName) == nil {
+	known, err := toolRegistered(registry, toolName)
+	if err != nil {
+		fmt.Fprintf(stderr, "%s account=%s: %v\n", toolName, *account, err)
+		return callExitError
+	}
+	if !known {
 		fmt.Fprintf(stderr, "%s account=%s: unknown tool\n", toolName, *account)
 		return callExitError
 	}
@@ -308,15 +322,26 @@ func extractCallToolName(args []string) (string, []string) {
 	return "", args
 }
 
-func executeCall(registry *server.MCPServer, toolName, account string, toolArgs map[string]any, stdout, stderr io.Writer) int {
-	registered := registry.GetTool(toolName)
-	if registered == nil {
-		fmt.Fprintf(stderr, "%s account=%s: unknown tool\n", toolName, account)
-		return callExitError
-	}
-	request := mcp.CallToolRequest{Params: mcp.CallToolParams{Name: toolName, Arguments: toolArgs}}
-	result, err := registered.Handler(context.Background(), request)
+func toolRegistered(server *mcp.Server, name string) (bool, error) {
+	tools, err := common.ListServerTools(context.Background(), server)
 	if err != nil {
+		return false, err
+	}
+	for _, tool := range tools {
+		if tool.Name == name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func executeCall(registry *mcp.Server, toolName, account string, toolArgs map[string]any, stdout, stderr io.Writer) int {
+	result, err := common.CallTool(context.Background(), registry, toolName, toolArgs)
+	if err != nil {
+		if strings.Contains(err.Error(), "unknown tool") {
+			fmt.Fprintf(stderr, "%s account=%s: unknown tool\n", toolName, account)
+			return callExitError
+		}
 		fmt.Fprintf(stderr, "%s account=%s: %v\n", toolName, account, err)
 		return classifyCallError(err.Error())
 	}
@@ -325,7 +350,7 @@ func executeCall(registry *server.MCPServer, toolName, account string, toolArgs 
 		return callExitError
 	}
 	if result.IsError {
-		reason := toolResultText(result)
+		reason := common.ResultText(result)
 		if classifyCallError(reason) == callExitAuthRequired && !strings.Contains(reason, "gsuite-mcp auth "+account) {
 			reason += fmt.Sprintf("; re-authenticate with 'gsuite-mcp auth %s'", account)
 		}
@@ -339,7 +364,7 @@ func executeCall(registry *server.MCPServer, toolName, account string, toolArgs 
 		}
 		return 0
 	}
-	text := toolResultText(result)
+	text := common.ResultText(result)
 	if text == "" {
 		text = "null"
 	}
@@ -348,15 +373,6 @@ func executeCall(registry *server.MCPServer, toolName, account string, toolArgs 
 		return callExitError
 	}
 	return 0
-}
-
-func toolResultText(result *mcp.CallToolResult) string {
-	for _, content := range result.Content {
-		if textContent, ok := content.(mcp.TextContent); ok {
-			return textContent.Text
-		}
-	}
-	return ""
 }
 
 func classifyCallError(reason string) int {
@@ -587,7 +603,7 @@ func runAccounts() {
 
 // registerCitationIfEnabled registers citation tools if the large_doc_indexing feature is enabled.
 // cfg is the config already loaded by newRegisteredServer; a load error is logged there.
-func registerCitationIfEnabled(s *server.MCPServer, cfg config.Config) {
+func registerCitationIfEnabled(s *mcp.Server, cfg config.Config) {
 	if cfg.Features == nil || !cfg.Features.LargeDocIndexing {
 		return
 	}

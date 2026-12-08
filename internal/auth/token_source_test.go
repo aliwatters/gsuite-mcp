@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 // newRefreshManager returns a Manager whose token endpoint is handler, plus a

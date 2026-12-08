@@ -1,11 +1,12 @@
 package gmail
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestParseBodyFormat(t *testing.T) {
@@ -104,7 +105,7 @@ func assertEnumError(t *testing.T, result *mcp.CallToolResult, parts ...string) 
 	if result == nil || !result.IsError {
 		t.Fatalf("expected tool error, got %#v", result)
 	}
-	text := fmt.Sprint(result.Content)
+	text := common.ResultText(result)
 	for _, part := range parts {
 		if !strings.Contains(text, part) {
 			t.Errorf("error %q does not contain %q", text, part)

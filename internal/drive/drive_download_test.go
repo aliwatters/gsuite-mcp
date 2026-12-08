@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // repeatingStream emits n deterministic bytes without retaining the payload.
@@ -449,24 +449,34 @@ func TestDriveDownloadAPIErrorWritesNothing(t *testing.T) {
 }
 
 func TestDriveDownloadRegistersOutputPath(t *testing.T) {
-	s := server.NewMCPServer("test", "test")
+	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
 	RegisterTools(s)
-	tool := s.GetTool("drive_download")
+	tools, err := common.ListServerTools(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tool *mcp.Tool
+	for _, candidate := range tools {
+		if candidate.Name == "drive_download" {
+			tool = candidate
+			break
+		}
+	}
 	if tool == nil {
 		t.Fatal("drive_download not registered")
 	}
-	props := tool.Tool.InputSchema.Properties
+	props := common.SchemaProperties(tool.InputSchema)
 	out, ok := props["output_path"].(map[string]any)
 	if !ok || out["type"] != "string" {
 		t.Fatalf("output_path schema = %#v", props["output_path"])
 	}
-	for _, req := range tool.Tool.InputSchema.Required {
+	for _, req := range common.SchemaRequired(tool.InputSchema) {
 		if req == "output_path" {
 			t.Fatal("output_path must be optional")
 		}
 	}
 	foundFileID := false
-	for _, req := range tool.Tool.InputSchema.Required {
+	for _, req := range common.SchemaRequired(tool.InputSchema) {
 		if req == "file_id" {
 			foundFileID = true
 		}
@@ -474,7 +484,7 @@ func TestDriveDownloadRegistersOutputPath(t *testing.T) {
 	if !foundFileID {
 		t.Fatal("file_id must stay required")
 	}
-	if !strings.Contains(tool.Tool.Description, "output_path") || !strings.Contains(tool.Tool.Description, "10MB") {
-		t.Fatalf("description = %s", tool.Tool.Description)
+	if !strings.Contains(tool.Description, "output_path") || !strings.Contains(tool.Description, "10MB") {
+		t.Fatalf("description = %s", tool.Description)
 	}
 }

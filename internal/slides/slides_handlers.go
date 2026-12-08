@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/option"
 	slides "google.golang.org/api/slides/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -32,6 +33,6 @@ func InitDefaultSlidesHandlerDeps(appDeps *common.Deps) {
 var DefaultSlidesHandlerDeps = common.NewDefaultHandlerDeps(NewSlidesService)
 
 // ResolveSlidesServiceOrError resolves a Slides service, returning an MCP error result on failure.
-func ResolveSlidesServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *SlidesHandlerDeps) (SlidesService, *mcp.CallToolResult, bool) {
+func ResolveSlidesServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *SlidesHandlerDeps) (SlidesService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultSlidesHandlerDeps)
 }

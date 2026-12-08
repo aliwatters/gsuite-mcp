@@ -1,8 +1,9 @@
 package calendar
 
 import (
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/calendar/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // CalendarTestFixtures provides pre-configured test data for Calendar tests.

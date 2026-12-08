@@ -9,9 +9,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 const (

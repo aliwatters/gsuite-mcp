@@ -7,10 +7,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/aliwatters/gsuite-mcp/internal/config"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/option"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 // DriveInfo holds minimal shared drive metadata for name resolution.
@@ -204,12 +205,12 @@ func (f *DriveAccessFilter) CheckFileAccess(ctx context.Context, client *http.Cl
 // Use this to protect Docs, Sheets, and other services that access Drive files.
 // Pass explicit appDeps to avoid reading from the global singleton; omit to fall
 // back to GetDeps() for backward compatibility.
-func WithDriveAccessCheck(handler func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error), paramName string, appDeps ...*Deps) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func WithDriveAccessCheck(handler func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error), paramName string, appDeps ...*Deps) func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	var injected *Deps
 	if len(appDeps) > 0 {
 		injected = appDeps[0]
 	}
-	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		d := injected
 		if d == nil {
 			d = GetDeps()
@@ -218,7 +219,7 @@ func WithDriveAccessCheck(handler func(context.Context, mcp.CallToolRequest) (*m
 			return handler(ctx, request)
 		}
 
-		fileID := ParseStringArg(request.GetArguments(), paramName, "")
+		fileID := ParseStringArg(Args(request), paramName, "")
 		if fileID == "" {
 			return handler(ctx, request)
 		}
@@ -236,7 +237,7 @@ func WithDriveAccessCheck(handler func(context.Context, mcp.CallToolRequest) (*m
 		}
 
 		if err := d.DriveAccessFilter.CheckFileAccess(ctx, client, fileID); err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
+			return NewToolResultError(err.Error()), nil
 		}
 
 		return handler(ctx, request)

@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/calendar/v3"
 	"google.golang.org/api/option"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -34,6 +35,6 @@ func InitDefaultCalendarHandlerDeps(appDeps *common.Deps) {
 var DefaultCalendarHandlerDeps = common.NewDefaultHandlerDeps(NewCalendarService)
 
 // ResolveCalendarServiceOrError resolves a Calendar service, returning an MCP error result on failure.
-func ResolveCalendarServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *CalendarHandlerDeps) (CalendarService, *mcp.CallToolResult, bool) {
+func ResolveCalendarServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *CalendarHandlerDeps) (CalendarService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultCalendarHandlerDeps)
 }

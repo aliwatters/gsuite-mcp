@@ -10,24 +10,25 @@ import (
 	"net/textproto"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableGmailListDrafts lists all drafts.
-func TestableGmailListDrafts(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailListDrafts(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	maxResults := common.ParseMaxResults(request.GetArguments(), common.GmailDefaultMaxResults, common.GmailMaxResultsLimit)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
+	maxResults := common.ParseMaxResults(common.Args(request), common.GmailDefaultMaxResults, common.GmailMaxResultsLimit)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
 
 	resp, err := svc.ListDrafts(ctx, maxResults, pageToken)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	type draftInfo struct {
@@ -58,8 +59,8 @@ func TestableGmailListDrafts(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableGmailGetDraft retrieves a draft by ID.
-func TestableGmailGetDraft(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	draftID, errResult := common.RequireStringArg(request.GetArguments(), "draft_id")
+func TestableGmailGetDraft(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	draftID, errResult := common.RequireStringArg(common.Args(request), "draft_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -69,20 +70,20 @@ func TestableGmailGetDraft(ctx context.Context, request mcp.CallToolRequest, dep
 		return errResult, nil
 	}
 
-	format := common.ParseStringArg(request.GetArguments(), "format", "full")
+	format := common.ParseStringArg(common.Args(request), "format", "full")
 
-	headerMode, errResult := parseHeaderMode(request.GetArguments())
+	headerMode, errResult := parseHeaderMode(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
-	bodyFormat, errResult := parseBodyFormat(request.GetArguments())
+	bodyFormat, errResult := parseBodyFormat(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	draft, err := svc.GetDraft(ctx, draftID, format)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -100,9 +101,9 @@ func TestableGmailGetDraft(ctx context.Context, request mcp.CallToolRequest, dep
 // It reads the draft before any write: multipart drafts are refused so
 // attachments are never dropped, the thread is preserved, and the stored From is
 // re-validated against the send-as list when from is omitted.
-func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailUpdateDraft(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	const tool = "gmail_update_draft"
-	draftID, errResult := common.RequireStringArg(request.GetArguments(), "draft_id")
+	draftID, errResult := common.RequireStringArg(common.Args(request), "draft_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -120,11 +121,11 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 	multipart, reason, err := draftIsMultipart(existing.Message)
 	if err != nil {
 		log.Printf("gmail: %s refused draft %s: cannot inspect MIME structure: %v", tool, draftID, err)
-		return mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s before update: cannot inspect the draft MIME structure: %v", tool, draftID, err)), nil
+		return common.NewToolResultError(fmt.Sprintf("%s refused draft %s before update: cannot inspect the draft MIME structure: %v", tool, draftID, err)), nil
 	}
 	if multipart {
 		log.Printf("gmail: %s refused multipart or attachment draft %s (%s)", tool, draftID, reason)
-		return mcp.NewToolResultError(fmt.Sprintf(
+		return common.NewToolResultError(fmt.Sprintf(
 			"%s refuses multipart or attachment draft %s (%s): updating it would rebuild the draft as plain text and silently drop its attachments and parts. Edit this draft in Gmail, or create a new draft with gmail_draft (which accepts attachments) and delete this one.",
 			tool, draftID, reason,
 		)), nil
@@ -135,7 +136,7 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 	}
 
 	var sender OutboundSender
-	if _, present := request.GetArguments()["from"]; present {
+	if _, present := common.Args(request)["from"]; present {
 		sender, errResult = resolveSenderForTool(ctx, request, svc, account)
 		if errResult != nil {
 			log.Printf("gmail: %s refused explicit from for draft %s on account %s: %s", tool, draftID, accountLabel(account), toolResultText(errResult))
@@ -147,12 +148,12 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 		return errResult, nil
 	}
 
-	linkage, errResult := draftReplyLinkage(tool, draftID, existing.Message, request.GetArguments())
+	linkage, errResult := draftReplyLinkage(tool, draftID, existing.Message, common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
 	threadID := linkage.threadID
-	args := request.GetArguments()
+	args := common.Args(request)
 	raw, err := buildEmailMessage(EmailMessage{
 		To:           common.ParseStringArg(args, "to", ""),
 		Cc:           common.ParseStringArg(args, "cc", ""),
@@ -165,13 +166,13 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 	})
 	if err != nil {
 		log.Printf("gmail: %s refused draft %s: cannot build updated message: %v", tool, draftID, err)
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	updated, err := svc.UpdateDraft(ctx, draftID, &gmail.Draft{Id: draftID, Message: &gmail.Message{Raw: raw, ThreadId: threadID}})
 	if err != nil {
 		logOutboundAPIError(OperationDraftUpdate, account, err)
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result, errResult := finishDraftResult(ctx, svc, updated, sender, account, OperationDraftUpdate, threadID)
@@ -183,8 +184,8 @@ func TestableGmailUpdateDraft(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableGmailDeleteDraft deletes a draft.
-func TestableGmailDeleteDraft(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	draftID, errResult := common.RequireStringArg(request.GetArguments(), "draft_id")
+func TestableGmailDeleteDraft(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	draftID, errResult := common.RequireStringArg(common.Args(request), "draft_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -196,7 +197,7 @@ func TestableGmailDeleteDraft(ctx context.Context, request mcp.CallToolRequest, 
 
 	err := svc.DeleteDraft(ctx, draftID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -210,9 +211,9 @@ func TestableGmailDeleteDraft(ctx context.Context, request mcp.CallToolRequest, 
 // TestableGmailSendDraft sends a draft after re-validating its stored From
 // header against the send-as list. A From that is no longer the primary address
 // or an accepted alias blocks the send.
-func TestableGmailSendDraft(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailSendDraft(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	const tool = "gmail_send_draft"
-	draftID, errResult := common.RequireStringArg(request.GetArguments(), "draft_id")
+	draftID, errResult := common.RequireStringArg(common.Args(request), "draft_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -239,7 +240,7 @@ func TestableGmailSendDraft(ctx context.Context, request mcp.CallToolRequest, de
 	sent, err := svc.SendDraft(ctx, &gmail.Draft{Id: draftID})
 	if err != nil {
 		logOutboundAPIError(OperationSendDraft, account, err)
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result, errResult := finishSentResult(ctx, svc, sent, sender, account, OperationSendDraft, draftID)
@@ -251,7 +252,7 @@ func TestableGmailSendDraft(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableGmailDraft creates a new draft.
-func TestableGmailDraft(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailDraft(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, account, errResult := resolveGmailServiceForAccount(ctx, request, deps)
 	if errResult != nil {
 		return errResult, nil
@@ -262,9 +263,9 @@ func TestableGmailDraft(ctx context.Context, request mcp.CallToolRequest, deps *
 		return errResult, nil
 	}
 
-	message, err := buildOutgoingMessage(request.GetArguments(), sender, common.ParseStringArg(request.GetArguments(), "thread_id", ""))
+	message, err := buildOutgoingMessage(common.Args(request), sender, common.ParseStringArg(common.Args(request), "thread_id", ""))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	draft := &gmail.Draft{
@@ -274,10 +275,10 @@ func TestableGmailDraft(ctx context.Context, request mcp.CallToolRequest, deps *
 	created, err := svc.CreateDraft(ctx, draft)
 	if err != nil {
 		logOutboundAPIError(OperationDraftCreate, account, err)
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
-	result, errResult := finishDraftResult(ctx, svc, created, sender, account, OperationDraftCreate, common.ParseStringArg(request.GetArguments(), "thread_id", ""))
+	result, errResult := finishDraftResult(ctx, svc, created, sender, account, OperationDraftCreate, common.ParseStringArg(common.Args(request), "thread_id", ""))
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -291,11 +292,11 @@ func readDraftBeforeWrite(ctx context.Context, svc GmailService, tool, draftID s
 	draft, err := svc.GetDraft(ctx, draftID, "full")
 	if err != nil {
 		log.Printf("gmail: %s cannot read draft %s before write: %v", tool, draftID, err)
-		return nil, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read the existing draft before writing: Gmail API error: %v", tool, draftID, err))
+		return nil, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read the existing draft before writing: Gmail API error: %v", tool, draftID, err))
 	}
 	if draft == nil {
 		log.Printf("gmail: %s cannot read draft %s before write: Gmail returned no draft", tool, draftID)
-		return nil, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: Gmail returned no draft", tool, draftID))
+		return nil, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: Gmail returned no draft", tool, draftID))
 	}
 	return draft, nil
 }
@@ -308,7 +309,7 @@ func existingDraftSender(ctx context.Context, svc GmailService, account, tool, d
 	header, present, err := draftHeaderValue(msg, "From")
 	if err != nil {
 		log.Printf("gmail: %s cannot read stored From on draft %s for account %s: %v", tool, draftID, accountLabel(account), err)
-		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored From header: %v", tool, draftID, err))
+		return OutboundSender{}, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored From header: %v", tool, draftID, err))
 	}
 	if !present {
 		return OutboundSender{FromSource: FromSourceDefault}, nil
@@ -316,12 +317,12 @@ func existingDraftSender(ctx context.Context, svc GmailService, account, tool, d
 	header = strings.TrimSpace(header)
 	if header == "" {
 		log.Printf("gmail: %s refused draft %s for account %s: stored From header is present but blank", tool, draftID, accountLabel(account))
-		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From header is present but blank, so the sender cannot be verified%s", tool, draftID, existingFromHint(tool)))
+		return OutboundSender{}, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From header is present but blank, so the sender cannot be verified%s", tool, draftID, existingFromHint(tool)))
 	}
 	address, err := mailboxFromHeaderValue(header)
 	if err != nil {
 		log.Printf("gmail: %s refused draft %s for account %s: stored From %q: %v", tool, draftID, accountLabel(account), header, err)
-		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From header %q does not identify a mailbox (%v)%s", tool, draftID, header, err, existingFromHint(tool)))
+		return OutboundSender{}, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From header %q does not identify a mailbox (%v)%s", tool, draftID, header, err, existingFromHint(tool)))
 	}
 	sender, err := ResolveOutboundSender(ctx, svc, SenderRequest{
 		Account:      account,
@@ -331,7 +332,7 @@ func existingDraftSender(ctx context.Context, svc GmailService, account, tool, d
 	if err != nil {
 		log.Printf("gmail: %s refused draft %s for account %s: stored From %s failed send-as re-validation: %v", tool, draftID, accountLabel(account), address, err)
 		_, failure := senderCallResult(OutboundSender{}, err)
-		return OutboundSender{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From %s failed send-as re-validation: %s%s", tool, draftID, address, toolResultText(failure), existingFromHint(tool)))
+		return OutboundSender{}, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored From %s failed send-as re-validation: %s%s", tool, draftID, address, toolResultText(failure), existingFromHint(tool)))
 	}
 	sender.RequestedFrom = ""
 	sender.FromSource = FromSourceExistingDraft
@@ -444,7 +445,7 @@ func rejectMultipleFromHeaders(tool, draftID, account string, msg *gmail.Message
 	if err != nil {
 		if len(problems) == 0 {
 			log.Printf("gmail: %s cannot read stored From headers on draft %s for account %s: %v", tool, draftID, accountLabel(account), err)
-			return mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored From headers: %v", tool, draftID, err))
+			return common.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored From headers: %v", tool, draftID, err))
 		}
 		log.Printf("gmail: %s cannot read raw From headers on draft %s for account %s: %v", tool, draftID, accountLabel(account), err)
 	} else if rawCount > 1 {
@@ -455,7 +456,7 @@ func rejectMultipleFromHeaders(tool, draftID, account string, msg *gmail.Message
 	}
 	detail := strings.Join(problems, " and ")
 	log.Printf("gmail: %s refused draft %s for account %s: multiple separate From headers (%s)", tool, draftID, accountLabel(account), detail)
-	return mcp.NewToolResultError(fmt.Sprintf(
+	return common.NewToolResultError(fmt.Sprintf(
 		"%s refused draft %s: found multiple separate From headers (%s). A draft must have one From header so the sender can be verified",
 		tool, draftID, detail,
 	))
@@ -507,7 +508,7 @@ func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string
 		value, present, err := draftHeaderValue(msg, name)
 		if err != nil {
 			log.Printf("gmail: %s refused draft %s: cannot read stored %s: %v", tool, draftID, name, err)
-			return "", false, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored %s header: %v", tool, draftID, name, err))
+			return "", false, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: cannot read its stored %s header: %v", tool, draftID, name, err))
 		}
 		return value, present, nil
 	}
@@ -525,7 +526,7 @@ func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string
 		}
 		if err := validateHeaderValue(name, value); err != nil {
 			log.Printf("gmail: %s refused draft %s: stored %s %q: %v", tool, draftID, name, value, err)
-			return replyLinkage{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored %s header is invalid: %v", tool, draftID, name, err))
+			return replyLinkage{}, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: stored %s header is invalid: %v", tool, draftID, name, err))
 		}
 		if link.headers == nil {
 			link.headers = map[string]string{}
@@ -540,7 +541,7 @@ func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string
 	rawRequested := common.ParseStringArg(args, "subject", "")
 	if err := validateHeaderValue("subject", rawRequested); err != nil {
 		log.Printf("gmail: %s refused draft %s: supplied subject %q: %v", tool, draftID, rawRequested, err)
-		return replyLinkage{}, mcp.NewToolResultError(fmt.Sprintf("%s refused draft %s: %v", tool, draftID, err))
+		return replyLinkage{}, common.NewToolResultError(fmt.Sprintf("%s refused draft %s: %v", tool, draftID, err))
 	}
 	requested := strings.TrimSpace(rawRequested)
 	linked := link.threadID != "" || link.headers != nil
@@ -551,7 +552,7 @@ func draftReplyLinkage(tool, draftID string, msg *gmail.Message, args map[string
 		}
 	case link.headers != nil && requested != stored:
 		log.Printf("gmail: %s refused reply draft %s: subject change %q -> %q would break thread linkage", tool, draftID, stored, requested)
-		return replyLinkage{}, mcp.NewToolResultError(fmt.Sprintf(
+		return replyLinkage{}, common.NewToolResultError(fmt.Sprintf(
 			"%s refused reply draft %s: changing the subject from %q to %q breaks Gmail thread linkage (Gmail threads replies by In-Reply-To/References and a matching Subject). Omit subject to keep it, or create a new draft with gmail_draft for a new conversation.",
 			tool, draftID, stored, requested,
 		))

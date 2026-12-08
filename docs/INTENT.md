@@ -8,7 +8,7 @@ This settles whether the repository is a standalone Google productivity applicat
 
 ## What it does
 
-- `cmd/gsuite-mcp/main.go` creates an `mcp-go` server and serves it through `server.ServeStdio`.
+- `cmd/gsuite-mcp/main.go` creates a server with the official Go MCP SDK and serves it on stdio.
 - It registers tools from `internal/gmail`, `calendar`, `docs`, `tasks`, `drive`, `sheets`, `slides`, `forms`, `contacts`, and `searchconsole`. Tools from `internal/chat`, `meet`, `driveactivity`, and `appsscript` are registered only when `features.chat`, `features.meet`, `features.drive_activity`, or `features.apps_script` is enabled. The optional `internal/citation` tools are registered only when `large_doc_indexing` is enabled.
 - The MCP surface includes concrete operations such as `gmail_search`, `gmail_send`, `calendar_list_events`, `calendar_create_event`, `drive_search`, and the matching tool families in the registered service packages.
 - The `init`, `auth`, `accounts`, and `check` commands create local configuration, authenticate Google accounts, report account token status, and validate configured API access.

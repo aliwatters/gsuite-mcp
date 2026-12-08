@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // === SheetsFormatCells Tests ===
@@ -519,7 +519,7 @@ func getTextContent(result *mcp.CallToolResult) string {
 	if result == nil || len(result.Content) == 0 {
 		return ""
 	}
-	if tc, ok := result.Content[0].(mcp.TextContent); ok {
+	if tc, ok := result.Content[0].(*mcp.TextContent); ok {
 		return tc.Text
 	}
 	return ""
