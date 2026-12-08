@@ -26,6 +26,7 @@ Existing fields stay in place: `id`, `thread_id`, `requested_from`, `effective_f
 | --- | --- |
 | `account` | Authenticated mailbox the call used. This is the credential, not the visible From. |
 | `operation` | `send`, `reply`, `forward`, `send_draft`, `draft_create`, or `draft_update`. |
+| `effective_sender` | Mailbox from the stored RFC 5322 Sender header, when present and parseable. Gmail can store a distinct Sender when it sends on behalf of a From address. |
 | `effective_reply_to` | Reply-To mailbox Gmail stored, when the metadata read contains one. Empty when the read did not return one. |
 | `alias_rewritten` | True when Gmail normalized the selected address (case, dots in a gmail.com local part, or `googlemail.com`) or stored a different mailbox. |
 | `mismatch` | Empty when the stored mailbox matches exactly. Otherwise a short explanation of the normalization or the replacement. |
@@ -60,7 +61,7 @@ Optional filters:
 - `max_results` — default 20, maximum 50. Ignored for a `message_id` lookup.
 - `page_token` — the `next_page_token` from the previous page.
 
-Each record is `{account, message_id, thread_id, effective_from, sender_header, reply_to, subject, timestamp, to_count}`. `to_count` is the number of mailboxes in the To header, not Cc or Bcc. `timestamp` is the message Date (or internal date) in RFC3339 UTC, which is not the receipt timestamp above.
+Each record is `{account, message_id, thread_id, effective_from, effective_sender, sender_header, reply_to, subject, timestamp, to_count}`. `sender_header` is the stored From header with its display name, when available. `effective_sender` comes from the separate Sender header. `to_count` counts the mailboxes in the To header. `timestamp` is the message Date (or internal date) in RFC3339 UTC.
 
 The response also includes:
 

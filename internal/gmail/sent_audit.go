@@ -23,15 +23,16 @@ const (
 // sentAuditRecord is one reconstructed Sent message. It intentionally has no
 // body, snippet, raw MIME, attachment, or token fields.
 type sentAuditRecord struct {
-	Account       string `json:"account"`
-	MessageID     string `json:"message_id"`
-	ThreadID      string `json:"thread_id"`
-	EffectiveFrom string `json:"effective_from"`
-	SenderHeader  string `json:"sender_header"`
-	ReplyTo       string `json:"reply_to"`
-	Subject       string `json:"subject"`
-	Timestamp     string `json:"timestamp"`
-	ToCount       int    `json:"to_count"`
+	Account         string `json:"account"`
+	MessageID       string `json:"message_id"`
+	ThreadID        string `json:"thread_id"`
+	EffectiveFrom   string `json:"effective_from"`
+	EffectiveSender string `json:"effective_sender"`
+	SenderHeader    string `json:"sender_header"`
+	ReplyTo         string `json:"reply_to"`
+	Subject         string `json:"subject"`
+	Timestamp       string `json:"timestamp"`
+	ToCount         int    `json:"to_count"`
 }
 
 type sentAuditResult struct {
@@ -337,6 +338,13 @@ func buildSentAuditRecord(account string, msg *gmail.Message) (sentAuditRecord, 
 		ThreadID:     msg.ThreadId,
 		SenderHeader: strings.TrimSpace(messageHeaderValue(msg, "From")),
 		Subject:      decodeSubject(strings.TrimSpace(messageHeaderValue(msg, "Subject"))),
+	}
+	sender, err := storedSenderAddress(msg)
+	if err != nil {
+		log.Printf("gmail: gmail_list_sent_audit Sender metadata for account %s message %s: %v", accountLabel(account), msg.Id, err)
+		problems = append(problems, fmt.Sprintf("%s: Sender header does not identify a mailbox", msg.Id))
+	} else {
+		record.EffectiveSender = sender
 	}
 	from, err := messageFromAddress(msg)
 	if err != nil {

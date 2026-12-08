@@ -221,6 +221,23 @@ func TestOutboundReceipt_PrimaryAndAlias(t *testing.T) {
 	assertNoSecret(t, alias, "ALIAS-SECRET-BODY")
 }
 
+func TestGmailStoredSenderHeader(t *testing.T) {
+	fx := NewGmailTestFixtures()
+	msg := auditMessage("sent1", "Support <support@example.com>", "one@example.com", time.Now(), []string{"SENT"})
+	setMockHeader(msg, "Sender", "Delegate <delegate@example.com>")
+	fx.MockService.AddMessage(msg)
+
+	receipt := make(map[string]any)
+	selected := OutboundSender{Address: "support@example.com"}
+	putSenderReceipt(receipt, ConfirmSentSender(t.Context(), fx.MockService, msg.Id, selected, OutboundReceiptMeta{Account: common.TestEmail}))
+	record := auditRecords(t, auditOK(t, fx.Deps, map[string]any{"message_id": msg.Id}))[0]
+	for name, fields := range map[string]map[string]any{"receipt": receipt, "audit": record} {
+		if fields["effective_from"] != "support@example.com" || fields["effective_sender"] != "delegate@example.com" {
+			t.Errorf("%s did not distinguish From and Sender: %#v", name, fields)
+		}
+	}
+}
+
 func TestOutboundReceipt_Operations(t *testing.T) {
 	t.Run("reply", func(t *testing.T) {
 		fx := NewGmailTestFixtures()
