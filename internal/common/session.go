@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -15,14 +16,21 @@ func DialServer(ctx context.Context, server *mcp.Server) (*mcp.ClientSession, fu
 	if server == nil {
 		return nil, nil, fmt.Errorf("dial MCP server: nil server")
 	}
-	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	// CLI calls previously invoked handlers directly, with no size cap on
+	// arguments or results. Disable the SDK's frame limit on this local pipe.
+	serverConn, clientConn := net.Pipe()
+	serverTransport := &mcp.IOTransport{Reader: serverConn, Writer: serverConn, MaxLineLength: -1}
+	clientTransport := &mcp.IOTransport{Reader: clientConn, Writer: clientConn, MaxLineLength: -1}
 	serverSession, err := server.Connect(ctx, serverTransport, nil)
 	if err != nil {
+		closeSession("MCP server pipe", serverConn.Close)
+		closeSession("MCP client pipe", clientConn.Close)
 		return nil, nil, fmt.Errorf("connect MCP server: %w", err)
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "gsuite-mcp-client", Version: "0"}, nil)
 	clientSession, err := client.Connect(ctx, clientTransport, nil)
 	if err != nil {
+		closeSession("MCP client pipe", clientConn.Close)
 		closeSession("MCP server", serverSession.Close)
 		return nil, nil, fmt.Errorf("connect MCP client: %w", err)
 	}

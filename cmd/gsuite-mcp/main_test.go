@@ -99,6 +99,33 @@ func TestExecuteCallClassifiesAuthenticationRequired(t *testing.T) {
 	}
 }
 
+func TestExecuteCallLargeGmailAttachment(t *testing.T) {
+	fixtures := gmail.NewGmailTestFixtures()
+	const attachmentSize = 15 << 20
+	payload := strings.Repeat("ABCD", attachmentSize/3)
+	fixtures.MockService.AddAttachmentBody("attachment", &gmailapi.MessagePartBody{Data: payload, Size: attachmentSize})
+
+	registry := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
+	registry.AddTool(common.NewTool("gmail_get_attachment"), common.Guard(func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return gmail.TestableGmailGetAttachment(ctx, req, fixtures.Deps)
+	}))
+	args := map[string]any{"message_id": "message", "attachment_id": "attachment"}
+	var stdout, stderr bytes.Buffer
+	code := executeCall(registry, "gmail_get_attachment", "test@example.com", args, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("15 MiB attachment returned exit %d, stderr = %q", code, stderr.String())
+	}
+	var result struct {
+		Data string `json:"data"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if result.Data != payload {
+		t.Fatalf("attachment data differs from the original, length = %d, want %d", len(result.Data), len(payload))
+	}
+}
+
 func TestRunCallArgumentErrorsAndArgsFile(t *testing.T) {
 	t.Run("invalid JSON", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
