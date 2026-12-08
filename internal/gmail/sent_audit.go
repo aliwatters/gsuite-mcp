@@ -241,7 +241,13 @@ func parseSentAuditFilters(args map[string]any) (sentAuditFilters, *mcp.CallTool
 	if filters.messageID != "" && filters.pageToken != "" {
 		return filters, mcp.NewToolResultError("page_token cannot be combined with message_id")
 	}
-	filters.maxResults = common.ParseMaxResults(args, sentAuditDefaultMaxResults, sentAuditMaxResultsLimit)
+	filters.maxResults = sentAuditDefaultMaxResults
+	if requested, ok := args["max_results"].(float64); ok && requested > 0 {
+		if requested > float64(sentAuditMaxResultsLimit) {
+			requested = float64(sentAuditMaxResultsLimit)
+		}
+		filters.maxResults = int64(max(requested, 1))
+	}
 	return filters, nil
 }
 
