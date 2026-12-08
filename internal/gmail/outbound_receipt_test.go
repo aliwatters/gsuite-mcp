@@ -151,6 +151,34 @@ func TestConfirmSentSender_SkippedReadIsNotVerified(t *testing.T) {
 	}
 }
 
+func TestOutboundReceipt_EmptySentMetadataIsNotVerified(t *testing.T) {
+	for name, message := range map[string]*gmail.Message{"null": nil, "empty object": {}} {
+		t.Run(name, func(t *testing.T) {
+			mock := NewMockGmailService()
+			seedMailbox(mock)
+			deps := common.NewTestFixtures[GmailService](emptySentMetadataService{mock, message}).Deps
+			logs := captureLogs(t)
+			result := sendOK(t, deps, map[string]any{"to": "recipient@example.com", "body": "sample", "from": "support@example.com"})
+			assertAcceptedReceipt(t, result, common.TestEmail, OperationSend)
+			if result["readback_status"] != ReadbackStatusFailed || result["sender_status"] != SenderStatusUnconfirmed || result["effective_from"] != "" {
+				t.Fatalf("empty stored message produced receipt %#v", result)
+			}
+			if !strings.Contains(logs.String(), "metadata readback failed") || !strings.Contains(logs.String(), "no message id") {
+				t.Fatalf("metadata failure was not logged: %q", logs.String())
+			}
+		})
+	}
+}
+
+type emptySentMetadataService struct {
+	*MockGmailService
+	message *gmail.Message
+}
+
+func (s emptySentMetadataService) GetMessage(context.Context, string, string) (*gmail.Message, error) {
+	return s.message, nil
+}
+
 func TestOutboundReceipt_PrimaryAndAlias(t *testing.T) {
 	fx := NewGmailTestFixtures()
 	seedMailbox(fx.MockService)
