@@ -101,9 +101,10 @@ source yourself.
 
 To pause a recipe, open **Triggers** as its creator and remove the recipe's
 trigger, or run the recipe's `removeTriggers()` function. Confirm the entry is
-gone with `appsscript_list_executions` or the Executions page, and follow the
-recipe's recovery instructions for any affected records. To resume, repeat the
-preview and schedule checks.
+gone from **Triggers** while signed in as the trigger creator. Use
+**Executions** or `appsscript_list_executions` to check past runs separately,
+and follow the recipe's recovery instructions for any affected records. To
+resume, repeat the preview and schedule checks.
 
 ## If the recipe uses the Apps Script API
 
