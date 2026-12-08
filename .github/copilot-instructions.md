@@ -224,8 +224,9 @@ Scopes are documented in `internal/auth/auth.go` → `ScopesByService`:
 | Forms     | `forms.body`, `forms.responses.readonly`                       |
 | Tasks     | `tasks`                                                        |
 | Contacts  | `contacts`                                                     |
+| Search Console | `webmasters` (not `webmasters.readonly`; sitemap submit writes) |
 
-All scopes are requested together in one consent screen (`DefaultScopes` in auth.go).
+All scopes are requested together in one consent screen (`DefaultScopes` in auth.go). Chat, Meet, and Drive Activity stay opt-in. Existing accounts need one `gsuite-mcp auth <email>` re-run to grant `webmasters`.
 
 ### Common Google API Errors
 

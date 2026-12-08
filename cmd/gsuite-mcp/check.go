@@ -21,6 +21,7 @@ import (
 	meetapi "google.golang.org/api/meet/v2"
 	"google.golang.org/api/option"
 	"google.golang.org/api/people/v1"
+	searchconsole "google.golang.org/api/searchconsole/v1"
 	"google.golang.org/api/sheets/v4"
 	"google.golang.org/api/tasks/v1"
 )
@@ -31,6 +32,15 @@ const (
 	checkExitOK          = 0 // all checks passed
 	checkExitStale       = 1 // one or more tokens are stale / need re-auth
 	checkExitConfigError = 2 // configuration error (missing client_secret.json, etc.)
+
+	searchConsoleAPIID = "searchconsole.googleapis.com"
+)
+
+const (
+	probeKindAuthExpired  = "auth_expired"
+	probeKindAPIDisabled  = "api_disabled"
+	probeKindMissingScope = "missing_scope"
+	probeKindOther        = "other"
 )
 
 // apiCheck defines a single API check to perform.
@@ -236,12 +246,33 @@ func runCheck() {
 
 			if apiErr != nil {
 				apiIssues++
-				if isAPIDisabled(apiErr) {
+				if check.apiID == searchConsoleAPIID {
+					message, kind := classifySearchConsoleProbeError(email, apiErr)
+					res.Error = message
+					if kind == probeKindAPIDisabled && projectNumber != "" {
+						res.HelpURL = apiEnableURL(check.apiID, projectNumber)
+					}
+					if !jsonMode {
+						switch kind {
+						case probeKindAPIDisabled:
+							fmt.Printf("  ✗ %s — not enabled\n", check.name)
+							if res.HelpURL != "" {
+								fmt.Printf("    Enable at: %s\n", res.HelpURL)
+							}
+						case probeKindMissingScope:
+							fmt.Printf("  ✗ %s — missing webmasters scope\n", check.name)
+							fmt.Printf("    %s\n", message)
+						case probeKindAuthExpired:
+							fmt.Printf("  ✗ %s — authentication expired\n", check.name)
+							fmt.Printf("    %s\n", message)
+						default:
+							fmt.Printf("  ✗ %s — %v\n", check.name, apiErr)
+						}
+					}
+				} else if isAPIDisabled(apiErr) {
 					res.Error = "API not enabled"
 					if projectNumber != "" {
-						res.HelpURL = fmt.Sprintf(
-							"https://console.developers.google.com/apis/api/%s/overview?project=%s",
-							check.apiID, projectNumber)
+						res.HelpURL = apiEnableURL(check.apiID, projectNumber)
 					}
 					if !jsonMode {
 						fmt.Printf("  ✗ %s — not enabled\n", check.name)
@@ -338,6 +369,47 @@ func extractProjectNumber(clientID string) string {
 	return ""
 }
 
+// apiEnableURL is the Cloud Console page that enables apiID for projectNumber.
+func apiEnableURL(apiID, projectNumber string) string {
+	return fmt.Sprintf("https://console.developers.google.com/apis/api/%s/overview?project=%s", apiID, projectNumber)
+}
+
+// classifySearchConsoleProbeError separates three Search Console probe failures:
+// an expired or revoked token, a disabled API, and a token that lacks the
+// webmasters scope. Auth expiry is decided first so a 401 is never reported as
+// a missing scope or a disabled API.
+func classifySearchConsoleProbeError(email string, err error) (message, kind string) {
+	if err == nil {
+		return "", ""
+	}
+	if isProbeAuthExpired(err) {
+		return fmt.Sprintf("authentication expired or revoked — run '%s auth %s'", serverName, email), probeKindAuthExpired
+	}
+	if isAPIDisabled(err) {
+		return "API not enabled", probeKindAPIDisabled
+	}
+	if msg, ok := auth.InsufficientScopeMessage(email, searchconsole.WebmastersScope, err); ok {
+		return msg, probeKindMissingScope
+	}
+	return err.Error(), probeKindOther
+}
+
+// isProbeAuthExpired reports token expiry or revocation seen while probing an API.
+// A 403 for a missing scope or a disabled API is not expiry.
+func isProbeAuthExpired(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, auth.ErrAuthExpired) {
+		return true
+	}
+	apiErr, ok := errors.AsType[*googleapi.Error](err)
+	if ok {
+		return apiErr.Code == http.StatusUnauthorized
+	}
+	return strings.Contains(err.Error(), "invalid_grant")
+}
+
 // isAPIDisabled checks if an error indicates that a Google API is not enabled.
 func isAPIDisabled(err error) bool {
 	var apiErr *googleapi.Error
@@ -410,7 +482,8 @@ func optionalScopeCheck(email string, cfg config.Config) (checkAPIResult, bool) 
 }
 
 // buildAPIChecks returns the list of API checks to perform.
-// Chat, Meet, and Drive Activity probes are included only when that feature is enabled.
+// Search Console is always probed. Chat, Meet, and Drive Activity probes are
+// included only when that feature is enabled.
 func buildAPIChecks(cfg config.Config) []apiCheck {
 	checks := []apiCheck{
 		makeAPICheck("Gmail API", "gmail.googleapis.com",
@@ -475,6 +548,15 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 			},
 			func(ctx context.Context, srv *people.Service) error {
 				_, err := srv.People.Connections.List("people/me").PageSize(1).PersonFields("names").Do()
+				return err
+			}, false),
+
+		makeAPICheck("Google Search Console API", searchConsoleAPIID,
+			func(ctx context.Context, client *http.Client) (*searchconsole.Service, error) {
+				return searchconsole.NewService(ctx, option.WithHTTPClient(client))
+			},
+			func(ctx context.Context, srv *searchconsole.Service) error {
+				_, err := srv.Sites.List().Context(ctx).Do()
 				return err
 			}, false),
 	}

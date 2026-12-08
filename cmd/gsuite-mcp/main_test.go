@@ -174,6 +174,7 @@ func TestNewRegisteredServerOptionalFeatures(t *testing.T) {
 	assertPrefixCount(t, names, "meet_", 0)
 	assertPrefixCount(t, names, "driveactivity_", 0)
 	assertPrefixCount(t, names, "citation_", 0)
+	assertPrefixCount(t, names, "searchconsole_", 5)
 
 	body := []byte(`{"features":{"chat":true}}`)
 	if err := os.WriteFile(config.ConfigPath(), body, 0o600); err != nil {
@@ -183,6 +184,7 @@ func TestNewRegisteredServerOptionalFeatures(t *testing.T) {
 	assertPrefixCount(t, names, "chat_", 9)
 	assertPrefixCount(t, names, "meet_", 0)
 	assertPrefixCount(t, names, "driveactivity_", 0)
+	assertPrefixCount(t, names, "searchconsole_", 5)
 
 	body = []byte(`{"features":{"chat":true,"meet":true,"drive_activity":true}}`)
 	if err := os.WriteFile(config.ConfigPath(), body, 0o600); err != nil {
@@ -193,6 +195,7 @@ func TestNewRegisteredServerOptionalFeatures(t *testing.T) {
 	assertPrefixCount(t, names, "meet_", 6)
 	assertPrefixCount(t, names, "driveactivity_", 1)
 	assertPrefixCount(t, names, "citation_", 0)
+	assertPrefixCount(t, names, "searchconsole_", 5)
 }
 
 func TestNewRegisteredServerLogsConfigLoadError(t *testing.T) {
@@ -211,6 +214,7 @@ func TestNewRegisteredServerLogsConfigLoadError(t *testing.T) {
 	assertPrefixCount(t, names, "chat_", 0)
 	assertPrefixCount(t, names, "meet_", 0)
 	assertPrefixCount(t, names, "driveactivity_", 0)
+	assertPrefixCount(t, names, "searchconsole_", 5)
 	logged := buf.String()
 	if !strings.Contains(logged, "parsing config.json") || !strings.Contains(logged, "optional features stay disabled") {
 		t.Fatalf("config load error was not logged: %q", logged)

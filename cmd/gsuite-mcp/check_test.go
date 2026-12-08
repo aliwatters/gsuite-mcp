@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
+	"google.golang.org/api/googleapi"
 )
 
 func TestDescribeTokenCheckError(t *testing.T) {
@@ -65,6 +67,152 @@ func TestDescribeTokenCheckError(t *testing.T) {
 			t.Fatalf("guidance = %q", guidance)
 		}
 	})
+}
+
+func TestBuildAPIChecksIncludesSearchConsole(t *testing.T) {
+	base := buildAPIChecks(config.Config{})
+	found := false
+	for _, check := range base {
+		if check.apiID == searchConsoleAPIID {
+			found = true
+			if check.name != "Google Search Console API" {
+				t.Fatalf("name = %q", check.name)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("default checks missing the Search Console probe")
+	}
+	enabled := buildAPIChecks(config.Config{Features: &config.Features{Chat: true, Meet: true, DriveActivity: true}})
+	if !slices.Contains(apiCheckNames(enabled), "Google Search Console API") {
+		t.Fatalf("enabled checks dropped Search Console: %v", apiCheckNames(enabled))
+	}
+}
+
+func TestClassifySearchConsoleProbeError(t *testing.T) {
+	const email = "owner@example.com"
+	disabled := &googleapi.Error{
+		Code:    http.StatusForbidden,
+		Message: "Search Console API has not been used in project 123 before or it is disabled.",
+	}
+	insufficient := &googleapi.Error{
+		Code:    http.StatusForbidden,
+		Message: "Request had insufficient authentication scopes.",
+		Errors: []googleapi.ErrorItem{{
+			Reason:  "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+			Message: "Request had insufficient authentication scopes.",
+		}},
+	}
+	unauthorized := &googleapi.Error{Code: http.StatusUnauthorized, Message: "Invalid Credentials"}
+	otherForbidden := &googleapi.Error{
+		Code:    http.StatusForbidden,
+		Message: "The caller does not have permission",
+		Errors:  []googleapi.ErrorItem{{Reason: "forbidden", Message: "The caller does not have permission"}},
+	}
+
+	tests := []struct {
+		name   string
+		err    error
+		kind   string
+		want   string
+		unwant []string
+	}{
+		{
+			name: "auth expired sentinel",
+			err:  fmt.Errorf("Google Search Console API probe: %w", auth.ErrAuthExpired),
+			kind: probeKindAuthExpired,
+			want: "authentication expired or revoked — run 'gsuite-mcp auth " + email + "'",
+			unwant: []string{
+				"API not enabled",
+				"lacks scope",
+				"https://www.googleapis.com/auth/webmasters",
+			},
+		},
+		{
+			name: "unauthorized api response",
+			err:  fmt.Errorf("Google Search Console API probe: %w", unauthorized),
+			kind: probeKindAuthExpired,
+			want: "authentication expired or revoked",
+			unwant: []string{
+				"API not enabled",
+				"lacks scope",
+				"webmasters",
+			},
+		},
+		{
+			name:   "invalid grant",
+			err:    errors.New("oauth2: cannot fetch token: invalid_grant"),
+			kind:   probeKindAuthExpired,
+			want:   "authentication expired or revoked",
+			unwant: []string{"API not enabled", "lacks scope"},
+		},
+		{
+			name: "api disabled",
+			err:  fmt.Errorf("Google Search Console API probe: %w", disabled),
+			kind: probeKindAPIDisabled,
+			want: "API not enabled",
+			unwant: []string{
+				"authentication expired",
+				"lacks scope",
+				"webmasters",
+			},
+		},
+		{
+			name: "missing webmasters scope",
+			err:  fmt.Errorf("Google Search Console API probe: %w", insufficient),
+			kind: probeKindMissingScope,
+			want: "https://www.googleapis.com/auth/webmasters",
+			unwant: []string{
+				"API not enabled",
+				"authentication expired",
+				"webmasters.readonly",
+			},
+		},
+		{
+			name: "unrelated permission error",
+			err:  otherForbidden,
+			kind: probeKindOther,
+			want: "The caller does not have permission",
+			unwant: []string{
+				"API not enabled",
+				"authentication expired",
+				"lacks scope",
+			},
+		},
+		{
+			name: "transport error",
+			err:  errors.New("dial tcp: lookup searchconsole.googleapis.com: no such host"),
+			kind: probeKindOther,
+			want: "dial tcp: lookup searchconsole.googleapis.com",
+			unwant: []string{
+				"API not enabled",
+				"authentication expired",
+				"lacks scope",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			message, kind := classifySearchConsoleProbeError(email, tt.err)
+			if kind != tt.kind {
+				t.Fatalf("kind = %q, want %q (message %q)", kind, tt.kind, message)
+			}
+			if message != tt.want && !strings.Contains(message, tt.want) {
+				t.Fatalf("message = %q, want %q", message, tt.want)
+			}
+			if tt.kind == probeKindMissingScope {
+				if !strings.Contains(message, "lacks scope") || !strings.Contains(message, "gsuite-mcp auth "+email) {
+					t.Fatalf("missing-scope message = %q", message)
+				}
+			}
+			for _, phrase := range tt.unwant {
+				if strings.Contains(message, phrase) {
+					t.Fatalf("message %q contains %q", message, phrase)
+				}
+			}
+		})
+	}
 }
 
 func TestBuildAPIChecksOptionalFeatures(t *testing.T) {

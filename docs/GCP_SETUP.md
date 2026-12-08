@@ -118,7 +118,7 @@ This does NOT require Google verification for personal use with sensitive scopes
 
 ## Step 3: Enable the Required APIs
 
-gsuite-mcp uses 9 Google APIs for the default tool set. Enable all of them in your project. Chat, Meet, and Drive Activity are opt-in; enable those APIs only when you turn on the matching `features` flag.
+gsuite-mcp uses 10 Google APIs for the default tool set. Enable all of them in your project. Chat, Meet, and Drive Activity are opt-in; enable those APIs only when you turn on the matching `features` flag.
 
 ### Quick Method: Direct Links
 
@@ -135,6 +135,7 @@ Click each link to go directly to the API page and click **Enable**:
 | 7 | Google Tasks API | [Enable](https://console.cloud.google.com/apis/library/tasks.googleapis.com) |
 | 8 | People API (Contacts) | [Enable](https://console.cloud.google.com/apis/library/people.googleapis.com) |
 | 9 | Google Forms API | [Enable](https://console.cloud.google.com/apis/library/forms.googleapis.com) |
+| 10 | Google Search Console API | [Enable](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) |
 
 <!-- screenshot: api-enable-button -->
 
@@ -158,14 +159,17 @@ gcloud services enable \
   slides.googleapis.com \
   tasks.googleapis.com \
   people.googleapis.com \
-  forms.googleapis.com
+  forms.googleapis.com \
+  searchconsole.googleapis.com
 ```
 
 To check which APIs are currently enabled:
 
 ```bash
-gcloud services list --enabled --filter="config.name:(gmail OR calendar OR drive OR docs OR sheets OR slides OR tasks OR people OR forms)"
+gcloud services list --enabled --filter="config.name:(gmail OR calendar OR drive OR docs OR sheets OR slides OR tasks OR people OR forms OR searchconsole)"
 ```
+
+Search Console uses `https://www.googleapis.com/auth/webmasters`. After enabling the API, existing accounts need one `gsuite-mcp auth <email>` re-run so the consent screen can grant that scope.
 
 ### Optional APIs (Chat, Meet, Drive Activity)
 
@@ -184,7 +188,7 @@ These APIs are not part of the default consent set. Enable one only after you se
 # gcloud services enable driveactivity.googleapis.com
 ```
 
-`gsuite-mcp check` probes an optional API when its feature is enabled and reports stored tokens that are missing that feature's scopes.
+`gsuite-mcp check` probes an optional API when its feature is enabled and reports stored tokens that are missing that feature's scopes. The Search Console probe runs with the other default APIs. A missing `webmasters` scope, a disabled Search Console API, and an expired token are reported as different failures.
 
 ### Verify with gsuite-mcp
 
@@ -392,7 +396,8 @@ gcloud services enable \
   slides.googleapis.com \
   tasks.googleapis.com \
   people.googleapis.com \
-  forms.googleapis.com
+  forms.googleapis.com \
+  searchconsole.googleapis.com
 
 # Optional, and only for the features you enable in config.json:
 # gcloud services enable chat.googleapis.com meet.googleapis.com driveactivity.googleapis.com
