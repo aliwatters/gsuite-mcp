@@ -506,6 +506,29 @@ func TestDriveSyncUpSkipsSymlinksAndWorkspaceDocs(t *testing.T) {
 	}
 }
 
+func TestDriveSyncUpUnreadableDirIsNotTrashed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"priv/a.txt": "a", "keep.txt": "k"})
+	priv := filepath.Join(dir, "priv")
+	if err := os.Chmod(priv, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(priv, 0o755) })
+	drive := newMemDrive("folder1")
+	sub := drive.add("folder1", "priv", driveFolderMIME, nil, "")
+	remote := drive.add(sub, "a.txt", "text/plain", []byte("a"), "")
+	out := callSync(t, t.Context(), drive, upArgs(dir, map[string]any{"delete_extraneous": true}))
+	if _, ok := actionIs(out, "priv", actionFailed); !ok {
+		t.Fatalf("unreadable directory not reported: %+v", out.Actions)
+	}
+	if out.Summary.Trashed != 0 || drive.fileByID(remote).trashed || drive.fileByID(sub).trashed {
+		t.Fatalf("trashed Drive copies of an unreadable local directory: summary %+v actions %+v", out.Summary, out.Actions)
+	}
+}
+
 func TestDriveSyncUpRateLimitRetryAndPartialFailure(t *testing.T) {
 	t.Run("retry", func(t *testing.T) {
 		var logBuf bytes.Buffer
