@@ -1119,7 +1119,7 @@ func messageFromAddress(msg *gmail.Message) (string, error) {
 	}
 	addr, err := mailboxFromHeaderValue(raw)
 	if err != nil {
-		return "", fmt.Errorf("stored From header %q does not identify a mailbox: %w", raw, err)
+		return "", fmt.Errorf("stored From header does not identify a mailbox: %w", err)
 	}
 	return addr, nil
 }
@@ -1134,7 +1134,7 @@ func storedReplyTo(msg *gmail.Message) (string, error) {
 	}
 	addrs, err := mailboxesFromHeaderList(raw)
 	if err != nil {
-		return "", fmt.Errorf("stored Reply-To header %q: %w", raw, err)
+		return "", errors.New("stored Reply-To header is not a valid address list")
 	}
 	return strings.Join(addrs, ", "), nil
 }
