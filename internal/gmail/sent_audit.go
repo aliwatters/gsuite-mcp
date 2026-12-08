@@ -145,7 +145,7 @@ func auditSentMessage(ctx context.Context, svc GmailService, account string, fil
 		Complete: true,
 		Source:   sentAuditSource,
 	}
-	if !labelListHas(msg.LabelIds, "SENT") {
+	if !isVisibleSentMessage(msg.LabelIds) {
 		log.Printf("gmail: gmail_list_sent_audit message %s for account %s is not in Sent", filters.messageID, accountLabel(account))
 		return common.MarshalToolResult(empty)
 	}
@@ -163,6 +163,11 @@ func auditSentMessage(ctx context.Context, svc GmailService, account string, fil
 	empty.Count = 1
 	empty.Errors = problems
 	return common.MarshalToolResult(empty)
+}
+
+// isVisibleSentMessage applies the same label eligibility as the Sent list query.
+func isVisibleSentMessage(labels []string) bool {
+	return labelListHas(labels, "SENT") && !labelListHas(labels, "SPAM") && !labelListHas(labels, "TRASH")
 }
 
 func parseSentAuditFilters(args map[string]any) (sentAuditFilters, *mcp.CallToolResult) {

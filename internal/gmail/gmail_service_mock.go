@@ -201,7 +201,7 @@ func (m *MockGmailService) listSentMessages(query string, maxResults int64, page
 	from, after, before := parseMockSentQuery(query)
 	ids := make([]string, 0, len(m.Messages))
 	for id, msg := range m.Messages {
-		if msg == nil || !labelListHas(msg.LabelIds, "SENT") {
+		if msg == nil || !isVisibleSentMessage(msg.LabelIds) {
 			continue
 		}
 		ok, err := sentAuditMessageMatches(msg, from, after, before)
