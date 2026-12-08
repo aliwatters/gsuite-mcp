@@ -85,7 +85,7 @@ func TestGmailListSentAudit_FilterPaginationAndPrivacy(t *testing.T) {
 	assertNoSecret(t, response, "BODY-jan15", "SNIPPET-jan15", "RAW-jan15", "secret-jan15.pdf", "att-jan15", "ATTACH-jan15")
 
 	query := sentListQuery(t, fx.MockService)
-	if query != "in:sent from:support@example.com after:2024/01/10 before:2024/02/01" {
+	if query != `in:sent from:"support@example.com" after:2024/01/10 before:2024/02/01` {
 		t.Fatalf("query = %q", query)
 	}
 
@@ -233,6 +233,7 @@ func TestGmailListSentAudit_RejectsBadFilters(t *testing.T) {
 		{name: "bad date", args: map[string]any{"after": "March 1"}, want: "YYYY-MM-DD"},
 		{name: "empty range", args: map[string]any{"after": "2024-02-01", "before": "2024-01-01"}, want: "earlier than before"},
 		{name: "bad from", args: map[string]any{"from": "not an address"}, want: "email address"},
+		{name: "quoted mailbox with whitespace", args: map[string]any{"from": `"QA team"@example.com`}, want: "whitespace"},
 		{name: "alias clash", args: map[string]any{"from": "a@example.com", "alias": "b@example.com"}, want: "differ"},
 		{name: "page and id", args: map[string]any{"message_id": "abc", "page_token": "2"}, want: "page_token"},
 		{name: "from type", args: map[string]any{"from": float64(3)}, want: "must be a string"},

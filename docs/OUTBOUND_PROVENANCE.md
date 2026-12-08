@@ -73,3 +73,5 @@ The response also includes:
 `complete` means there is no further list page. It does not mean every metadata read on the page succeeded. A message whose metadata read fails is omitted from `messages`, logged, and named in `errors`. The call still returns the records that could be built. A list or lookup that fails entirely is a tool error, not an empty success.
 
 The audit result is not a second copy of Sent. The next call sees whatever Gmail still has.
+
+For a list search, the sender mailbox cannot contain quotes, backslashes, whitespace, or control characters after parsing.

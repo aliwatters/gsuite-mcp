@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -55,7 +56,7 @@ type sentAuditFilters struct {
 func (f sentAuditFilters) query() string {
 	parts := []string{"in:sent"}
 	if f.from != "" {
-		parts = append(parts, "from:"+f.from)
+		parts = append(parts, `from:"`+f.from+`"`)
 	}
 	if !f.after.IsZero() {
 		parts = append(parts, "after:"+f.after.UTC().Format("2006/01/02"))
@@ -199,6 +200,11 @@ func parseSentAuditFilters(args map[string]any) (sentAuditFilters, *mcp.CallTool
 		addr, parseErr := parseRequestedFrom(chosen)
 		if parseErr != nil {
 			return filters, mcp.NewToolResultError(fmt.Sprintf("from filter must be an email address: %v", parseErr))
+		}
+		if messageID == "" && strings.IndexFunc(addr, func(r rune) bool {
+			return r == '"' || r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r)
+		}) >= 0 {
+			return filters, mcp.NewToolResultError("from filter for Sent search cannot contain quotes, backslashes, whitespace, or control characters")
 		}
 		filters.from = addr
 	}
