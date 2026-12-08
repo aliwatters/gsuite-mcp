@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/sheets/v4"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // sheetsEditURLFormat is the URL template for Google Sheets edit links.
@@ -23,39 +24,39 @@ func parseCellRange(args map[string]any) (*sheets.GridRange, *mcp.CallToolResult
 func parseGridRange(args map[string]any, sheetIDKey string) (*sheets.GridRange, *mcp.CallToolResult) {
 	sheetIDFloat, ok := args[sheetIDKey].(float64)
 	if !ok {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("%s parameter is required (numeric sheet ID)", sheetIDKey))
+		return nil, common.NewToolResultError(fmt.Sprintf("%s parameter is required (numeric sheet ID)", sheetIDKey))
 	}
 	sheetID := int64(sheetIDFloat)
 
 	startRowFloat, ok := args["start_row"].(float64)
 	if !ok {
-		return nil, mcp.NewToolResultError("start_row parameter is required (0-based row index)")
+		return nil, common.NewToolResultError("start_row parameter is required (0-based row index)")
 	}
 	startRow := int64(startRowFloat)
 
 	startColFloat, ok := args["start_col"].(float64)
 	if !ok {
-		return nil, mcp.NewToolResultError("start_col parameter is required (0-based column index)")
+		return nil, common.NewToolResultError("start_col parameter is required (0-based column index)")
 	}
 	startCol := int64(startColFloat)
 
 	endRowFloat, ok := args["end_row"].(float64)
 	if !ok {
-		return nil, mcp.NewToolResultError("end_row parameter is required (0-based row index, exclusive)")
+		return nil, common.NewToolResultError("end_row parameter is required (0-based row index, exclusive)")
 	}
 	endRow := int64(endRowFloat)
 
 	endColFloat, ok := args["end_col"].(float64)
 	if !ok {
-		return nil, mcp.NewToolResultError("end_col parameter is required (0-based column index, exclusive)")
+		return nil, common.NewToolResultError("end_col parameter is required (0-based column index, exclusive)")
 	}
 	endCol := int64(endColFloat)
 
 	if endRow <= startRow {
-		return nil, mcp.NewToolResultError("end_row must be greater than start_row")
+		return nil, common.NewToolResultError("end_row must be greater than start_row")
 	}
 	if endCol <= startCol {
-		return nil, mcp.NewToolResultError("end_col must be greater than start_col")
+		return nil, common.NewToolResultError("end_col must be greater than start_col")
 	}
 
 	return &sheets.GridRange{
@@ -115,7 +116,7 @@ func parseHexByte(s string) (byte, error) {
 }
 
 // TestableSheetsFormatCells applies formatting to a cell range.
-func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsFormatCells(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -126,7 +127,7 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 		return idErrResult, nil
 	}
 
-	gridRange, rangeErr := parseCellRange(request.GetArguments())
+	gridRange, rangeErr := parseCellRange(common.Args(request))
 	if rangeErr != nil {
 		return rangeErr, nil
 	}
@@ -136,10 +137,10 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 	var fields []string
 
 	// Background color
-	if bgColor, ok := request.GetArguments()["background_color"].(string); ok && bgColor != "" {
+	if bgColor, ok := common.Args(request)["background_color"].(string); ok && bgColor != "" {
 		color, err := parseHexColor(bgColor)
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Invalid background_color: %v", err)), nil
+			return common.NewToolResultError(fmt.Sprintf("Invalid background_color: %v", err)), nil
 		}
 		cellFormat.BackgroundColor = color
 		fields = append(fields, "userEnteredFormat.backgroundColor")
@@ -149,7 +150,7 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 	textFormat := &sheets.TextFormat{}
 	hasTextFormat := false
 
-	if bold, ok := request.GetArguments()["bold"].(bool); ok {
+	if bold, ok := common.Args(request)["bold"].(bool); ok {
 		textFormat.Bold = bold
 		if !bold {
 			textFormat.ForceSendFields = append(textFormat.ForceSendFields, "Bold")
@@ -157,7 +158,7 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 		hasTextFormat = true
 		fields = append(fields, "userEnteredFormat.textFormat.bold")
 	}
-	if italic, ok := request.GetArguments()["italic"].(bool); ok {
+	if italic, ok := common.Args(request)["italic"].(bool); ok {
 		textFormat.Italic = italic
 		if !italic {
 			textFormat.ForceSendFields = append(textFormat.ForceSendFields, "Italic")
@@ -165,7 +166,7 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 		hasTextFormat = true
 		fields = append(fields, "userEnteredFormat.textFormat.italic")
 	}
-	if underline, ok := request.GetArguments()["underline"].(bool); ok {
+	if underline, ok := common.Args(request)["underline"].(bool); ok {
 		textFormat.Underline = underline
 		if !underline {
 			textFormat.ForceSendFields = append(textFormat.ForceSendFields, "Underline")
@@ -173,7 +174,7 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 		hasTextFormat = true
 		fields = append(fields, "userEnteredFormat.textFormat.underline")
 	}
-	if strikethrough, ok := request.GetArguments()["strikethrough"].(bool); ok {
+	if strikethrough, ok := common.Args(request)["strikethrough"].(bool); ok {
 		textFormat.Strikethrough = strikethrough
 		if !strikethrough {
 			textFormat.ForceSendFields = append(textFormat.ForceSendFields, "Strikethrough")
@@ -181,20 +182,20 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 		hasTextFormat = true
 		fields = append(fields, "userEnteredFormat.textFormat.strikethrough")
 	}
-	if fontFamily, ok := request.GetArguments()["font_family"].(string); ok && fontFamily != "" {
+	if fontFamily, ok := common.Args(request)["font_family"].(string); ok && fontFamily != "" {
 		textFormat.FontFamily = fontFamily
 		hasTextFormat = true
 		fields = append(fields, "userEnteredFormat.textFormat.fontFamily")
 	}
-	if fontSize, ok := request.GetArguments()["font_size"].(float64); ok && fontSize > 0 {
+	if fontSize, ok := common.Args(request)["font_size"].(float64); ok && fontSize > 0 {
 		textFormat.FontSize = int64(fontSize)
 		hasTextFormat = true
 		fields = append(fields, "userEnteredFormat.textFormat.fontSize")
 	}
-	if fgColor, ok := request.GetArguments()["foreground_color"].(string); ok && fgColor != "" {
+	if fgColor, ok := common.Args(request)["foreground_color"].(string); ok && fgColor != "" {
 		color, err := parseHexColor(fgColor)
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Invalid foreground_color: %v", err)), nil
+			return common.NewToolResultError(fmt.Sprintf("Invalid foreground_color: %v", err)), nil
 		}
 		textFormat.ForegroundColor = color
 		hasTextFormat = true
@@ -206,14 +207,14 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 	}
 
 	// Number format
-	if numberFormat, ok := request.GetArguments()["number_format"].(string); ok && numberFormat != "" {
-		numberFormatType := common.ParseStringArg(request.GetArguments(), "number_format_type", "NUMBER")
+	if numberFormat, ok := common.Args(request)["number_format"].(string); ok && numberFormat != "" {
+		numberFormatType := common.ParseStringArg(common.Args(request), "number_format_type", "NUMBER")
 		validTypes := map[string]bool{
 			"TEXT": true, "NUMBER": true, "PERCENT": true, "CURRENCY": true,
 			"DATE": true, "TIME": true, "DATE_TIME": true, "SCIENTIFIC": true,
 		}
 		if !validTypes[numberFormatType] {
-			return mcp.NewToolResultError("number_format_type must be one of: TEXT, NUMBER, PERCENT, CURRENCY, DATE, TIME, DATE_TIME, SCIENTIFIC"), nil
+			return common.NewToolResultError("number_format_type must be one of: TEXT, NUMBER, PERCENT, CURRENCY, DATE, TIME, DATE_TIME, SCIENTIFIC"), nil
 		}
 		cellFormat.NumberFormat = &sheets.NumberFormat{
 			Type:    numberFormatType,
@@ -223,37 +224,37 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 	}
 
 	// Horizontal alignment
-	if hAlign, ok := request.GetArguments()["horizontal_alignment"].(string); ok && hAlign != "" {
+	if hAlign, ok := common.Args(request)["horizontal_alignment"].(string); ok && hAlign != "" {
 		validAlignments := map[string]bool{"LEFT": true, "CENTER": true, "RIGHT": true}
 		if !validAlignments[hAlign] {
-			return mcp.NewToolResultError("horizontal_alignment must be one of: LEFT, CENTER, RIGHT"), nil
+			return common.NewToolResultError("horizontal_alignment must be one of: LEFT, CENTER, RIGHT"), nil
 		}
 		cellFormat.HorizontalAlignment = hAlign
 		fields = append(fields, "userEnteredFormat.horizontalAlignment")
 	}
 
 	// Vertical alignment
-	if vAlign, ok := request.GetArguments()["vertical_alignment"].(string); ok && vAlign != "" {
+	if vAlign, ok := common.Args(request)["vertical_alignment"].(string); ok && vAlign != "" {
 		validAlignments := map[string]bool{"TOP": true, "MIDDLE": true, "BOTTOM": true}
 		if !validAlignments[vAlign] {
-			return mcp.NewToolResultError("vertical_alignment must be one of: TOP, MIDDLE, BOTTOM"), nil
+			return common.NewToolResultError("vertical_alignment must be one of: TOP, MIDDLE, BOTTOM"), nil
 		}
 		cellFormat.VerticalAlignment = vAlign
 		fields = append(fields, "userEnteredFormat.verticalAlignment")
 	}
 
 	// Wrap strategy
-	if wrapStrategy, ok := request.GetArguments()["wrap_strategy"].(string); ok && wrapStrategy != "" {
+	if wrapStrategy, ok := common.Args(request)["wrap_strategy"].(string); ok && wrapStrategy != "" {
 		validStrategies := map[string]bool{"OVERFLOW_CELL": true, "LEGACY_WRAP": true, "CLIP": true, "WRAP": true}
 		if !validStrategies[wrapStrategy] {
-			return mcp.NewToolResultError("wrap_strategy must be one of: OVERFLOW_CELL, LEGACY_WRAP, CLIP, WRAP"), nil
+			return common.NewToolResultError("wrap_strategy must be one of: OVERFLOW_CELL, LEGACY_WRAP, CLIP, WRAP"), nil
 		}
 		cellFormat.WrapStrategy = wrapStrategy
 		fields = append(fields, "userEnteredFormat.wrapStrategy")
 	}
 
 	if len(fields) == 0 {
-		return mcp.NewToolResultError("at least one formatting option must be specified"), nil
+		return common.NewToolResultError("at least one formatting option must be specified"), nil
 	}
 
 	requests := []*sheets.Request{{
@@ -268,7 +269,7 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 
 	_, err := srv.BatchUpdate(ctx, spreadsheetID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -283,7 +284,7 @@ func TestableSheetsFormatCells(ctx context.Context, request mcp.CallToolRequest,
 }
 
 // TestableSheetsAddConditionalFormat adds a conditional formatting rule.
-func TestableSheetsAddConditionalFormat(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsAddConditionalFormat(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -294,28 +295,28 @@ func TestableSheetsAddConditionalFormat(ctx context.Context, request mcp.CallToo
 		return idErrResult, nil
 	}
 
-	gridRange, rangeErr := parseCellRange(request.GetArguments())
+	gridRange, rangeErr := parseCellRange(common.Args(request))
 	if rangeErr != nil {
 		return rangeErr, nil
 	}
 
-	ruleType := common.ParseStringArg(request.GetArguments(), "rule_type", "")
+	ruleType := common.ParseStringArg(common.Args(request), "rule_type", "")
 	if ruleType == "" {
-		return mcp.NewToolResultError("rule_type parameter is required (BOOLEAN or GRADIENT)"), nil
+		return common.NewToolResultError("rule_type parameter is required (BOOLEAN or GRADIENT)"), nil
 	}
 
 	var rule *sheets.ConditionalFormatRule
 
 	switch ruleType {
 	case "BOOLEAN":
-		conditionType := common.ParseStringArg(request.GetArguments(), "condition_type", "")
+		conditionType := common.ParseStringArg(common.Args(request), "condition_type", "")
 		if conditionType == "" {
-			return mcp.NewToolResultError("condition_type is required for BOOLEAN rules (e.g., NUMBER_GREATER, TEXT_CONTAINS, CUSTOM_FORMULA)"), nil
+			return common.NewToolResultError("condition_type is required for BOOLEAN rules (e.g., NUMBER_GREATER, TEXT_CONTAINS, CUSTOM_FORMULA)"), nil
 		}
 
 		// Parse condition values
 		var conditionValues []*sheets.ConditionValue
-		if valuesRaw, ok := request.GetArguments()["condition_values"].([]any); ok {
+		if valuesRaw, ok := common.Args(request)["condition_values"].([]any); ok {
 			for _, v := range valuesRaw {
 				if s, ok := v.(string); ok {
 					conditionValues = append(conditionValues, &sheets.ConditionValue{UserEnteredValue: s})
@@ -332,27 +333,27 @@ func TestableSheetsAddConditionalFormat(ctx context.Context, request mcp.CallToo
 
 		// Parse format for matching cells
 		format := &sheets.CellFormat{}
-		if bgColor, ok := request.GetArguments()["format_background_color"].(string); ok && bgColor != "" {
+		if bgColor, ok := common.Args(request)["format_background_color"].(string); ok && bgColor != "" {
 			color, err := parseHexColor(bgColor)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid format_background_color: %v", err)), nil
+				return common.NewToolResultError(fmt.Sprintf("Invalid format_background_color: %v", err)), nil
 			}
 			format.BackgroundColor = color
 		}
-		if fgColor, ok := request.GetArguments()["format_text_color"].(string); ok && fgColor != "" {
+		if fgColor, ok := common.Args(request)["format_text_color"].(string); ok && fgColor != "" {
 			color, err := parseHexColor(fgColor)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid format_text_color: %v", err)), nil
+				return common.NewToolResultError(fmt.Sprintf("Invalid format_text_color: %v", err)), nil
 			}
 			format.TextFormat = &sheets.TextFormat{ForegroundColor: color}
 		}
-		if bold, ok := request.GetArguments()["format_bold"].(bool); ok && bold {
+		if bold, ok := common.Args(request)["format_bold"].(bool); ok && bold {
 			if format.TextFormat == nil {
 				format.TextFormat = &sheets.TextFormat{}
 			}
 			format.TextFormat.Bold = true
 		}
-		if italic, ok := request.GetArguments()["format_italic"].(bool); ok && italic {
+		if italic, ok := common.Args(request)["format_italic"].(bool); ok && italic {
 			if format.TextFormat == nil {
 				format.TextFormat = &sheets.TextFormat{}
 			}
@@ -368,53 +369,53 @@ func TestableSheetsAddConditionalFormat(ctx context.Context, request mcp.CallToo
 	case "GRADIENT":
 		gradientRule := &sheets.GradientRule{}
 
-		if minColor, ok := request.GetArguments()["min_color"].(string); ok && minColor != "" {
+		if minColor, ok := common.Args(request)["min_color"].(string); ok && minColor != "" {
 			color, err := parseHexColor(minColor)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid min_color: %v", err)), nil
+				return common.NewToolResultError(fmt.Sprintf("Invalid min_color: %v", err)), nil
 			}
-			minType := common.ParseStringArg(request.GetArguments(), "min_type", "MIN")
+			minType := common.ParseStringArg(common.Args(request), "min_type", "MIN")
 			gradientRule.Minpoint = &sheets.InterpolationPoint{
 				Color: color,
 				Type:  minType,
 			}
-			if minValue, ok := request.GetArguments()["min_value"].(string); ok && minValue != "" {
+			if minValue, ok := common.Args(request)["min_value"].(string); ok && minValue != "" {
 				gradientRule.Minpoint.Value = minValue
 			}
 		}
 
-		if midColor, ok := request.GetArguments()["mid_color"].(string); ok && midColor != "" {
+		if midColor, ok := common.Args(request)["mid_color"].(string); ok && midColor != "" {
 			color, err := parseHexColor(midColor)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid mid_color: %v", err)), nil
+				return common.NewToolResultError(fmt.Sprintf("Invalid mid_color: %v", err)), nil
 			}
-			midType := common.ParseStringArg(request.GetArguments(), "mid_type", "PERCENTILE")
+			midType := common.ParseStringArg(common.Args(request), "mid_type", "PERCENTILE")
 			gradientRule.Midpoint = &sheets.InterpolationPoint{
 				Color: color,
 				Type:  midType,
 			}
-			if midValue, ok := request.GetArguments()["mid_value"].(string); ok && midValue != "" {
+			if midValue, ok := common.Args(request)["mid_value"].(string); ok && midValue != "" {
 				gradientRule.Midpoint.Value = midValue
 			}
 		}
 
-		if maxColor, ok := request.GetArguments()["max_color"].(string); ok && maxColor != "" {
+		if maxColor, ok := common.Args(request)["max_color"].(string); ok && maxColor != "" {
 			color, err := parseHexColor(maxColor)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Invalid max_color: %v", err)), nil
+				return common.NewToolResultError(fmt.Sprintf("Invalid max_color: %v", err)), nil
 			}
-			maxType := common.ParseStringArg(request.GetArguments(), "max_type", "MAX")
+			maxType := common.ParseStringArg(common.Args(request), "max_type", "MAX")
 			gradientRule.Maxpoint = &sheets.InterpolationPoint{
 				Color: color,
 				Type:  maxType,
 			}
-			if maxValue, ok := request.GetArguments()["max_value"].(string); ok && maxValue != "" {
+			if maxValue, ok := common.Args(request)["max_value"].(string); ok && maxValue != "" {
 				gradientRule.Maxpoint.Value = maxValue
 			}
 		}
 
 		if gradientRule.Minpoint == nil || gradientRule.Maxpoint == nil {
-			return mcp.NewToolResultError("GRADIENT rules require at least min_color and max_color"), nil
+			return common.NewToolResultError("GRADIENT rules require at least min_color and max_color"), nil
 		}
 
 		rule = &sheets.ConditionalFormatRule{
@@ -423,7 +424,7 @@ func TestableSheetsAddConditionalFormat(ctx context.Context, request mcp.CallToo
 		}
 
 	default:
-		return mcp.NewToolResultError("rule_type must be BOOLEAN or GRADIENT"), nil
+		return common.NewToolResultError("rule_type must be BOOLEAN or GRADIENT"), nil
 	}
 
 	requests := []*sheets.Request{{
@@ -435,7 +436,7 @@ func TestableSheetsAddConditionalFormat(ctx context.Context, request mcp.CallToo
 
 	_, err := srv.BatchUpdate(ctx, spreadsheetID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -450,7 +451,7 @@ func TestableSheetsAddConditionalFormat(ctx context.Context, request mcp.CallToo
 }
 
 // TestableSheetsAddDataValidation adds data validation rules to a range.
-func TestableSheetsAddDataValidation(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsAddDataValidation(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -461,19 +462,19 @@ func TestableSheetsAddDataValidation(ctx context.Context, request mcp.CallToolRe
 		return idErrResult, nil
 	}
 
-	gridRange, rangeErr := parseCellRange(request.GetArguments())
+	gridRange, rangeErr := parseCellRange(common.Args(request))
 	if rangeErr != nil {
 		return rangeErr, nil
 	}
 
-	validationType := common.ParseStringArg(request.GetArguments(), "validation_type", "")
+	validationType := common.ParseStringArg(common.Args(request), "validation_type", "")
 	if validationType == "" {
-		return mcp.NewToolResultError("validation_type parameter is required (e.g., ONE_OF_LIST, NUMBER_BETWEEN, CUSTOM_FORMULA)"), nil
+		return common.NewToolResultError("validation_type parameter is required (e.g., ONE_OF_LIST, NUMBER_BETWEEN, CUSTOM_FORMULA)"), nil
 	}
 
 	// Parse condition values
 	var conditionValues []*sheets.ConditionValue
-	if valuesRaw, ok := request.GetArguments()["values"].([]any); ok {
+	if valuesRaw, ok := common.Args(request)["values"].([]any); ok {
 		for _, v := range valuesRaw {
 			if s, ok := v.(string); ok {
 				conditionValues = append(conditionValues, &sheets.ConditionValue{UserEnteredValue: s})
@@ -481,9 +482,9 @@ func TestableSheetsAddDataValidation(ctx context.Context, request mcp.CallToolRe
 		}
 	}
 
-	strict := common.ParseBoolArg(request.GetArguments(), "strict", true)
-	showDropdown := common.ParseBoolArg(request.GetArguments(), "show_dropdown", true)
-	inputMessage := common.ParseStringArg(request.GetArguments(), "input_message", "")
+	strict := common.ParseBoolArg(common.Args(request), "strict", true)
+	showDropdown := common.ParseBoolArg(common.Args(request), "show_dropdown", true)
+	inputMessage := common.ParseStringArg(common.Args(request), "input_message", "")
 
 	dataValidation := &sheets.DataValidationRule{
 		Condition: &sheets.BooleanCondition{
@@ -505,7 +506,7 @@ func TestableSheetsAddDataValidation(ctx context.Context, request mcp.CallToolRe
 
 	_, err := srv.BatchUpdate(ctx, spreadsheetID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -520,7 +521,7 @@ func TestableSheetsAddDataValidation(ctx context.Context, request mcp.CallToolRe
 }
 
 // TestableSheetsBatchUpdateSpreadsheet executes raw batchUpdate requests for power users.
-func TestableSheetsBatchUpdateSpreadsheet(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsBatchUpdateSpreadsheet(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -531,23 +532,23 @@ func TestableSheetsBatchUpdateSpreadsheet(ctx context.Context, request mcp.CallT
 		return idErrResult, nil
 	}
 
-	requestsJSON := common.ParseStringArg(request.GetArguments(), "requests", "")
+	requestsJSON := common.ParseStringArg(common.Args(request), "requests", "")
 	if requestsJSON == "" {
-		return mcp.NewToolResultError("requests parameter is required (JSON array of batch update requests)"), nil
+		return common.NewToolResultError("requests parameter is required (JSON array of batch update requests)"), nil
 	}
 
 	var sheetsRequests []*sheets.Request
 	if err := json.Unmarshal([]byte(requestsJSON), &sheetsRequests); err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to parse requests JSON: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to parse requests JSON: %v", err)), nil
 	}
 
 	if len(sheetsRequests) == 0 {
-		return mcp.NewToolResultError("requests array cannot be empty"), nil
+		return common.NewToolResultError("requests array cannot be empty"), nil
 	}
 
 	resp, err := srv.BatchUpdate(ctx, spreadsheetID, sheetsRequests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	repliesCount := 0

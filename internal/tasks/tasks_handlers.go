@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/option"
 	"google.golang.org/api/tasks/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -32,6 +33,6 @@ func InitDefaultTasksHandlerDeps(appDeps *common.Deps) {
 var DefaultTasksHandlerDeps = common.NewDefaultHandlerDeps(NewTasksService)
 
 // ResolveTasksServiceOrError resolves a Tasks service, returning an MCP error result on failure.
-func ResolveTasksServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *TasksHandlerDeps) (TasksService, *mcp.CallToolResult, bool) {
+func ResolveTasksServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *TasksHandlerDeps) (TasksService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultTasksHandlerDeps)
 }

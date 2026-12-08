@@ -3,8 +3,9 @@ package appsscript
 import (
 	"context"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // AppsScriptHandlerDeps carries the account resolver and service factory.
@@ -19,6 +20,6 @@ func InitDefaultAppsScriptHandlerDeps(appDeps *common.Deps) {
 var DefaultAppsScriptHandlerDeps = common.NewDefaultHandlerDeps(NewAppsScriptService)
 
 // ResolveAppsScriptServiceOrError returns a service or an MCP error result.
-func ResolveAppsScriptServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *AppsScriptHandlerDeps) (AppsScriptService, *mcp.CallToolResult, bool) {
+func ResolveAppsScriptServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *AppsScriptHandlerDeps) (AppsScriptService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultAppsScriptHandlerDeps)
 }

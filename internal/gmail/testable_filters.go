@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableGmailListFilters lists all filters.
-func TestableGmailListFilters(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailListFilters(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -18,7 +19,7 @@ func TestableGmailListFilters(ctx context.Context, request mcp.CallToolRequest, 
 
 	resp, err := svc.ListFilters(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	filters := make([]map[string]any, 0, len(resp.Filter))
@@ -73,7 +74,7 @@ func TestableGmailListFilters(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableGmailCreateFilter creates a new filter.
-func TestableGmailCreateFilter(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailCreateFilter(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -85,44 +86,44 @@ func TestableGmailCreateFilter(ctx context.Context, request mcp.CallToolRequest,
 	}
 
 	// Criteria
-	if val := common.ParseStringArg(request.GetArguments(), "from", ""); val != "" {
+	if val := common.ParseStringArg(common.Args(request), "from", ""); val != "" {
 		filter.Criteria.From = val
 	}
-	if val := common.ParseStringArg(request.GetArguments(), "to", ""); val != "" {
+	if val := common.ParseStringArg(common.Args(request), "to", ""); val != "" {
 		filter.Criteria.To = val
 	}
-	if val := common.ParseStringArg(request.GetArguments(), "subject", ""); val != "" {
+	if val := common.ParseStringArg(common.Args(request), "subject", ""); val != "" {
 		filter.Criteria.Subject = val
 	}
-	if val := common.ParseStringArg(request.GetArguments(), "query", ""); val != "" {
+	if val := common.ParseStringArg(common.Args(request), "query", ""); val != "" {
 		filter.Criteria.Query = val
 	}
-	if val := common.ParseBoolArg(request.GetArguments(), "has_attachment", false); val {
+	if val := common.ParseBoolArg(common.Args(request), "has_attachment", false); val {
 		filter.Criteria.HasAttachment = true
 	}
 
 	// Action
-	if add, ok := request.GetArguments()["add_label_ids"].([]any); ok {
+	if add, ok := common.Args(request)["add_label_ids"].([]any); ok {
 		for _, l := range add {
 			if s, ok := l.(string); ok {
 				filter.Action.AddLabelIds = append(filter.Action.AddLabelIds, s)
 			}
 		}
 	}
-	if remove, ok := request.GetArguments()["remove_label_ids"].([]any); ok {
+	if remove, ok := common.Args(request)["remove_label_ids"].([]any); ok {
 		for _, l := range remove {
 			if s, ok := l.(string); ok {
 				filter.Action.RemoveLabelIds = append(filter.Action.RemoveLabelIds, s)
 			}
 		}
 	}
-	if val := common.ParseStringArg(request.GetArguments(), "forward", ""); val != "" {
+	if val := common.ParseStringArg(common.Args(request), "forward", ""); val != "" {
 		filter.Action.Forward = val
 	}
 
 	created, err := svc.CreateFilter(ctx, filter)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -133,8 +134,8 @@ func TestableGmailCreateFilter(ctx context.Context, request mcp.CallToolRequest,
 }
 
 // TestableGmailDeleteFilter deletes a filter.
-func TestableGmailDeleteFilter(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	filterID, errResult := common.RequireStringArg(request.GetArguments(), "filter_id")
+func TestableGmailDeleteFilter(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	filterID, errResult := common.RequireStringArg(common.Args(request), "filter_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -146,7 +147,7 @@ func TestableGmailDeleteFilter(ctx context.Context, request mcp.CallToolRequest,
 
 	err := svc.DeleteFilter(ctx, filterID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{

@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // textFormatFields defines the parameter-to-field mapping for text formatting.
@@ -96,7 +97,7 @@ func validateColor(argName string) func(args map[string]any) *mcp.CallToolResult
 	return func(args map[string]any) *mcp.CallToolResult {
 		color, _ := args[argName].(string)
 		if _, _, _, err := parseColor(color); err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Invalid %s: %v", argName, err))
+			return common.NewToolResultError(fmt.Sprintf("Invalid %s: %v", argName, err))
 		}
 		return nil
 	}
@@ -112,14 +113,14 @@ func validateEnum(argName string, allowed ...string) func(args map[string]any) *
 	return func(args map[string]any) *mcp.CallToolResult {
 		val, _ := args[argName].(string)
 		if !valid[val] {
-			return mcp.NewToolResultError(errMsg)
+			return common.NewToolResultError(errMsg)
 		}
 		return nil
 	}
 }
 
 // TestableDocsFormatText is the testable version of HandleDocsFormatText.
-func TestableDocsFormatText(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsFormatText(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -135,15 +136,15 @@ func TestableDocsFormatText(ctx context.Context, request mcp.CallToolRequest, de
 		return idxErrResult, nil
 	}
 
-	fields, validationErr := collectFields(request.GetArguments(), textFormatFields)
+	fields, validationErr := collectFields(common.Args(request), textFormatFields)
 	if validationErr != nil {
 		return validationErr, nil
 	}
 	if len(fields) == 0 {
-		return mcp.NewToolResultError("at least one formatting option must be specified"), nil
+		return common.NewToolResultError("at least one formatting option must be specified"), nil
 	}
 
-	textStyle := buildTextStyle(request.GetArguments())
+	textStyle := buildTextStyle(common.Args(request))
 	requests := []*docs.Request{{
 		UpdateTextStyle: &docs.UpdateTextStyleRequest{
 			Range: &docs.Range{
@@ -156,7 +157,7 @@ func TestableDocsFormatText(ctx context.Context, request mcp.CallToolRequest, de
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -171,7 +172,7 @@ func TestableDocsFormatText(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableDocsClearFormatting is the testable version of HandleDocsClearFormatting.
-func TestableDocsClearFormatting(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsClearFormatting(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -199,7 +200,7 @@ func TestableDocsClearFormatting(ctx context.Context, request mcp.CallToolReques
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -213,7 +214,7 @@ func TestableDocsClearFormatting(ctx context.Context, request mcp.CallToolReques
 }
 
 // TestableDocsSetParagraphStyle is the testable version of HandleDocsSetParagraphStyle.
-func TestableDocsSetParagraphStyle(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsSetParagraphStyle(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -229,15 +230,15 @@ func TestableDocsSetParagraphStyle(ctx context.Context, request mcp.CallToolRequ
 		return idxErrResult, nil
 	}
 
-	fields, validationErr := collectFields(request.GetArguments(), paragraphStyleFields)
+	fields, validationErr := collectFields(common.Args(request), paragraphStyleFields)
 	if validationErr != nil {
 		return validationErr, nil
 	}
 	if len(fields) == 0 {
-		return mcp.NewToolResultError("at least one paragraph style option must be specified"), nil
+		return common.NewToolResultError("at least one paragraph style option must be specified"), nil
 	}
 
-	paraStyle := buildParagraphStyle(request.GetArguments())
+	paraStyle := buildParagraphStyle(common.Args(request))
 	requests := []*docs.Request{{
 		UpdateParagraphStyle: &docs.UpdateParagraphStyleRequest{
 			Range: &docs.Range{
@@ -250,7 +251,7 @@ func TestableDocsSetParagraphStyle(ctx context.Context, request mcp.CallToolRequ
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -265,7 +266,7 @@ func TestableDocsSetParagraphStyle(ctx context.Context, request mcp.CallToolRequ
 }
 
 // TestableDocsCreateList is the testable version of HandleDocsCreateList.
-func TestableDocsCreateList(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsCreateList(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -282,7 +283,7 @@ func TestableDocsCreateList(ctx context.Context, request mcp.CallToolRequest, de
 	}
 
 	bulletPreset := "BULLET_DISC_CIRCLE_SQUARE"
-	if preset, ok := request.GetArguments()["bullet_preset"].(string); ok && preset != "" {
+	if preset, ok := common.Args(request)["bullet_preset"].(string); ok && preset != "" {
 		validPresets := map[string]bool{
 			"BULLET_DISC_CIRCLE_SQUARE":              true,
 			"BULLET_DIAMONDX_ARROW3D_SQUARE":         true,
@@ -301,7 +302,7 @@ func TestableDocsCreateList(ctx context.Context, request mcp.CallToolRequest, de
 			"NUMBERED_ZERODECIMAL_ALPHA_ROMAN":       true,
 		}
 		if !validPresets[preset] {
-			return mcp.NewToolResultError("invalid bullet_preset - see Google Docs API documentation for valid values"), nil
+			return common.NewToolResultError("invalid bullet_preset - see Google Docs API documentation for valid values"), nil
 		}
 		bulletPreset = preset
 	}
@@ -317,7 +318,7 @@ func TestableDocsCreateList(ctx context.Context, request mcp.CallToolRequest, de
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	listType := "bulleted"
@@ -338,7 +339,7 @@ func TestableDocsCreateList(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableDocsRemoveList is the testable version of HandleDocsRemoveList.
-func TestableDocsRemoveList(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsRemoveList(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -364,7 +365,7 @@ func TestableDocsRemoveList(ctx context.Context, request mcp.CallToolRequest, de
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{

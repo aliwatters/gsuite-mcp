@@ -16,9 +16,10 @@ import (
 	"mime/quotedprintable"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 const (
@@ -49,15 +50,15 @@ type forwardOptions struct {
 
 // TestableGmailForward forwards an existing message, inline or as a
 // message/rfc822 attachment, then optionally labels or archives the original.
-func TestableGmailForward(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	opts, errResult := parseForwardOptions(request.GetArguments())
+func TestableGmailForward(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	opts, errResult := parseForwardOptions(common.Args(request))
 	if errResult != nil {
 		log.Printf("gmail_forward: rejecting arguments: %s", toolResultText(errResult))
 		return errResult, nil
 	}
 	if err := validateEmailHeaders(EmailMessage{To: opts.to, Cc: opts.cc, Bcc: opts.bcc}); err != nil {
 		log.Printf("gmail_forward: rejecting recipients for message %s: %v", opts.messageID, err)
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 
 	svc, account, errResult := resolveGmailServiceForAccount(ctx, request, deps)
@@ -76,35 +77,35 @@ func TestableGmailForward(ctx context.Context, request mcp.CallToolRequest, deps
 	}
 	if opts.archiveOriginal && labelListHas(labelIDs, "INBOX") {
 		log.Printf("gmail_forward: rejecting message %s: add_labels contains INBOX while archive_original is true", opts.messageID)
-		return mcp.NewToolResultError("add_labels contains INBOX while archive_original is true; choose one (nothing was sent)"), nil
+		return common.NewToolResultError("add_labels contains INBOX while archive_original is true; choose one (nothing was sent)"), nil
 	}
 
 	orig, err := svc.GetMessage(ctx, opts.messageID, "raw")
 	if err != nil {
 		log.Printf("gmail_forward: get raw message %s: %v", opts.messageID, err)
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to get original message %s: %v", opts.messageID, err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Failed to get original message %s: %v", opts.messageID, err)), nil
 	}
 	raw, err := originalRawBytes(orig, opts.messageID)
 	if err != nil {
 		log.Printf("gmail_forward: rejecting message %s: %v", opts.messageID, err)
-		return mcp.NewToolResultError(err.Error() + " (nothing was sent)"), nil
+		return common.NewToolResultError(err.Error() + " (nothing was sent)"), nil
 	}
 
 	outgoing, err := buildForwardBytes(opts, sender, raw)
 	if err != nil {
 		log.Printf("gmail_forward: rejecting message %s (as_attachment=%v): %v", opts.messageID, opts.asAttachment, err)
-		return mcp.NewToolResultError(fmt.Sprintf("cannot forward message %s: %v (nothing was sent)", opts.messageID, err)), nil
+		return common.NewToolResultError(fmt.Sprintf("cannot forward message %s: %v (nothing was sent)", opts.messageID, err)), nil
 	}
 
 	// A forward starts a new thread, so ThreadId stays empty.
 	sent, err := svc.SendMessage(ctx, &gmail.Message{Raw: base64.URLEncoding.EncodeToString(outgoing)})
 	if err != nil {
 		log.Printf("gmail_forward: send forward of message %s for account %s: %v", opts.messageID, accountLabel(account), err)
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 	if sent == nil {
 		log.Printf("gmail_forward: send forward of message %s for account %s returned no message and no error", opts.messageID, accountLabel(account))
-		return mcp.NewToolResultError("Gmail accepted the send request but returned no message; check Sent mail before resending"), nil
+		return common.NewToolResultError("Gmail accepted the send request but returned no message; check Sent mail before resending"), nil
 	}
 
 	result, errResult := finishSentResult(ctx, svc, sent, sender, account, OperationForward, "")
@@ -176,7 +177,7 @@ func parseForwardOptions(args map[string]any) (forwardOptions, *mcp.CallToolResu
 func requireForwardString(args map[string]any, key string) (string, *mcp.CallToolResult) {
 	s, ok := args[key].(string)
 	if !ok || strings.TrimSpace(s) == "" {
-		return "", mcp.NewToolResultError(key + " parameter is required and must be a non-empty string")
+		return "", common.NewToolResultError(key + " parameter is required and must be a non-empty string")
 	}
 	return strings.TrimSpace(s), nil
 }
@@ -188,7 +189,7 @@ func optionalForwardString(args map[string]any, key string) (string, *mcp.CallTo
 	}
 	s, ok := raw.(string)
 	if !ok {
-		return "", mcp.NewToolResultError(fmt.Sprintf("%s must be a string, got %T", key, raw))
+		return "", common.NewToolResultError(fmt.Sprintf("%s must be a string, got %T", key, raw))
 	}
 	return s, nil
 }
@@ -202,7 +203,7 @@ func resolveForwardLabels(ctx context.Context, svc GmailService, requested []str
 	resp, err := svc.ListLabels(ctx)
 	if err != nil {
 		log.Printf("gmail_forward: list labels to validate add_labels=%v: %v", requested, err)
-		return nil, mcp.NewToolResultError(fmt.Sprintf("cannot validate add_labels: listing labels failed: %v (nothing was sent)", err))
+		return nil, common.NewToolResultError(fmt.Sprintf("cannot validate add_labels: listing labels failed: %v (nothing was sent)", err))
 	}
 	var labels []*gmail.Label
 	if resp != nil {
@@ -215,7 +216,7 @@ func resolveForwardLabels(ctx context.Context, svc GmailService, requested []str
 		match, err := matchForwardLabel(labels, want)
 		if err != nil {
 			log.Printf("gmail_forward: rejecting add_labels entry %q: %v", want, err)
-			return nil, mcp.NewToolResultError(err.Error() + " (nothing was sent)")
+			return nil, common.NewToolResultError(err.Error() + " (nothing was sent)")
 		}
 		if _, dup := seen[match]; dup {
 			continue

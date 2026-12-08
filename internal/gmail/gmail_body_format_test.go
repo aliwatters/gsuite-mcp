@@ -2,12 +2,13 @@ package gmail
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestParseBodyFormatDefaultsToText(t *testing.T) {
@@ -34,7 +35,7 @@ func TestBodyFormatValidationOnReadSurfaces(t *testing.T) {
 		validValue string
 		args       func(any) map[string]any
 		setup      func(*MockGmailService)
-		call       func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+		call       func(context.Context, *mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
 	}{
 		{
 			name:       "message",
@@ -122,7 +123,7 @@ func TestBodyFormatValidationOnReadSurfaces(t *testing.T) {
 				errorSubstrings []string
 			}{
 				{name: "invalid string", value: "plain", errorSubstrings: []string{"plain", "text", "html", "full"}},
-				{name: "non-string", value: 123, errorSubstrings: []string{"int", "text", "html", "full"}},
+				{name: "non-string", value: 123, errorSubstrings: []string{"float64", "text", "html", "full"}},
 			} {
 				t.Run(invalid.name, func(t *testing.T) {
 					fixtures := NewGmailTestFixtures()
@@ -138,7 +139,7 @@ func TestBodyFormatValidationOnReadSurfaces(t *testing.T) {
 					if fixtures.MockService.WasMethodCalled(tt.method) {
 						t.Errorf("expected %s not to be called for invalid body_format", tt.method)
 					}
-					errText := fmt.Sprintf("%v", result.Content)
+					errText := common.ResultText(result)
 					for _, substring := range invalid.errorSubstrings {
 						if !strings.Contains(errText, substring) {
 							t.Errorf("expected error to contain %q, got: %s", substring, errText)
@@ -150,8 +151,6 @@ func TestBodyFormatValidationOnReadSurfaces(t *testing.T) {
 	}
 }
 
-func makeBodyFormatRequest(args map[string]any) mcp.CallToolRequest {
-	return mcp.CallToolRequest{
-		Params: mcp.CallToolParams{Arguments: args},
-	}
+func makeBodyFormatRequest(args map[string]any) *mcp.CallToolRequest {
+	return common.CreateMCPRequest(args)
 }

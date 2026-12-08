@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/option"
 	"google.golang.org/api/people/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -32,6 +33,6 @@ func InitDefaultContactsHandlerDeps(appDeps *common.Deps) {
 var DefaultContactsHandlerDeps = common.NewDefaultHandlerDeps(NewContactsService)
 
 // ResolveContactsServiceOrError resolves a Contacts service, returning an MCP error result on failure.
-func ResolveContactsServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *ContactsHandlerDeps) (ContactsService, *mcp.CallToolResult, bool) {
+func ResolveContactsServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *ContactsHandlerDeps) (ContactsService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultContactsHandlerDeps)
 }

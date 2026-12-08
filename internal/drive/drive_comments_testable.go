@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // formatComment formats a comment for output.
@@ -68,7 +69,7 @@ func formatReply(r *drive.Reply) map[string]any {
 }
 
 // TestableDriveListComments lists comments on a file.
-func TestableDriveListComments(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveListComments(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -79,13 +80,13 @@ func TestableDriveListComments(ctx context.Context, request mcp.CallToolRequest,
 		return idErrResult, nil
 	}
 
-	maxResults := common.ParseMaxResults(request.GetArguments(), common.DriveSearchDefaultMaxResults, common.DriveSearchMaxResultsLimit)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	includeDeleted := common.ParseBoolArg(request.GetArguments(), "include_deleted", false)
+	maxResults := common.ParseMaxResults(common.Args(request), common.DriveSearchDefaultMaxResults, common.DriveSearchMaxResultsLimit)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	includeDeleted := common.ParseBoolArg(common.Args(request), "include_deleted", false)
 
 	resp, err := srv.ListComments(ctx, fileID, DriveCommentListFields, maxResults, pageToken, includeDeleted)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	comments := make([]map[string]any, 0, len(resp.Comments))
@@ -104,7 +105,7 @@ func TestableDriveListComments(ctx context.Context, request mcp.CallToolRequest,
 }
 
 // TestableDriveGetComment gets a single comment.
-func TestableDriveGetComment(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveGetComment(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -115,16 +116,16 @@ func TestableDriveGetComment(ctx context.Context, request mcp.CallToolRequest, d
 		return idErrResult, nil
 	}
 
-	commentID, errResult := common.RequireStringArg(request.GetArguments(), "comment_id")
+	commentID, errResult := common.RequireStringArg(common.Args(request), "comment_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	includeDeleted := common.ParseBoolArg(request.GetArguments(), "include_deleted", false)
+	includeDeleted := common.ParseBoolArg(common.Args(request), "include_deleted", false)
 
 	comment, err := srv.GetComment(ctx, fileID, commentID, DriveCommentFields, includeDeleted)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := formatComment(comment)
@@ -134,7 +135,7 @@ func TestableDriveGetComment(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableDriveCreateComment creates a comment on a file.
-func TestableDriveCreateComment(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveCreateComment(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -145,7 +146,7 @@ func TestableDriveCreateComment(ctx context.Context, request mcp.CallToolRequest
 		return idErrResult, nil
 	}
 
-	content, errResult := common.RequireStringArg(request.GetArguments(), "content")
+	content, errResult := common.RequireStringArg(common.Args(request), "content")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -156,7 +157,7 @@ func TestableDriveCreateComment(ctx context.Context, request mcp.CallToolRequest
 
 	created, err := srv.CreateComment(ctx, fileID, comment, DriveCommentFields)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := formatComment(created)
@@ -166,7 +167,7 @@ func TestableDriveCreateComment(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableDriveUpdateComment updates a comment.
-func TestableDriveUpdateComment(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveUpdateComment(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -177,12 +178,12 @@ func TestableDriveUpdateComment(ctx context.Context, request mcp.CallToolRequest
 		return idErrResult, nil
 	}
 
-	commentID, errResult := common.RequireStringArg(request.GetArguments(), "comment_id")
+	commentID, errResult := common.RequireStringArg(common.Args(request), "comment_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	content, errResult := common.RequireStringArg(request.GetArguments(), "content")
+	content, errResult := common.RequireStringArg(common.Args(request), "content")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -193,7 +194,7 @@ func TestableDriveUpdateComment(ctx context.Context, request mcp.CallToolRequest
 
 	updated, err := srv.UpdateComment(ctx, fileID, commentID, comment, DriveCommentFields)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := formatComment(updated)
@@ -203,7 +204,7 @@ func TestableDriveUpdateComment(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableDriveDeleteComment deletes a comment.
-func TestableDriveDeleteComment(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveDeleteComment(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -214,14 +215,14 @@ func TestableDriveDeleteComment(ctx context.Context, request mcp.CallToolRequest
 		return idErrResult, nil
 	}
 
-	commentID, errResult := common.RequireStringArg(request.GetArguments(), "comment_id")
+	commentID, errResult := common.RequireStringArg(common.Args(request), "comment_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	err := srv.DeleteComment(ctx, fileID, commentID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -235,7 +236,7 @@ func TestableDriveDeleteComment(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableDriveListReplies lists replies on a comment.
-func TestableDriveListReplies(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveListReplies(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -246,18 +247,18 @@ func TestableDriveListReplies(ctx context.Context, request mcp.CallToolRequest, 
 		return idErrResult, nil
 	}
 
-	commentID, errResult := common.RequireStringArg(request.GetArguments(), "comment_id")
+	commentID, errResult := common.RequireStringArg(common.Args(request), "comment_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	maxResults := common.ParseMaxResults(request.GetArguments(), common.DriveSearchDefaultMaxResults, common.DriveSearchMaxResultsLimit)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	includeDeleted := common.ParseBoolArg(request.GetArguments(), "include_deleted", false)
+	maxResults := common.ParseMaxResults(common.Args(request), common.DriveSearchDefaultMaxResults, common.DriveSearchMaxResultsLimit)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	includeDeleted := common.ParseBoolArg(common.Args(request), "include_deleted", false)
 
 	resp, err := srv.ListReplies(ctx, fileID, commentID, DriveReplyListFields, maxResults, pageToken, includeDeleted)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	replies := make([]map[string]any, 0, len(resp.Replies))
@@ -277,7 +278,7 @@ func TestableDriveListReplies(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableDriveCreateReply creates a reply on a comment.
-func TestableDriveCreateReply(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveCreateReply(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -288,12 +289,12 @@ func TestableDriveCreateReply(ctx context.Context, request mcp.CallToolRequest, 
 		return idErrResult, nil
 	}
 
-	commentID, errResult := common.RequireStringArg(request.GetArguments(), "comment_id")
+	commentID, errResult := common.RequireStringArg(common.Args(request), "comment_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	content, errResult := common.RequireStringArg(request.GetArguments(), "content")
+	content, errResult := common.RequireStringArg(common.Args(request), "content")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -303,10 +304,10 @@ func TestableDriveCreateReply(ctx context.Context, request mcp.CallToolRequest, 
 	}
 
 	// Support resolve/reopen action
-	action := common.ParseStringArg(request.GetArguments(), "action", "")
+	action := common.ParseStringArg(common.Args(request), "action", "")
 	if action != "" {
 		if action != "resolve" && action != "reopen" {
-			return mcp.NewToolResultError("invalid action: must be 'resolve' or 'reopen'"), nil
+			return common.NewToolResultError("invalid action: must be 'resolve' or 'reopen'"), nil
 		}
 		reply.Action = action
 	}
@@ -314,7 +315,7 @@ func TestableDriveCreateReply(ctx context.Context, request mcp.CallToolRequest, 
 	replyFields := "id,content,author(displayName,emailAddress),createdTime,modifiedTime,action"
 	created, err := srv.CreateReply(ctx, fileID, commentID, reply, replyFields)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := formatReply(created)

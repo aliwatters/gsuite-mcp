@@ -9,9 +9,10 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 const (
@@ -70,12 +71,12 @@ func (f sentAuditFilters) query() string {
 
 // TestableGmailListSentAudit reconstructs outbound records from Gmail Sent metadata.
 // It does not write a local store and does not return message bodies or attachments.
-func TestableGmailListSentAudit(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailListSentAudit(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, account, errResult := resolveGmailServiceForAccount(ctx, request, deps)
 	if errResult != nil {
 		return errResult, nil
 	}
-	filters, errResult := parseSentAuditFilters(request.GetArguments())
+	filters, errResult := parseSentAuditFilters(common.Args(request))
 	if errResult != nil {
 		log.Printf("gmail: gmail_list_sent_audit rejected arguments for account %s: %s", accountLabel(account), toolResultText(errResult))
 		return errResult, nil
@@ -88,11 +89,11 @@ func TestableGmailListSentAudit(ctx context.Context, request mcp.CallToolRequest
 	resp, err := svc.ListMessages(ctx, query, filters.maxResults, filters.pageToken)
 	if err != nil {
 		log.Printf("gmail: gmail_list_sent_audit list failed for account %s: %v", accountLabel(account), err)
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 	if resp == nil {
 		log.Printf("gmail: gmail_list_sent_audit list for account %s returned no response", accountLabel(account))
-		return mcp.NewToolResultError("Gmail API error: empty list response"), nil
+		return common.NewToolResultError("Gmail API error: empty list response"), nil
 	}
 
 	records := make([]sentAuditRecord, 0, len(resp.Messages))
@@ -134,11 +135,11 @@ func auditSentMessage(ctx context.Context, svc GmailService, account string, fil
 	msg, err := svc.GetMessage(ctx, filters.messageID, "metadata")
 	if err != nil {
 		log.Printf("gmail: gmail_list_sent_audit message lookup failed for account %s message %s: %v", accountLabel(account), filters.messageID, err)
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 	if msg == nil || strings.TrimSpace(msg.Id) == "" {
 		log.Printf("gmail: gmail_list_sent_audit message lookup for account %s message %s returned no message id", accountLabel(account), filters.messageID)
-		return mcp.NewToolResultError("Gmail API error: metadata lookup returned no message id"), nil
+		return common.NewToolResultError("Gmail API error: metadata lookup returned no message id"), nil
 	}
 	empty := sentAuditResult{
 		Account:  account,
@@ -153,7 +154,7 @@ func auditSentMessage(ctx context.Context, svc GmailService, account string, fil
 	matched, err := sentAuditMessageMatches(msg, filters.from, filters.after, filters.before)
 	if err != nil {
 		log.Printf("gmail: gmail_list_sent_audit message %s for account %s could not be matched to filters: %v", filters.messageID, accountLabel(account), err)
-		return mcp.NewToolResultError(fmt.Sprintf("gmail_list_sent_audit could not apply filters to message %s: %v", filters.messageID, err)), nil
+		return common.NewToolResultError(fmt.Sprintf("gmail_list_sent_audit could not apply filters to message %s: %v", filters.messageID, err)), nil
 	}
 	if !matched {
 		log.Printf("gmail: gmail_list_sent_audit message %s for account %s does not match filters", filters.messageID, accountLabel(account))
@@ -175,28 +176,28 @@ func parseSentAuditFilters(args map[string]any) (sentAuditFilters, *mcp.CallTool
 	var filters sentAuditFilters
 	messageID, err := strictOptionalString(args, "message_id")
 	if err != nil {
-		return filters, mcp.NewToolResultError(err.Error())
+		return filters, common.NewToolResultError(err.Error())
 	}
 	messageID = strings.TrimSpace(messageID)
 	if messageID != "" {
 		if err := validateHeaderValue("message_id", messageID); err != nil {
-			return filters, mcp.NewToolResultError(err.Error())
+			return filters, common.NewToolResultError(err.Error())
 		}
 	}
 	filters.messageID = messageID
 
 	from, err := strictOptionalString(args, "from")
 	if err != nil {
-		return filters, mcp.NewToolResultError(err.Error())
+		return filters, common.NewToolResultError(err.Error())
 	}
 	alias, err := strictOptionalString(args, "alias")
 	if err != nil {
-		return filters, mcp.NewToolResultError(err.Error())
+		return filters, common.NewToolResultError(err.Error())
 	}
 	from = strings.TrimSpace(from)
 	alias = strings.TrimSpace(alias)
 	if from != "" && alias != "" && !strings.EqualFold(from, alias) {
-		return filters, mcp.NewToolResultError("from and alias filters differ; pass one sender address")
+		return filters, common.NewToolResultError("from and alias filters differ; pass one sender address")
 	}
 	chosen := from
 	if chosen == "" {
@@ -205,47 +206,47 @@ func parseSentAuditFilters(args map[string]any) (sentAuditFilters, *mcp.CallTool
 	if chosen != "" {
 		addr, parseErr := parseRequestedFrom(chosen)
 		if parseErr != nil {
-			return filters, mcp.NewToolResultError(fmt.Sprintf("from filter must be an email address: %v", parseErr))
+			return filters, common.NewToolResultError(fmt.Sprintf("from filter must be an email address: %v", parseErr))
 		}
 		if messageID == "" && strings.IndexFunc(addr, func(r rune) bool {
 			return r == '"' || r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r)
 		}) >= 0 {
-			return filters, mcp.NewToolResultError("from filter for Sent search cannot contain quotes, backslashes, whitespace, or control characters")
+			return filters, common.NewToolResultError("from filter for Sent search cannot contain quotes, backslashes, whitespace, or control characters")
 		}
 		filters.from = addr
 	}
 
 	afterRaw, err := strictOptionalString(args, "after")
 	if err != nil {
-		return filters, mcp.NewToolResultError(err.Error())
+		return filters, common.NewToolResultError(err.Error())
 	}
 	beforeRaw, err := strictOptionalString(args, "before")
 	if err != nil {
-		return filters, mcp.NewToolResultError(err.Error())
+		return filters, common.NewToolResultError(err.Error())
 	}
 	if strings.TrimSpace(afterRaw) != "" {
 		filters.after, err = parseAuditDate("after", afterRaw)
 		if err != nil {
-			return filters, mcp.NewToolResultError(err.Error())
+			return filters, common.NewToolResultError(err.Error())
 		}
 	}
 	if strings.TrimSpace(beforeRaw) != "" {
 		filters.before, err = parseAuditDate("before", beforeRaw)
 		if err != nil {
-			return filters, mcp.NewToolResultError(err.Error())
+			return filters, common.NewToolResultError(err.Error())
 		}
 	}
 	if !filters.after.IsZero() && !filters.before.IsZero() && !filters.after.Before(filters.before) {
-		return filters, mcp.NewToolResultError("after must be earlier than before")
+		return filters, common.NewToolResultError("after must be earlier than before")
 	}
 
 	pageToken, err := strictOptionalString(args, "page_token")
 	if err != nil {
-		return filters, mcp.NewToolResultError(err.Error())
+		return filters, common.NewToolResultError(err.Error())
 	}
 	filters.pageToken = strings.TrimSpace(pageToken)
 	if filters.messageID != "" && filters.pageToken != "" {
-		return filters, mcp.NewToolResultError("page_token cannot be combined with message_id")
+		return filters, common.NewToolResultError("page_token cannot be combined with message_id")
 	}
 	filters.maxResults = sentAuditDefaultMaxResults
 	if requested, ok := args["max_results"].(float64); ok && requested > 0 {

@@ -1,88 +1,88 @@
 package chat
 
 import (
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
 
 // RegisterTools registers all Chat tools with the MCP server.
-func RegisterTools(s *server.MCPServer) {
+func RegisterTools(s *mcp.Server) {
 	// === Spaces ===
 
 	// chat_list_spaces - List Chat spaces
-	s.AddTool(mcp.NewTool("chat_list_spaces",
-		mcp.WithDescription("List Google Chat spaces the authenticated user is a member of."),
+	s.AddTool(common.NewTool("chat_list_spaces",
+		common.WithDescription("List Google Chat spaces the authenticated user is a member of."),
 		common.WithPageToken(),
 		common.WithAccountParam(),
-	), HandleChatListSpaces)
+	), common.Guard(HandleChatListSpaces))
 
 	// chat_get_space - Get space details
-	s.AddTool(mcp.NewTool("chat_get_space",
-		mcp.WithDescription("Get details about a Google Chat space including display name, type, and threading state."),
-		mcp.WithString("space_name", mcp.Required(), mcp.Description("Space resource name (e.g., 'spaces/AAAA1234')")),
+	s.AddTool(common.NewTool("chat_get_space",
+		common.WithDescription("Get details about a Google Chat space including display name, type, and threading state."),
+		common.WithString("space_name", common.Required(), common.Description("Space resource name (e.g., 'spaces/AAAA1234')")),
 		common.WithAccountParam(),
-	), HandleChatGetSpace)
+	), common.Guard(HandleChatGetSpace))
 
 	// chat_create_space - Create a new space
-	s.AddTool(mcp.NewTool("chat_create_space",
-		mcp.WithDescription("Create a new Google Chat space."),
-		mcp.WithString("display_name", mcp.Required(), mcp.Description("Display name for the space")),
-		mcp.WithString("space_type", mcp.Description("Space type: SPACE (default) or GROUP_CHAT")),
+	s.AddTool(common.NewTool("chat_create_space",
+		common.WithDescription("Create a new Google Chat space."),
+		common.WithString("display_name", common.Required(), common.Description("Display name for the space")),
+		common.WithString("space_type", common.Description("Space type: SPACE (default) or GROUP_CHAT")),
 		common.WithAccountParam(),
-	), HandleChatCreateSpace)
+	), common.Guard(HandleChatCreateSpace))
 
 	// === Messages ===
 
 	// chat_list_messages - List messages in a space
-	s.AddTool(mcp.NewTool("chat_list_messages",
-		mcp.WithDescription("List messages in a Google Chat space. Returns messages in reverse chronological order."),
-		mcp.WithString("space_name", mcp.Required(), mcp.Description("Space resource name (e.g., 'spaces/AAAA1234')")),
-		mcp.WithString("filter", mcp.Description("Filter messages (e.g., 'createTime > \"2024-01-01T00:00:00Z\"')")),
+	s.AddTool(common.NewTool("chat_list_messages",
+		common.WithDescription("List messages in a Google Chat space. Returns messages in reverse chronological order."),
+		common.WithString("space_name", common.Required(), common.Description("Space resource name (e.g., 'spaces/AAAA1234')")),
+		common.WithString("filter", common.Description("Filter messages (e.g., 'createTime > \"2024-01-01T00:00:00Z\"')")),
 		common.WithPageToken(),
 		common.WithAccountParam(),
-	), HandleChatListMessages)
+	), common.Guard(HandleChatListMessages))
 
 	// chat_get_message - Get a specific message
-	s.AddTool(mcp.NewTool("chat_get_message",
-		mcp.WithDescription("Get a specific Google Chat message by its resource name."),
-		mcp.WithString("message_name", mcp.Required(), mcp.Description("Message resource name (e.g., 'spaces/AAAA1234/messages/msg123')")),
+	s.AddTool(common.NewTool("chat_get_message",
+		common.WithDescription("Get a specific Google Chat message by its resource name."),
+		common.WithString("message_name", common.Required(), common.Description("Message resource name (e.g., 'spaces/AAAA1234/messages/msg123')")),
 		common.WithAccountParam(),
-	), HandleChatGetMessage)
+	), common.Guard(HandleChatGetMessage))
 
 	// chat_send_message - Send a message to a space
-	s.AddTool(mcp.NewTool("chat_send_message",
-		mcp.WithDescription("Send a text message to a Google Chat space. Optionally reply in a thread."),
-		mcp.WithString("space_name", mcp.Required(), mcp.Description("Space resource name (e.g., 'spaces/AAAA1234')")),
-		mcp.WithString("text", mcp.Required(), mcp.Description("Message text content")),
-		mcp.WithString("thread_name", mcp.Description("Thread resource name to reply in (e.g., 'spaces/AAAA1234/threads/thread123')")),
+	s.AddTool(common.NewTool("chat_send_message",
+		common.WithDescription("Send a text message to a Google Chat space. Optionally reply in a thread."),
+		common.WithString("space_name", common.Required(), common.Description("Space resource name (e.g., 'spaces/AAAA1234')")),
+		common.WithString("text", common.Required(), common.Description("Message text content")),
+		common.WithString("thread_name", common.Description("Thread resource name to reply in (e.g., 'spaces/AAAA1234/threads/thread123')")),
 		common.WithAccountParam(),
-	), HandleChatSendMessage)
+	), common.Guard(HandleChatSendMessage))
 
 	// === Reactions ===
 
 	// chat_create_reaction - Add a reaction to a message
-	s.AddTool(mcp.NewTool("chat_create_reaction",
-		mcp.WithDescription("Add a Unicode emoji reaction to a Google Chat message."),
-		mcp.WithString("message_name", mcp.Required(), mcp.Description("Message resource name (e.g., 'spaces/AAAA1234/messages/msg123')")),
-		mcp.WithString("emoji", mcp.Required(), mcp.Description("Unicode emoji (e.g., '\U0001F44D', '\u2764\uFE0F')")),
+	s.AddTool(common.NewTool("chat_create_reaction",
+		common.WithDescription("Add a Unicode emoji reaction to a Google Chat message."),
+		common.WithString("message_name", common.Required(), common.Description("Message resource name (e.g., 'spaces/AAAA1234/messages/msg123')")),
+		common.WithString("emoji", common.Required(), common.Description("Unicode emoji (e.g., '\U0001F44D', '\u2764\uFE0F')")),
 		common.WithAccountParam(),
-	), HandleChatCreateReaction)
+	), common.Guard(HandleChatCreateReaction))
 
 	// chat_delete_reaction - Remove a reaction
-	s.AddTool(mcp.NewTool("chat_delete_reaction",
-		mcp.WithDescription("Remove a reaction from a Google Chat message."),
-		mcp.WithString("reaction_name", mcp.Required(), mcp.Description("Reaction resource name (e.g., 'spaces/AAAA1234/messages/msg123/reactions/react456')")),
+	s.AddTool(common.NewTool("chat_delete_reaction",
+		common.WithDescription("Remove a reaction from a Google Chat message."),
+		common.WithString("reaction_name", common.Required(), common.Description("Reaction resource name (e.g., 'spaces/AAAA1234/messages/msg123/reactions/react456')")),
 		common.WithAccountParam(),
-	), HandleChatDeleteReaction)
+	), common.Guard(HandleChatDeleteReaction))
 
 	// === Members ===
 
 	// chat_list_members - List members of a space
-	s.AddTool(mcp.NewTool("chat_list_members",
-		mcp.WithDescription("List members of a Google Chat space including their roles."),
-		mcp.WithString("space_name", mcp.Required(), mcp.Description("Space resource name (e.g., 'spaces/AAAA1234')")),
+	s.AddTool(common.NewTool("chat_list_members",
+		common.WithDescription("List members of a Google Chat space including their roles."),
+		common.WithString("space_name", common.Required(), common.Description("Space resource name (e.g., 'spaces/AAAA1234')")),
 		common.WithPageToken(),
 		common.WithAccountParam(),
-	), HandleChatListMembers)
+	), common.Guard(HandleChatListMembers))
 }

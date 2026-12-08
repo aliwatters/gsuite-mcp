@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableDocsListNamedRanges lists all named ranges in a document.
-func TestableDocsListNamedRanges(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsListNamedRanges(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -23,7 +24,7 @@ func TestableDocsListNamedRanges(ctx context.Context, request mcp.CallToolReques
 
 	doc, err := srv.GetDocument(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	var namedRanges []map[string]any
@@ -59,7 +60,7 @@ func TestableDocsListNamedRanges(ctx context.Context, request mcp.CallToolReques
 }
 
 // TestableDocsCreateNamedRange creates a named range in a document.
-func TestableDocsCreateNamedRange(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsCreateNamedRange(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -70,7 +71,7 @@ func TestableDocsCreateNamedRange(ctx context.Context, request mcp.CallToolReque
 		return errResult, nil
 	}
 
-	name, errResult := common.RequireStringArg(request.GetArguments(), "name")
+	name, errResult := common.RequireStringArg(common.Args(request), "name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -94,7 +95,7 @@ func TestableDocsCreateNamedRange(ctx context.Context, request mcp.CallToolReque
 
 	resp, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	namedRangeID := ""
@@ -117,7 +118,7 @@ func TestableDocsCreateNamedRange(ctx context.Context, request mcp.CallToolReque
 }
 
 // TestableDocsDeleteNamedRange deletes a named range from a document.
-func TestableDocsDeleteNamedRange(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsDeleteNamedRange(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -128,7 +129,7 @@ func TestableDocsDeleteNamedRange(ctx context.Context, request mcp.CallToolReque
 		return errResult, nil
 	}
 
-	namedRangeID, errResult := common.RequireStringArg(request.GetArguments(), "named_range_id")
+	namedRangeID, errResult := common.RequireStringArg(common.Args(request), "named_range_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -143,7 +144,7 @@ func TestableDocsDeleteNamedRange(ctx context.Context, request mcp.CallToolReque
 
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{

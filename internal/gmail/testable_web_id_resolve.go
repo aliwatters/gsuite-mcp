@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // TestableGmailResolveWebID resolves a Gmail web-UI message/thread ID
@@ -20,15 +21,15 @@ import (
 //
 // On success it returns message_id, thread_id, id_kind, and source_id.
 // On failure it returns a clear error — never a silent wrong-ID fallback.
-func TestableGmailResolveWebID(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	input, errResult := common.RequireStringArg(request.GetArguments(), "id")
+func TestableGmailResolveWebID(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	input, errResult := common.RequireStringArg(common.Args(request), "id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	resolved, err := ParseGmailWebID(strings.TrimSpace(input))
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("cannot resolve Gmail web ID: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("cannot resolve Gmail web ID: %v", err)), nil
 	}
 
 	if resolved.Kind == WebIDKindFMfcg {
@@ -37,7 +38,7 @@ func TestableGmailResolveWebID(ctx context.Context, request mcp.CallToolRequest,
 			return errResult, nil
 		}
 		if err := validateFMfcgResolution(ctx, svc, resolved); err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
+			return common.NewToolResultError(err.Error()), nil
 		}
 	}
 

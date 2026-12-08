@@ -5,17 +5,18 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/sheets/v4"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // extractRequiredSpreadsheetID extracts, validates, and normalizes the spreadsheet_id parameter.
 // Returns the cleaned ID or an error result if missing.
-func extractRequiredSpreadsheetID(request mcp.CallToolRequest) (string, *mcp.CallToolResult) {
-	spreadsheetID := common.ParseStringArg(request.GetArguments(), "spreadsheet_id", "")
+func extractRequiredSpreadsheetID(request *mcp.CallToolRequest) (string, *mcp.CallToolResult) {
+	spreadsheetID := common.ParseStringArg(common.Args(request), "spreadsheet_id", "")
 	if spreadsheetID == "" {
-		return "", mcp.NewToolResultError("spreadsheet_id parameter is required")
+		return "", common.NewToolResultError("spreadsheet_id parameter is required")
 	}
 	return common.ExtractSpreadsheetID(spreadsheetID), nil
 }
@@ -34,7 +35,7 @@ func parseValueInputOption(args map[string]any) (string, *mcp.CallToolResult) {
 // These functions accept SheetsHandlerDeps for dependency injection.
 
 // TestableSheetsGet retrieves spreadsheet metadata.
-func TestableSheetsGet(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsGet(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -47,7 +48,7 @@ func TestableSheetsGet(ctx context.Context, request mcp.CallToolRequest, deps *S
 
 	spreadsheet, err := srv.GetSpreadsheet(ctx, spreadsheetID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	sheetsInfo := make([]map[string]any, 0, len(spreadsheet.Sheets))
@@ -79,7 +80,7 @@ func TestableSheetsGet(ctx context.Context, request mcp.CallToolRequest, deps *S
 }
 
 // TestableSheetsRead reads cell values from a range.
-func TestableSheetsRead(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsRead(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -90,14 +91,14 @@ func TestableSheetsRead(ctx context.Context, request mcp.CallToolRequest, deps *
 		return idErrResult, nil
 	}
 
-	readRange := common.ParseStringArg(request.GetArguments(), "range", "")
+	readRange := common.ParseStringArg(common.Args(request), "range", "")
 	if readRange == "" {
-		return mcp.NewToolResultError("range parameter is required (A1 notation, e.g., 'Sheet1!A1:C10')"), nil
+		return common.NewToolResultError("range parameter is required (A1 notation, e.g., 'Sheet1!A1:C10')"), nil
 	}
 
 	resp, err := srv.GetValues(ctx, spreadsheetID, readRange)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -121,7 +122,7 @@ func TestableSheetsRead(ctx context.Context, request mcp.CallToolRequest, deps *
 }
 
 // TestableSheetsWrite writes values to a cell range.
-func TestableSheetsWrite(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsWrite(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -132,29 +133,29 @@ func TestableSheetsWrite(ctx context.Context, request mcp.CallToolRequest, deps 
 		return idErrResult, nil
 	}
 
-	writeRange := common.ParseStringArg(request.GetArguments(), "range", "")
+	writeRange := common.ParseStringArg(common.Args(request), "range", "")
 	if writeRange == "" {
-		return mcp.NewToolResultError("range parameter is required (A1 notation, e.g., 'Sheet1!A1:C3')"), nil
+		return common.NewToolResultError("range parameter is required (A1 notation, e.g., 'Sheet1!A1:C3')"), nil
 	}
 
-	valuesRaw, ok := request.GetArguments()["values"]
+	valuesRaw, ok := common.Args(request)["values"]
 	if !ok {
-		return mcp.NewToolResultError("values parameter is required (2D array of values)"), nil
+		return common.NewToolResultError("values parameter is required (2D array of values)"), nil
 	}
 
 	values, err := parseValues(valuesRaw)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Invalid values format: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Invalid values format: %v", err)), nil
 	}
 
-	valueInputOption, optErr := parseValueInputOption(request.GetArguments())
+	valueInputOption, optErr := parseValueInputOption(common.Args(request))
 	if optErr != nil {
 		return optErr, nil
 	}
 
 	resp, err := srv.UpdateValues(ctx, spreadsheetID, writeRange, values, valueInputOption)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -171,7 +172,7 @@ func TestableSheetsWrite(ctx context.Context, request mcp.CallToolRequest, deps 
 }
 
 // TestableSheetsAppend appends rows to a sheet.
-func TestableSheetsAppend(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsAppend(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -182,29 +183,29 @@ func TestableSheetsAppend(ctx context.Context, request mcp.CallToolRequest, deps
 		return idErrResult, nil
 	}
 
-	appendRange := common.ParseStringArg(request.GetArguments(), "range", "")
+	appendRange := common.ParseStringArg(common.Args(request), "range", "")
 	if appendRange == "" {
-		return mcp.NewToolResultError("range parameter is required (A1 notation for table to append to, e.g., 'Sheet1!A:C')"), nil
+		return common.NewToolResultError("range parameter is required (A1 notation for table to append to, e.g., 'Sheet1!A:C')"), nil
 	}
 
-	valuesRaw, ok := request.GetArguments()["values"]
+	valuesRaw, ok := common.Args(request)["values"]
 	if !ok {
-		return mcp.NewToolResultError("values parameter is required (2D array of values)"), nil
+		return common.NewToolResultError("values parameter is required (2D array of values)"), nil
 	}
 
 	values, err := parseValues(valuesRaw)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Invalid values format: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Invalid values format: %v", err)), nil
 	}
 
-	valueInputOption, optErr := parseValueInputOption(request.GetArguments())
+	valueInputOption, optErr := parseValueInputOption(common.Args(request))
 	if optErr != nil {
 		return optErr, nil
 	}
 
 	resp, err := srv.AppendValues(ctx, spreadsheetID, appendRange, values, valueInputOption)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -225,20 +226,20 @@ func TestableSheetsAppend(ctx context.Context, request mcp.CallToolRequest, deps
 }
 
 // TestableSheetsCreate creates a new spreadsheet.
-func TestableSheetsCreate(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsCreate(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	title, errResult := common.RequireStringArg(request.GetArguments(), "title")
+	title, errResult := common.RequireStringArg(common.Args(request), "title")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	created, err := srv.CreateSpreadsheet(ctx, title)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -253,7 +254,7 @@ func TestableSheetsCreate(ctx context.Context, request mcp.CallToolRequest, deps
 }
 
 // TestableSheetsBatchRead reads multiple ranges at once.
-func TestableSheetsBatchRead(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsBatchRead(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -264,9 +265,9 @@ func TestableSheetsBatchRead(ctx context.Context, request mcp.CallToolRequest, d
 		return idErrResult, nil
 	}
 
-	rangesRaw, ok := request.GetArguments()["ranges"].([]any)
+	rangesRaw, ok := common.Args(request)["ranges"].([]any)
 	if !ok || len(rangesRaw) == 0 {
-		return mcp.NewToolResultError("ranges parameter is required (array of A1 notation ranges)"), nil
+		return common.NewToolResultError("ranges parameter is required (array of A1 notation ranges)"), nil
 	}
 
 	ranges := make([]string, 0, len(rangesRaw))
@@ -277,12 +278,12 @@ func TestableSheetsBatchRead(ctx context.Context, request mcp.CallToolRequest, d
 	}
 
 	if len(ranges) == 0 {
-		return mcp.NewToolResultError("at least one valid range is required"), nil
+		return common.NewToolResultError("at least one valid range is required"), nil
 	}
 
 	resp, err := srv.BatchGetValues(ctx, spreadsheetID, ranges)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	valueRanges := make([]map[string]any, 0, len(resp.ValueRanges))
@@ -304,7 +305,7 @@ func TestableSheetsBatchRead(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableSheetsBatchWrite writes to multiple ranges at once.
-func TestableSheetsBatchWrite(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsBatchWrite(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -315,12 +316,12 @@ func TestableSheetsBatchWrite(ctx context.Context, request mcp.CallToolRequest, 
 		return idErrResult, nil
 	}
 
-	dataRaw, ok := request.GetArguments()["data"].([]any)
+	dataRaw, ok := common.Args(request)["data"].([]any)
 	if !ok || len(dataRaw) == 0 {
-		return mcp.NewToolResultError("data parameter is required (array of {range, values} objects)"), nil
+		return common.NewToolResultError("data parameter is required (array of {range, values} objects)"), nil
 	}
 
-	valueInputOption, optErr := parseValueInputOption(request.GetArguments())
+	valueInputOption, optErr := parseValueInputOption(common.Args(request))
 	if optErr != nil {
 		return optErr, nil
 	}
@@ -329,17 +330,17 @@ func TestableSheetsBatchWrite(ctx context.Context, request mcp.CallToolRequest, 
 	for i, entry := range dataRaw {
 		entryMap, ok := entry.(map[string]any)
 		if !ok {
-			return mcp.NewToolResultError(fmt.Sprintf("data[%d] must be an object with 'range' and 'values' fields", i)), nil
+			return common.NewToolResultError(fmt.Sprintf("data[%d] must be an object with 'range' and 'values' fields", i)), nil
 		}
 
 		rangeStr, ok := entryMap["range"].(string)
 		if !ok || rangeStr == "" {
-			return mcp.NewToolResultError(fmt.Sprintf("data[%d].range is required", i)), nil
+			return common.NewToolResultError(fmt.Sprintf("data[%d].range is required", i)), nil
 		}
 
 		values, err := parseValues(entryMap["values"])
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("data[%d].values: %v", i, err)), nil
+			return common.NewToolResultError(fmt.Sprintf("data[%d].values: %v", i, err)), nil
 		}
 
 		data = append(data, &sheets.ValueRange{
@@ -350,7 +351,7 @@ func TestableSheetsBatchWrite(ctx context.Context, request mcp.CallToolRequest, 
 
 	resp, err := srv.BatchUpdateValues(ctx, spreadsheetID, data, valueInputOption)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -367,7 +368,7 @@ func TestableSheetsBatchWrite(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableSheetsClear clears values from a cell range.
-func TestableSheetsClear(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsClear(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -378,14 +379,14 @@ func TestableSheetsClear(ctx context.Context, request mcp.CallToolRequest, deps 
 		return idErrResult, nil
 	}
 
-	clearRange := common.ParseStringArg(request.GetArguments(), "range", "")
+	clearRange := common.ParseStringArg(common.Args(request), "range", "")
 	if clearRange == "" {
-		return mcp.NewToolResultError("range parameter is required (A1 notation, e.g., 'Sheet1!A1:C10')"), nil
+		return common.NewToolResultError("range parameter is required (A1 notation, e.g., 'Sheet1!A1:C10')"), nil
 	}
 
 	resp, err := srv.ClearValues(ctx, spreadsheetID, clearRange)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{

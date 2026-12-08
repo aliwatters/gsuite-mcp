@@ -11,9 +11,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 const (
@@ -270,7 +271,7 @@ func finishStreamedDownload(file *drive.File, exportMimeType, outputPath string,
 		if rmErr := os.Remove(outputPath); rmErr != nil {
 			msg = fmt.Sprintf("%s; failed to remove %q: %v", msg, outputPath, rmErr)
 		}
-		return mcp.NewToolResultError(msg), nil
+		return common.NewToolResultError(msg), nil
 	}
 
 	note := md5NoteMatchesDrive

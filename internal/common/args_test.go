@@ -2,13 +2,12 @@ package common
 
 import (
 	"bytes"
-	"fmt"
 	"log"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestRequireStringArg(t *testing.T) {
@@ -236,7 +235,7 @@ func assertToolError(t *testing.T, result *mcp.CallToolResult, parts ...string) 
 	if !result.IsError {
 		t.Fatal("expected IsError")
 	}
-	text := fmt.Sprint(result.Content)
+	text := ResultText(result)
 	for _, part := range parts {
 		if !strings.Contains(text, part) {
 			t.Errorf("error %q does not contain %q", text, part)

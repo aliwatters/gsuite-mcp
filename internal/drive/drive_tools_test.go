@@ -12,9 +12,10 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestDriveListPaginationMetadata(t *testing.T) {
@@ -38,7 +39,7 @@ func TestDriveListPaginationMetadata(t *testing.T) {
 			if result.IsError || len(result.Content) != 1 {
 				t.Fatalf("unexpected tool result: %#v", result)
 			}
-			content, ok := result.Content[0].(mcp.TextContent)
+			content, ok := result.Content[0].(*mcp.TextContent)
 			if !ok {
 				t.Fatalf("content type = %T", result.Content[0])
 			}
@@ -812,7 +813,7 @@ func TestDriveGetShareableLink(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	text := result.Content[0].(mcp.TextContent).Text
+	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, "file123") {
 		t.Errorf("result should contain file_id, got: %s", text)
 	}
@@ -856,7 +857,7 @@ func TestDriveListComments(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	text := result.Content[0].(mcp.TextContent).Text
+	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, "comment1") {
 		t.Errorf("result should contain comment1, got: %s", text)
 	}
@@ -881,7 +882,7 @@ func TestDriveCreateComment(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	text := result.Content[0].(mcp.TextContent).Text
+	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, "newcomment1") {
 		t.Errorf("result should contain new comment ID, got: %s", text)
 	}
@@ -906,7 +907,7 @@ func TestDriveDeleteComment(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	text := result.Content[0].(mcp.TextContent).Text
+	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, `"success":true`) {
 		t.Errorf("result should contain success, got: %s", text)
 	}
@@ -934,7 +935,7 @@ func TestDriveCreateReply(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	text := result.Content[0].(mcp.TextContent).Text
+	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, "reply1") {
 		t.Errorf("result should contain reply ID, got: %s", text)
 	}
@@ -974,7 +975,7 @@ func TestDriveListRevisions(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	text := result.Content[0].(mcp.TextContent).Text
+	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, "rev1") {
 		t.Errorf("result should contain rev1, got: %s", text)
 	}
@@ -1005,7 +1006,7 @@ func TestDriveGetRevision(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	text := result.Content[0].(mcp.TextContent).Text
+	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, "rev1") {
 		t.Errorf("result should contain revision ID, got: %s", text)
 	}
@@ -1035,7 +1036,7 @@ func TestDriveDownloadRevision(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	text := result.Content[0].(mcp.TextContent).Text
+	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, "revision content here") {
 		t.Errorf("result should contain revision content, got: %s", text)
 	}
@@ -1093,7 +1094,7 @@ func TestDriveCreateFolderReturnsCanonicalID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if result.IsError {
-		t.Fatalf("create folder error: %s", result.Content[0].(mcp.TextContent).Text)
+		t.Fatalf("create folder error: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 
 	payload := parseResult(t, result)
@@ -1207,14 +1208,14 @@ func outputSchemaFile() *drive.File {
 	}
 }
 
-func callDriveTool(t *testing.T, fn func(context.Context, mcp.CallToolRequest, *DriveHandlerDeps) (*mcp.CallToolResult, error), fixtures *DriveTestFixtures, args map[string]any) map[string]any {
+func callDriveTool(t *testing.T, fn func(context.Context, *mcp.CallToolRequest, *DriveHandlerDeps) (*mcp.CallToolResult, error), fixtures *DriveTestFixtures, args map[string]any) map[string]any {
 	t.Helper()
 	result, err := fn(context.Background(), common.CreateMCPRequest(args), fixtures.Deps)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.IsError {
-		t.Fatalf("tool error: %s", result.Content[0].(mcp.TextContent).Text)
+		t.Fatalf("tool error: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	return parseResult(t, result)
 }

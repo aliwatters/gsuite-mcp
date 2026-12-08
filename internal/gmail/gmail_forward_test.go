@@ -15,9 +15,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/server"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 const fwdOrigID = "orig-1"
@@ -869,7 +870,7 @@ func TestGmailForward_SendFailureSkipsOriginalUpdate(t *testing.T) {
 }
 
 func TestGmailForwardSchema(t *testing.T) {
-	s := server.NewMCPServer("gsuite-mcp", "test")
+	s := mcp.NewServer(&mcp.Implementation{Name: "gsuite-mcp", Version: "test"}, nil)
 	RegisterTools(s)
 	var found bool
 	for _, tool := range listGmailTools(t, s) {
@@ -878,15 +879,15 @@ func TestGmailForwardSchema(t *testing.T) {
 		}
 		found = true
 		for _, p := range []string{"message_id", "to", "cc", "bcc", "note", "as_attachment", "from", "add_labels", "archive_original", "account"} {
-			if _, ok := tool.InputSchema.Properties[p]; !ok {
+			if _, ok := common.SchemaProperties(tool.InputSchema)[p]; !ok {
 				t.Errorf("gmail_forward schema missing %s", p)
 			}
 		}
-		if strings.Join(tool.InputSchema.Required, ",") != "message_id,to" {
-			t.Errorf("required = %v", tool.InputSchema.Required)
+		if strings.Join(common.SchemaRequired(tool.InputSchema), ",") != "message_id,to" {
+			t.Errorf("required = %v", common.SchemaRequired(tool.InputSchema))
 		}
-		if propertyText(tool.InputSchema.Properties["from"]) != propertyText(map[string]any{"type": "string", "description": gmailFromParamDescription}) {
-			t.Errorf("from description differs from gmail_send: %s", propertyText(tool.InputSchema.Properties["from"]))
+		if propertyText(common.SchemaProperties(tool.InputSchema)["from"]) != propertyText(map[string]any{"type": "string", "description": gmailFromParamDescription}) {
+			t.Errorf("from description differs from gmail_send: %s", propertyText(common.SchemaProperties(tool.InputSchema)["from"]))
 		}
 	}
 	if !found {

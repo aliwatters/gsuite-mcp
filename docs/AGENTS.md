@@ -7,7 +7,7 @@ This document provides AI agents with project-specific context and guidelines fo
 | Item | Value |
 |------|-------|
 | **Language** | Go 1.27.3+ |
-| **Framework** | [mcp-go](https://github.com/mark3labs/mcp-go) |
+| **Framework** | [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk) v1.9.1 (protocol `2026-07-28`) |
 | **Config** | `~/.config/gsuite-mcp/` |
 | **Build** | `go build -o gsuite-mcp ./cmd/gsuite-mcp` |
 | **Test** | `go test ./...` |
@@ -101,7 +101,7 @@ The `drive_access` config restricts which shared drives are accessible:
 
 - Every tool must include the `account` parameter
 - Use JSON Schema draft 2020-12 (not draft-07)
-- Return errors via `mcp.NewToolResultError()`, not Go errors
+- Return errors via `common.NewToolResultError()`, not Go errors
 - Update README.md when adding new tools
 - Read relevant source files before making changes
 - Check [ROADMAP.md](ROADMAP.md) for current priorities
@@ -118,11 +118,11 @@ All tools accept an optional `account` parameter. Resolution order:
 4. Otherwise: return error
 
 ```go
-func handleTool(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-    accountParam := common.ParseStringArg(request.Params.Arguments, "account", "")
+func handleTool(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+    accountParam := common.ParseStringArg(common.Args(request), "account", "")
     account, err := appConfig.ResolveAccount(accountParam)
     if err != nil {
-        return mcp.NewToolResultError(err.Error()), nil
+        return common.NewToolResultError(err.Error()), nil
     }
     // Use account...
 }
@@ -132,20 +132,20 @@ func handleTool(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallTool
 
 ### 2. Tool Registration
 
-Tools use the mcp-go fluent API:
+Tools use the builders in `internal/common`. `NewTool` emits an explicit JSON Schema object and checks it with the SDK's JSON Schema resolver at registration. `AddTool` does not validate call arguments; handlers keep the existing checks, including strict enum parsing. `common.Guard` rejects arguments that are not a JSON object before the handler runs.
 
 ```go
-s.AddTool(mcp.NewTool("gmail_tool_name",
-    mcp.WithDescription("Tool description"),
-    mcp.WithString("required_param", mcp.Required(), mcp.Description("...")),
-    mcp.WithString("optional_param", mcp.Description("...")),
-    mcp.WithArray("array_param", mcp.Description("...")),
-), handlerFunction)
+s.AddTool(common.NewTool("gmail_tool_name",
+    common.WithDescription("Tool description"),
+    common.WithString("required_param", common.Required(), common.Description("...")),
+    common.WithString("optional_param", common.Description("...")),
+    common.WithArray("array_param", common.Description("...")),
+), common.Guard(handlerFunction))
 ```
 
 **Every tool MUST include the account parameter:**
 ```go
-mcp.WithString("account", mcp.Description("Account label or email (uses default if omitted)"))
+common.WithString("account", common.Description("Account label or email (uses default if omitted)"))
 ```
 
 Apps Script tools are the exception. `account` is required, and omitting it is an error. They do not use the default account. Register them only when `features.apps_script` is enabled. Their scopes live in `AppsScriptScopes` and are appended by `OptionalScopes`, not `DefaultScopes`.
@@ -164,12 +164,12 @@ import (
 
 client, err := authManager.GetClient(ctx, account)
 if err != nil {
-    return mcp.NewToolResultError(fmt.Sprintf("Authentication error: %v", err)), nil
+    return common.NewToolResultError(fmt.Sprintf("Authentication error: %v", err)), nil
 }
 
 srv, err := gmail.NewService(ctx, option.WithHTTPClient(client))
 if err != nil {
-    return mcp.NewToolResultError(fmt.Sprintf("Failed to create Gmail service: %v", err)), nil
+    return common.NewToolResultError(fmt.Sprintf("Failed to create Gmail service: %v", err)), nil
 }
 ```
 
@@ -185,10 +185,10 @@ Return user-friendly errors via MCP:
 
 ```go
 // For expected errors (bad input, not found, etc.)
-return mcp.NewToolResultError("Clear error message"), nil
+return common.NewToolResultError("Clear error message"), nil
 
 // For successful results
-return mcp.NewToolResultText("Success message or JSON"), nil
+return common.NewToolResultText("Success message or JSON"), nil
 
 // Only return Go errors for unexpected failures
 return nil, fmt.Errorf("unexpected error: %w", err)
@@ -196,12 +196,12 @@ return nil, fmt.Errorf("unexpected error: %w", err)
 
 **Good error message:**
 ```go
-return mcp.NewToolResultError("Account 'work' not found - check config.json or use 'gsuite-mcp accounts' to list available accounts"), nil
+return common.NewToolResultError("Account 'work' not found - check config.json or use 'gsuite-mcp accounts' to list available accounts"), nil
 ```
 
 **Bad error message:**
 ```go
-return mcp.NewToolResultError("not found"), nil  // Don't do this
+return common.NewToolResultError("not found"), nil  // Don't do this
 ```
 
 ## Testing
@@ -254,15 +254,15 @@ Since this is an MCP server, test tools by:
 1. Add tool registration in the appropriate `register*Tools()` function in `main.go`
 2. Create handler function following the pattern:
    ```go
-   func handleNewTool(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+   func handleNewTool(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
        account, err := resolveAccountFromRequest(request)
        if err != nil {
-           return mcp.NewToolResultError(err.Error()), nil
+           return common.NewToolResultError(err.Error()), nil
        }
 
        client, err := authManager.GetClient(ctx, account)
        if err != nil {
-           return mcp.NewToolResultError(fmt.Sprintf("Authentication error: %v", err)), nil
+           return common.NewToolResultError(fmt.Sprintf("Authentication error: %v", err)), nil
        }
 
        // Create API service and make call
@@ -340,6 +340,6 @@ go build ./... && go test ./... && go vet ./...
 - [Search Console API](https://developers.google.com/webmaster-tools/v1/api_reference_index)
 - [Apps Script API](https://developers.google.com/apps-script/api/reference/rest)
 - [Meet REST API](https://developers.google.com/meet/api/reference/rest)
-- [mcp-go Framework](https://github.com/mark3labs/mcp-go)
+- [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk)
 - [MCP Specification](https://modelcontextprotocol.io/)
 - [ROADMAP.md](ROADMAP.md) — Development phases

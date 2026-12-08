@@ -7,9 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // parseResult unmarshals the JSON text from a tool result into a map.
@@ -18,7 +19,7 @@ func parseResult(t *testing.T, result *mcp.CallToolResult) map[string]any {
 	if len(result.Content) == 0 {
 		t.Fatal("expected content in result")
 	}
-	textContent, ok := result.Content[0].(mcp.TextContent)
+	textContent, ok := result.Content[0].(*mcp.TextContent)
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", result.Content[0])
 	}

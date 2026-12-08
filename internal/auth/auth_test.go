@@ -16,9 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
 	searchconsole "google.golang.org/api/searchconsole/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 func TestErrNoCredentials(t *testing.T) {

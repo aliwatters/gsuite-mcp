@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/calendar/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // MethodCall is an alias to the common.MethodCall for backward compatibility in tests

@@ -6,17 +6,15 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/sheets/v4"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // makeRequest creates a CallToolRequest with the given arguments.
-func makeRequest(args map[string]any) mcp.CallToolRequest {
-	return mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Arguments: args,
-		},
-	}
+func makeRequest(args map[string]any) *mcp.CallToolRequest {
+	return common.CreateMCPRequest(args)
 }
 
 // parseResult unmarshals the JSON text from a tool result into a map.
@@ -25,7 +23,7 @@ func parseResult(t *testing.T, result *mcp.CallToolResult) map[string]any {
 	if len(result.Content) == 0 {
 		t.Fatal("expected content in result")
 	}
-	textContent, ok := result.Content[0].(mcp.TextContent)
+	textContent, ok := result.Content[0].(*mcp.TextContent)
 	if !ok {
 		t.Fatal("expected TextContent")
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
 )
 
@@ -40,7 +40,7 @@ func assertSubject(t *testing.T, raw, want string) string {
 
 func TestOutgoingUnicodeSubject(t *testing.T) {
 	for _, subject := range []string{"ASCII subject", "Meeting — tomorrow", "Café résumé", "会議の予定", strings.Repeat("長い件名", 40)} {
-		for name, handler := range map[string]func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error){
+		for name, handler := range map[string]func(context.Context, *mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error){
 			"send": TestableGmailSend, "draft": TestableGmailDraft, "update_draft": TestableGmailUpdateDraft,
 		} {
 			t.Run(name+"/"+subject, func(t *testing.T) {

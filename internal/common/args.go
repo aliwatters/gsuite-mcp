@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // RequireStringArg extracts a required string argument from the request.
@@ -16,7 +16,7 @@ func RequireStringArg(args map[string]any, key string) (string, *mcp.CallToolRes
 	if val, ok := args[key].(string); ok && val != "" {
 		return val, nil
 	}
-	return "", mcp.NewToolResultError(key + " parameter is required")
+	return "", NewToolResultError(key + " parameter is required")
 }
 
 // ParseStringArg extracts a string argument from the request.
@@ -87,7 +87,7 @@ func parseEnumArg(args map[string]any, key, defaultVal string, normalize func(st
 
 func enumArgError(detail string) *mcp.CallToolResult {
 	log.Printf("enum argument rejected: %s", detail)
-	return mcp.NewToolResultError(detail)
+	return NewToolResultError(detail)
 }
 
 func quoteList(values []string) string {

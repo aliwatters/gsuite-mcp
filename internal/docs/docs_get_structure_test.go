@@ -6,8 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestHandleDocsGetStructure(t *testing.T) {

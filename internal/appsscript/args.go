@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 var (
@@ -20,8 +22,8 @@ var (
 	knownProcessStatuses  = []string{"PROCESS_STATUS_UNSPECIFIED", "RUNNING", "PAUSED", "COMPLETED", "CANCELED", "FAILED", "TIMED_OUT", "UNKNOWN", "DELAYED", "EXECUTION_DISABLED"}
 )
 
-func explicitAccount(request mcp.CallToolRequest) (string, *mcp.CallToolResult) {
-	args := request.GetArguments()
+func explicitAccount(request *mcp.CallToolRequest) (string, *mcp.CallToolResult) {
+	args := common.Args(request)
 	if args == nil {
 		return "", accountRequiredError()
 	}
@@ -31,7 +33,7 @@ func explicitAccount(request mcp.CallToolRequest) (string, *mcp.CallToolResult) 
 	}
 	account, ok := raw.(string)
 	if !ok {
-		return "", mcp.NewToolResultError("account must be a string. Pass the mailbox explicitly, for example user@example.com. Apps Script tools do not fall back to the default account.")
+		return "", common.NewToolResultError("account must be a string. Pass the mailbox explicitly, for example user@example.com. Apps Script tools do not fall back to the default account.")
 	}
 	account = strings.TrimSpace(account)
 	if account == "" {
@@ -41,7 +43,7 @@ func explicitAccount(request mcp.CallToolRequest) (string, *mcp.CallToolResult) 
 }
 
 func accountRequiredError() *mcp.CallToolResult {
-	return mcp.NewToolResultError("account parameter is required. Pass the mailbox explicitly, for example user@example.com. Apps Script tools do not fall back to the default account.")
+	return common.NewToolResultError("account parameter is required. Pass the mailbox explicitly, for example user@example.com. Apps Script tools do not fall back to the default account.")
 }
 
 func parseProvisionRequest(args map[string]any) (recipeRequest, *mcp.CallToolResult) {
@@ -53,7 +55,7 @@ func parseProvisionRequest(args map[string]any) (recipeRequest, *mcp.CallToolRes
 	}
 	if _, present := args["recipe"]; present && strings.TrimSpace(stringArg(args, "recipe")) == "" && args["recipe"] != nil {
 		if _, ok := args["recipe"].(string); ok {
-			return recipeRequest{}, mcp.NewToolResultError("recipe must not be empty")
+			return recipeRequest{}, common.NewToolResultError("recipe must not be empty")
 		}
 	}
 	title, titleSet, errResult := optionalString(args, "title")
@@ -73,18 +75,18 @@ func parseProvisionRequest(args map[string]any) (recipeRequest, *mcp.CallToolRes
 	if scriptSet {
 		validated, err := validateScriptID(scriptID, true)
 		if err != nil {
-			return recipeRequest{}, mcp.NewToolResultError(err.Error())
+			return recipeRequest{}, common.NewToolResultError(err.Error())
 		}
 		req.ScriptID = validated
 	}
 	var err error
 	req.ConfirmUpdateActive, err = parseBool(args, "confirm_update_active", false)
 	if err != nil {
-		return recipeRequest{}, mcp.NewToolResultError(err.Error())
+		return recipeRequest{}, common.NewToolResultError(err.Error())
 	}
 	req.DryRun, err = parseBool(args, "dry_run", false)
 	if err != nil {
-		return recipeRequest{}, mcp.NewToolResultError(err.Error())
+		return recipeRequest{}, common.NewToolResultError(err.Error())
 	}
 	source, sourceSet, errResult := rawString(args, "source")
 	if errResult != nil {
@@ -93,12 +95,12 @@ func parseProvisionRequest(args map[string]any) (recipeRequest, *mcp.CallToolRes
 	req.SourceSet = sourceSet
 	req.Source = source
 	if sourceSet && source == "" {
-		return recipeRequest{}, mcp.NewToolResultError("source must not be empty")
+		return recipeRequest{}, common.NewToolResultError("source must not be empty")
 	}
 	if _, ok := args["files"]; ok && args["files"] != nil {
 		files, err := parseFiles(args["files"])
 		if err != nil {
-			return recipeRequest{}, mcp.NewToolResultError(err.Error())
+			return recipeRequest{}, common.NewToolResultError(err.Error())
 		}
 		req.Files = files
 		req.FilesSet = true
@@ -106,10 +108,10 @@ func parseProvisionRequest(args map[string]any) (recipeRequest, *mcp.CallToolRes
 	if _, ok := args["advanced_services"]; ok && args["advanced_services"] != nil {
 		services, err := parseAdvanced(args["advanced_services"])
 		if err != nil {
-			return recipeRequest{}, mcp.NewToolResultError(err.Error())
+			return recipeRequest{}, common.NewToolResultError(err.Error())
 		}
 		if len(services) == 0 {
-			return recipeRequest{}, mcp.NewToolResultError("advanced_services must not be empty")
+			return recipeRequest{}, common.NewToolResultError("advanced_services must not be empty")
 		}
 		req.Services = services
 		req.ServicesSet = true
@@ -124,7 +126,7 @@ func rawString(args map[string]any, key string) (string, bool, *mcp.CallToolResu
 	}
 	value, ok := raw.(string)
 	if !ok {
-		return "", true, mcp.NewToolResultError(key + " must be a string")
+		return "", true, common.NewToolResultError(key + " must be a string")
 	}
 	return value, true, nil
 }
@@ -141,7 +143,7 @@ func optionalString(args map[string]any, key string) (string, bool, *mcp.CallToo
 	}
 	value, ok := raw.(string)
 	if !ok {
-		return "", true, mcp.NewToolResultError(key + " must be a string")
+		return "", true, common.NewToolResultError(key + " must be a string")
 	}
 	return strings.TrimSpace(value), true, nil
 }

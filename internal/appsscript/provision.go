@@ -6,25 +6,26 @@ import (
 	"log"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	scriptapi "google.golang.org/api/script/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableAppsScriptProvisionRecipe creates or updates a standalone Apps Script project.
-func TestableAppsScriptProvisionRecipe(ctx context.Context, request mcp.CallToolRequest, deps *AppsScriptHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableAppsScriptProvisionRecipe(ctx context.Context, request *mcp.CallToolRequest, deps *AppsScriptHandlerDeps) (*mcp.CallToolResult, error) {
 	account, errResult := explicitAccount(request)
 	if errResult != nil {
 		return errResult, nil
 	}
-	req, errResult := parseProvisionRequest(request.GetArguments())
+	req, errResult := parseProvisionRequest(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
 	plan, err := assembleRecipe(req)
 	if err != nil {
 		log.Printf("[appsscript] account=%q invalid recipe: %v", account, err)
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	verified, srv, errResult := verifiedService(ctx, request, deps, account)
 	if errResult != nil {
@@ -39,7 +40,7 @@ func TestableAppsScriptProvisionRecipe(ctx context.Context, request mcp.CallTool
 	return updateProject(ctx, srv, verified, req, plan)
 }
 
-func verifiedService(ctx context.Context, request mcp.CallToolRequest, deps *AppsScriptHandlerDeps, account string) (string, AppsScriptService, *mcp.CallToolResult) {
+func verifiedService(ctx context.Context, request *mcp.CallToolRequest, deps *AppsScriptHandlerDeps, account string) (string, AppsScriptService, *mcp.CallToolResult) {
 	srv, errResult, ok := ResolveAppsScriptServiceOrError(ctx, request, deps)
 	if !ok {
 		return "", nil, errResult
@@ -47,12 +48,12 @@ func verifiedService(ctx context.Context, request mcp.CallToolRequest, deps *App
 	verified, err := srv.VerifiedAccount(ctx)
 	if err != nil {
 		log.Printf("[appsscript] account=%q identity verification failed: %v", account, err)
-		return "", nil, mcp.NewToolResultError(fmt.Sprintf("could not verify the authenticated account for %s: %s", account, err.Error()))
+		return "", nil, common.NewToolResultError(fmt.Sprintf("could not verify the authenticated account for %s: %s", account, err.Error()))
 	}
 	verified = strings.TrimSpace(verified)
 	if verified == "" || !strings.EqualFold(verified, account) {
 		log.Printf("[appsscript] account mismatch: requested %q verified %q", account, verified)
-		return "", nil, mcp.NewToolResultError(fmt.Sprintf("authenticated account %q does not match requested account %q. Pass the account whose token you intend to use. Apps Script tools do not substitute a default account.", verified, account))
+		return "", nil, common.NewToolResultError(fmt.Sprintf("authenticated account %q does not match requested account %q. Pass the account whose token you intend to use. Apps Script tools do not substitute a default account.", verified, account))
 	}
 	return verified, srv, nil
 }
@@ -75,7 +76,7 @@ func dryRun(ctx context.Context, srv AppsScriptService, account string, req reci
 	match, err := filesMatch(plan.Files, content.Files)
 	if err != nil {
 		log.Printf("[appsscript] account=%q script_id=%q dry run compare failed: %v", account, req.ScriptID, err)
-		return mcp.NewToolResultError(fmt.Sprintf("cannot compare project %s: %v. script_id=%s", req.ScriptID, err, req.ScriptID)), nil
+		return common.NewToolResultError(fmt.Sprintf("cannot compare project %s: %v. script_id=%s", req.ScriptID, err, req.ScriptID)), nil
 	}
 	if match {
 		resp.PlannedAction = "unchanged"
@@ -106,7 +107,7 @@ func createProject(ctx context.Context, srv AppsScriptService, account string, p
 	}
 	if project == nil || strings.TrimSpace(project.ScriptId) == "" {
 		log.Printf("[appsscript] account=%q create project returned no script_id", account)
-		return mcp.NewToolResultError("Apps Script create project returned no script_id"), nil
+		return common.NewToolResultError("Apps Script create project returned no script_id"), nil
 	}
 	scriptID := strings.TrimSpace(project.ScriptId)
 	log.Printf("[appsscript] account=%q created script_id=%q", account, scriptID)
@@ -125,7 +126,7 @@ func updateProject(ctx context.Context, srv AppsScriptService, account string, r
 	match, err := filesMatch(plan.Files, content.Files)
 	if err != nil {
 		log.Printf("[appsscript] account=%q script_id=%q compare failed: %v", account, req.ScriptID, err)
-		return mcp.NewToolResultError(fmt.Sprintf("cannot compare project %s: %v. script_id=%s", req.ScriptID, err, req.ScriptID)), nil
+		return common.NewToolResultError(fmt.Sprintf("cannot compare project %s: %v. script_id=%s", req.ScriptID, err, req.ScriptID)), nil
 	}
 	if match {
 		resp := baseResponse(account, plan, "unchanged")
@@ -173,7 +174,7 @@ func updateDecision(ctx context.Context, srv AppsScriptService, account, scriptI
 	changes, err := changedFiles(content.Files, plan.Files)
 	if err != nil {
 		log.Printf("[appsscript] account=%q script_id=%q diff failed: %v", account, scriptID, err)
-		return updateChoice{ErrResult: mcp.NewToolResultError(fmt.Sprintf("cannot diff project %s: %v. script_id=%s", scriptID, err, scriptID))}
+		return updateChoice{ErrResult: common.NewToolResultError(fmt.Sprintf("cannot diff project %s: %v. script_id=%s", scriptID, err, scriptID))}
 	}
 	trigger := inspectTriggers(ctx, srv, account, scriptID)
 	hasCode := projectHasCode(content)
@@ -224,7 +225,7 @@ func readProject(ctx context.Context, srv AppsScriptService, account, scriptID s
 	}
 	if project == nil || strings.TrimSpace(project.ScriptId) == "" {
 		log.Printf("[appsscript] account=%q script_id=%q get project returned an empty response", account, scriptID)
-		return nil, nil, mcp.NewToolResultError("Apps Script get project returned an empty response for script_id=" + scriptID)
+		return nil, nil, common.NewToolResultError("Apps Script get project returned an empty response for script_id=" + scriptID)
 	}
 	content, err := srv.GetContent(ctx, scriptID)
 	if err != nil {
@@ -232,7 +233,7 @@ func readProject(ctx context.Context, srv AppsScriptService, account, scriptID s
 	}
 	if content == nil {
 		log.Printf("[appsscript] account=%q script_id=%q get content returned an empty response", account, scriptID)
-		return nil, nil, mcp.NewToolResultError("Apps Script get content returned an empty response for script_id=" + scriptID)
+		return nil, nil, common.NewToolResultError("Apps Script get content returned an empty response for script_id=" + scriptID)
 	}
 	return project, content, nil
 }

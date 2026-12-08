@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/sheets/v4"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // validChartTypes is the set of supported chart types for create/update operations.
@@ -16,7 +17,7 @@ var validChartTypes = map[string]bool{
 }
 
 // TestableSheetsCreateChart creates an embedded chart in a spreadsheet.
-func TestableSheetsCreateChart(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsCreateChart(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -27,18 +28,18 @@ func TestableSheetsCreateChart(ctx context.Context, request mcp.CallToolRequest,
 		return idErrResult, nil
 	}
 
-	chartType := common.ParseStringArg(request.GetArguments(), "chart_type", "")
+	chartType := common.ParseStringArg(common.Args(request), "chart_type", "")
 	if chartType == "" {
-		return mcp.NewToolResultError("chart_type parameter is required (BAR, LINE, AREA, COLUMN, SCATTER, COMBO, STEPPED_AREA, PIE)"), nil
+		return common.NewToolResultError("chart_type parameter is required (BAR, LINE, AREA, COLUMN, SCATTER, COMBO, STEPPED_AREA, PIE)"), nil
 	}
 	if !validChartTypes[chartType] {
-		return mcp.NewToolResultError("chart_type must be one of: BAR, LINE, AREA, COLUMN, SCATTER, COMBO, STEPPED_AREA, PIE"), nil
+		return common.NewToolResultError("chart_type must be one of: BAR, LINE, AREA, COLUMN, SCATTER, COMBO, STEPPED_AREA, PIE"), nil
 	}
 
-	title := common.ParseStringArg(request.GetArguments(), "title", "")
+	title := common.ParseStringArg(common.Args(request), "title", "")
 
 	// Parse source data range
-	sourceRange, rangeErr := parseCellRange(request.GetArguments())
+	sourceRange, rangeErr := parseCellRange(common.Args(request))
 	if rangeErr != nil {
 		return rangeErr, nil
 	}
@@ -56,7 +57,7 @@ func TestableSheetsCreateChart(ctx context.Context, request mcp.CallToolRequest,
 	}
 
 	// Optionally set legend position
-	if legendPos, ok := request.GetArguments()["legend_position"].(string); ok && legendPos != "" {
+	if legendPos, ok := common.Args(request)["legend_position"].(string); ok && legendPos != "" {
 		basicChart.LegendPosition = legendPos
 	}
 
@@ -68,10 +69,10 @@ func TestableSheetsCreateChart(ctx context.Context, request mcp.CallToolRequest,
 	// Overlay position (default to anchoring at row 0, col 0 of the same sheet)
 	anchorRow := int64(0)
 	anchorCol := int64(0)
-	if ar, ok := request.GetArguments()["anchor_row"].(float64); ok {
+	if ar, ok := common.Args(request)["anchor_row"].(float64); ok {
 		anchorRow = int64(ar)
 	}
-	if ac, ok := request.GetArguments()["anchor_col"].(float64); ok {
+	if ac, ok := common.Args(request)["anchor_col"].(float64); ok {
 		anchorCol = int64(ac)
 	}
 
@@ -94,7 +95,7 @@ func TestableSheetsCreateChart(ctx context.Context, request mcp.CallToolRequest,
 
 	resp, err := srv.BatchUpdate(ctx, spreadsheetID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	var chartID int64
@@ -116,7 +117,7 @@ func TestableSheetsCreateChart(ctx context.Context, request mcp.CallToolRequest,
 }
 
 // TestableSheetsUpdateChart updates an existing embedded chart.
-func TestableSheetsUpdateChart(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsUpdateChart(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -127,23 +128,23 @@ func TestableSheetsUpdateChart(ctx context.Context, request mcp.CallToolRequest,
 		return idErrResult, nil
 	}
 
-	chartIDFloat, ok := request.GetArguments()["chart_id"].(float64)
+	chartIDFloat, ok := common.Args(request)["chart_id"].(float64)
 	if !ok {
-		return mcp.NewToolResultError("chart_id parameter is required"), nil
+		return common.NewToolResultError("chart_id parameter is required"), nil
 	}
 	chartID := int64(chartIDFloat)
 
 	chartSpec := &sheets.ChartSpec{}
 	var fields []string
 
-	if title, ok := request.GetArguments()["title"].(string); ok {
+	if title, ok := common.Args(request)["title"].(string); ok {
 		chartSpec.Title = title
 		fields = append(fields, "title")
 	}
 
-	if chartType, ok := request.GetArguments()["chart_type"].(string); ok && chartType != "" {
+	if chartType, ok := common.Args(request)["chart_type"].(string); ok && chartType != "" {
 		if !validChartTypes[chartType] {
-			return mcp.NewToolResultError("chart_type must be one of: BAR, LINE, AREA, COLUMN, SCATTER, COMBO, STEPPED_AREA, PIE"), nil
+			return common.NewToolResultError("chart_type must be one of: BAR, LINE, AREA, COLUMN, SCATTER, COMBO, STEPPED_AREA, PIE"), nil
 		}
 		chartSpec.BasicChart = &sheets.BasicChartSpec{
 			ChartType: chartType,
@@ -152,7 +153,7 @@ func TestableSheetsUpdateChart(ctx context.Context, request mcp.CallToolRequest,
 	}
 
 	if len(fields) == 0 {
-		return mcp.NewToolResultError("at least one update field must be specified (title, chart_type)"), nil
+		return common.NewToolResultError("at least one update field must be specified (title, chart_type)"), nil
 	}
 
 	requests := []*sheets.Request{{
@@ -164,7 +165,7 @@ func TestableSheetsUpdateChart(ctx context.Context, request mcp.CallToolRequest,
 
 	_, err := srv.BatchUpdate(ctx, spreadsheetID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -180,7 +181,7 @@ func TestableSheetsUpdateChart(ctx context.Context, request mcp.CallToolRequest,
 }
 
 // TestableSheetsDeleteChart deletes an embedded chart.
-func TestableSheetsDeleteChart(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsDeleteChart(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -191,9 +192,9 @@ func TestableSheetsDeleteChart(ctx context.Context, request mcp.CallToolRequest,
 		return idErrResult, nil
 	}
 
-	chartIDFloat, ok := request.GetArguments()["chart_id"].(float64)
+	chartIDFloat, ok := common.Args(request)["chart_id"].(float64)
 	if !ok {
-		return mcp.NewToolResultError("chart_id parameter is required"), nil
+		return common.NewToolResultError("chart_id parameter is required"), nil
 	}
 	chartID := int64(chartIDFloat)
 
@@ -205,7 +206,7 @@ func TestableSheetsDeleteChart(ctx context.Context, request mcp.CallToolRequest,
 
 	_, err := srv.BatchUpdate(ctx, spreadsheetID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -220,7 +221,7 @@ func TestableSheetsDeleteChart(ctx context.Context, request mcp.CallToolRequest,
 }
 
 // TestableSheetsCreatePivotTable creates a pivot table in a spreadsheet.
-func TestableSheetsCreatePivotTable(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSheetsCreatePivotTable(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSheetsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -232,24 +233,24 @@ func TestableSheetsCreatePivotTable(ctx context.Context, request mcp.CallToolReq
 	}
 
 	// Source data range (uses "source_sheet_id" instead of "sheet_id")
-	sourceRange, rangeErr := parseGridRange(request.GetArguments(), "source_sheet_id")
+	sourceRange, rangeErr := parseGridRange(common.Args(request), "source_sheet_id")
 	if rangeErr != nil {
 		return rangeErr, nil
 	}
 
 	// Target location
-	targetSheetIDFloat, ok := request.GetArguments()["target_sheet_id"].(float64)
+	targetSheetIDFloat, ok := common.Args(request)["target_sheet_id"].(float64)
 	if !ok {
-		return mcp.NewToolResultError("target_sheet_id parameter is required (sheet ID where pivot table is placed)"), nil
+		return common.NewToolResultError("target_sheet_id parameter is required (sheet ID where pivot table is placed)"), nil
 	}
 	targetSheetID := int64(targetSheetIDFloat)
 
 	targetRow := int64(0)
 	targetCol := int64(0)
-	if tr, ok := request.GetArguments()["target_row"].(float64); ok {
+	if tr, ok := common.Args(request)["target_row"].(float64); ok {
 		targetRow = int64(tr)
 	}
-	if tc, ok := request.GetArguments()["target_col"].(float64); ok {
+	if tc, ok := common.Args(request)["target_col"].(float64); ok {
 		targetCol = int64(tc)
 	}
 
@@ -259,7 +260,7 @@ func TestableSheetsCreatePivotTable(ctx context.Context, request mcp.CallToolReq
 	}
 
 	// Row grouping columns (array of column indices)
-	if rowsRaw, ok := request.GetArguments()["row_source_columns"].([]any); ok {
+	if rowsRaw, ok := common.Args(request)["row_source_columns"].([]any); ok {
 		for _, r := range rowsRaw {
 			if colIdx, ok := r.(float64); ok {
 				pivotTable.Rows = append(pivotTable.Rows, &sheets.PivotGroup{
@@ -271,7 +272,7 @@ func TestableSheetsCreatePivotTable(ctx context.Context, request mcp.CallToolReq
 	}
 
 	// Column grouping columns
-	if colsRaw, ok := request.GetArguments()["col_source_columns"].([]any); ok {
+	if colsRaw, ok := common.Args(request)["col_source_columns"].([]any); ok {
 		for _, c := range colsRaw {
 			if colIdx, ok := c.(float64); ok {
 				pivotTable.Columns = append(pivotTable.Columns, &sheets.PivotGroup{
@@ -283,7 +284,7 @@ func TestableSheetsCreatePivotTable(ctx context.Context, request mcp.CallToolReq
 	}
 
 	// Values (aggregation)
-	if valuesRaw, ok := request.GetArguments()["value_columns"].([]any); ok {
+	if valuesRaw, ok := common.Args(request)["value_columns"].([]any); ok {
 		for _, v := range valuesRaw {
 			if valMap, ok := v.(map[string]any); ok {
 				colIdx, colOk := valMap["column"].(float64)
@@ -302,7 +303,7 @@ func TestableSheetsCreatePivotTable(ctx context.Context, request mcp.CallToolReq
 	}
 
 	if len(pivotTable.Rows) == 0 && len(pivotTable.Columns) == 0 {
-		return mcp.NewToolResultError("at least one of row_source_columns or col_source_columns must be specified"), nil
+		return common.NewToolResultError("at least one of row_source_columns or col_source_columns must be specified"), nil
 	}
 
 	// Create the pivot table by updating the target cell
@@ -324,7 +325,7 @@ func TestableSheetsCreatePivotTable(ctx context.Context, request mcp.CallToolReq
 
 	_, err := srv.BatchUpdate(ctx, spreadsheetID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Sheets API error: %v", err)), nil
 	}
 
 	result := map[string]any{

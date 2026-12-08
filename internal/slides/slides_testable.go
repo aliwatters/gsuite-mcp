@@ -4,24 +4,25 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // slidesEditURLFormat is the URL template for Google Slides edit links.
 const slidesEditURLFormat = "https://docs.google.com/presentation/d/%s/edit"
 
 // extractRequiredPresentationID extracts, validates, and normalizes the presentation_id parameter.
-func extractRequiredPresentationID(request mcp.CallToolRequest) (string, *mcp.CallToolResult) {
-	presID := common.ParseStringArg(request.GetArguments(), "presentation_id", "")
+func extractRequiredPresentationID(request *mcp.CallToolRequest) (string, *mcp.CallToolResult) {
+	presID := common.ParseStringArg(common.Args(request), "presentation_id", "")
 	if presID == "" {
-		return "", mcp.NewToolResultError("presentation_id parameter is required")
+		return "", common.NewToolResultError("presentation_id parameter is required")
 	}
 	return common.ExtractGoogleResourceID(presID), nil
 }
 
 // TestableSlidesGetPresentation retrieves a presentation's metadata, slides, and structure.
-func TestableSlidesGetPresentation(ctx context.Context, request mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSlidesGetPresentation(ctx context.Context, request *mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSlidesServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -34,7 +35,7 @@ func TestableSlidesGetPresentation(ctx context.Context, request mcp.CallToolRequ
 
 	pres, err := srv.GetPresentation(ctx, presID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
 	}
 
 	// Format slides summary
@@ -91,7 +92,7 @@ func TestableSlidesGetPresentation(ctx context.Context, request mcp.CallToolRequ
 }
 
 // TestableSlidesGetPage retrieves a single page/slide with full element details.
-func TestableSlidesGetPage(ctx context.Context, request mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSlidesGetPage(ctx context.Context, request *mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSlidesServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -102,14 +103,14 @@ func TestableSlidesGetPage(ctx context.Context, request mcp.CallToolRequest, dep
 		return errResult, nil
 	}
 
-	pageID, errResult := common.RequireStringArg(request.GetArguments(), "page_id")
+	pageID, errResult := common.RequireStringArg(common.Args(request), "page_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	page, err := srv.GetPage(ctx, presID, pageID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
 	}
 
 	result := formatPage(page)
@@ -119,7 +120,7 @@ func TestableSlidesGetPage(ctx context.Context, request mcp.CallToolRequest, dep
 }
 
 // TestableSlidesGetThumbnail retrieves a thumbnail image URL for a slide.
-func TestableSlidesGetThumbnail(ctx context.Context, request mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSlidesGetThumbnail(ctx context.Context, request *mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSlidesServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -130,14 +131,14 @@ func TestableSlidesGetThumbnail(ctx context.Context, request mcp.CallToolRequest
 		return errResult, nil
 	}
 
-	pageID, errResult := common.RequireStringArg(request.GetArguments(), "page_id")
+	pageID, errResult := common.RequireStringArg(common.Args(request), "page_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	thumbnail, err := srv.GetPageThumbnail(ctx, presID, pageID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -152,20 +153,20 @@ func TestableSlidesGetThumbnail(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableSlidesCreate creates a new presentation.
-func TestableSlidesCreate(ctx context.Context, request mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSlidesCreate(ctx context.Context, request *mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSlidesServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	title, errResult := common.RequireStringArg(request.GetArguments(), "title")
+	title, errResult := common.RequireStringArg(common.Args(request), "title")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	pres, err := srv.CreatePresentation(ctx, title)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -179,7 +180,7 @@ func TestableSlidesCreate(ctx context.Context, request mcp.CallToolRequest, deps
 }
 
 // TestableSlidesBatchUpdate performs a batch update on a presentation.
-func TestableSlidesBatchUpdate(ctx context.Context, request mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableSlidesBatchUpdate(ctx context.Context, request *mcp.CallToolRequest, deps *SlidesHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveSlidesServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -190,19 +191,19 @@ func TestableSlidesBatchUpdate(ctx context.Context, request mcp.CallToolRequest,
 		return errResult, nil
 	}
 
-	requestsJSON, errResult := common.RequireStringArg(request.GetArguments(), "requests")
+	requestsJSON, errResult := common.RequireStringArg(common.Args(request), "requests")
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	requests, err := parseBatchUpdateRequests(requestsJSON)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Invalid requests JSON: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Invalid requests JSON: %v", err)), nil
 	}
 
 	resp, err := srv.BatchUpdate(ctx, presID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Slides API error: %v", err)), nil
 	}
 
 	result := map[string]any{

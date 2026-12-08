@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/driveactivity/v2"
 	"google.golang.org/api/option"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -32,6 +33,6 @@ func InitDefaultDriveActivityHandlerDeps(appDeps *common.Deps) {
 var DefaultDriveActivityHandlerDeps = common.NewDefaultHandlerDeps(NewDriveActivityService)
 
 // ResolveDriveActivityServiceOrError resolves a Drive Activity service, returning an MCP error result on failure.
-func ResolveDriveActivityServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *DriveActivityHandlerDeps) (DriveActivityService, *mcp.CallToolResult, bool) {
+func ResolveDriveActivityServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *DriveActivityHandlerDeps) (DriveActivityService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultDriveActivityHandlerDeps)
 }

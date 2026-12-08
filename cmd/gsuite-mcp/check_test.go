@@ -10,9 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/api/googleapi"
+
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
-	"google.golang.org/api/googleapi"
 )
 
 func TestDescribeTokenCheckError(t *testing.T) {

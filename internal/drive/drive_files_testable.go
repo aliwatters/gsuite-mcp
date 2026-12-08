@@ -9,23 +9,24 @@ import (
 	"log"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableDriveSearch searches files with query syntax.
-func TestableDriveSearch(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveSearch(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	query := common.ParseStringArg(request.GetArguments(), "query", "")
-	exactName := common.ParseStringArg(request.GetArguments(), "name", "")
-	searchParent := common.ParseStringArg(request.GetArguments(), "parent_id", "")
+	query := common.ParseStringArg(common.Args(request), "query", "")
+	exactName := common.ParseStringArg(common.Args(request), "name", "")
+	searchParent := common.ParseStringArg(common.Args(request), "parent_id", "")
 	if query == "" && exactName == "" && searchParent == "" {
-		return mcp.NewToolResultError("provide at least one of query, name, or parent_id"), nil
+		return common.NewToolResultError("provide at least one of query, name, or parent_id"), nil
 	}
 	if exactName != "" {
 		clause := fmt.Sprintf("name = '%s'", escapeDriveQueryValue(exactName))
@@ -45,13 +46,13 @@ func TestableDriveSearch(ctx context.Context, request mcp.CallToolRequest, deps 
 	}
 
 	// Apply friendly file_type filter if provided
-	fileType := common.ParseStringArg(request.GetArguments(), "file_type", "")
+	fileType := common.ParseStringArg(common.Args(request), "file_type", "")
 	if fileType != "" {
 		mimeType, ok := friendlyFileTypes[strings.ToLower(fileType)]
 		if !ok {
 			// Not a friendly name — treat as raw mimeType after validation
 			if !validMimeType.MatchString(fileType) && !strings.HasSuffix(fileType, "/") {
-				return mcp.NewToolResultError(fmt.Sprintf("invalid file_type %q: use a friendly name (doc, sheet, slides, pdf, folder, image, video, audio) or a valid MIME type", fileType)), nil
+				return common.NewToolResultError(fmt.Sprintf("invalid file_type %q: use a friendly name (doc, sheet, slides, pdf, folder, image, video, audio) or a valid MIME type", fileType)), nil
 			}
 			mimeType = fileType
 		}
@@ -63,9 +64,9 @@ func TestableDriveSearch(ctx context.Context, request mcp.CallToolRequest, deps 
 		}
 	}
 
-	maxResults := common.ParseMaxResults(request.GetArguments(), common.DriveSearchDefaultMaxResults, common.DriveSearchMaxResultsLimit)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	corpora := common.ParseStringArg(request.GetArguments(), "corpora", "allDrives")
+	maxResults := common.ParseMaxResults(common.Args(request), common.DriveSearchDefaultMaxResults, common.DriveSearchMaxResultsLimit)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	corpora := common.ParseStringArg(common.Args(request), "corpora", "allDrives")
 
 	resp, err := srv.ListFiles(ctx, &ListFilesOptions{
 		Query:     query,
@@ -75,7 +76,7 @@ func TestableDriveSearch(ctx context.Context, request mcp.CallToolRequest, deps 
 		Corpora:   corpora,
 	})
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	resolver := NewPathResolver(srv)
@@ -99,7 +100,7 @@ func TestableDriveSearch(ctx context.Context, request mcp.CallToolRequest, deps 
 }
 
 // TestableDriveGet gets file metadata.
-func TestableDriveGet(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveGet(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -112,7 +113,7 @@ func TestableDriveGet(ctx context.Context, request mcp.CallToolRequest, deps *Dr
 
 	file, err := srv.GetFile(ctx, fileID, DriveFileGetFields)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := formatFileFull(file)
@@ -125,7 +126,7 @@ func TestableDriveGet(ctx context.Context, request mcp.CallToolRequest, deps *Dr
 }
 
 // TestableDriveDownload downloads file content.
-func TestableDriveDownload(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveDownload(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -136,24 +137,24 @@ func TestableDriveDownload(ctx context.Context, request mcp.CallToolRequest, dep
 		return idErrResult, nil
 	}
 
-	outputPath := common.ParseStringArg(request.GetArguments(), "output_path", "")
+	outputPath := common.ParseStringArg(common.Args(request), "output_path", "")
 	var cleanedOutput string
 	if outputPath != "" {
 		var pathErr error
 		cleanedOutput, pathErr = validateNewOutputPath(outputPath)
 		if pathErr != nil {
-			return mcp.NewToolResultError(pathErr.Error()), nil
+			return common.NewToolResultError(pathErr.Error()), nil
 		}
 	}
 
 	file, err := srv.GetFile(ctx, fileID, DriveFileDownloadFields)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error getting file info: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error getting file info: %v", err)), nil
 	}
 
 	// Inline responses stay capped. output_path streams with no size cap.
 	if cleanedOutput == "" && file.Size > common.DriveMaxFileSize {
-		return mcp.NewToolResultError(fmt.Sprintf("File too large (%d bytes). Maximum supported size is %d bytes", file.Size, common.DriveMaxFileSize)), nil
+		return common.NewToolResultError(fmt.Sprintf("File too large (%d bytes). Maximum supported size is %d bytes", file.Size, common.DriveMaxFileSize)), nil
 	}
 
 	if cleanedOutput != "" {
@@ -165,7 +166,7 @@ func TestableDriveDownload(ctx context.Context, request mcp.CallToolRequest, dep
 
 		size, sum, streamErr := streamReaderToFile(body, cleanedOutput)
 		if streamErr != nil {
-			return mcp.NewToolResultError(streamErr.Error()), nil
+			return common.NewToolResultError(streamErr.Error()), nil
 		}
 		return finishStreamedDownload(file, exportMimeType, cleanedOutput, size, sum)
 	}
@@ -210,11 +211,11 @@ func resolveUploadBody(args map[string]any, required bool) (io.Reader, func(), *
 	filePath := common.ParseStringArg(args, "file_path", "")
 
 	if hasContent && filePath != "" {
-		return nil, noop, mcp.NewToolResultError("provide exactly one of content or file_path, not both")
+		return nil, noop, common.NewToolResultError("provide exactly one of content or file_path, not both")
 	}
 	if !hasContent && filePath == "" {
 		if required {
-			return nil, noop, mcp.NewToolResultError("exactly one of content or file_path is required")
+			return nil, noop, common.NewToolResultError("exactly one of content or file_path is required")
 		}
 		return nil, noop, nil
 	}
@@ -223,14 +224,14 @@ func resolveUploadBody(args map[string]any, required bool) (io.Reader, func(), *
 		f, _, err := openRegularFile(filePath)
 		if err != nil {
 			log.Printf("drive: upload source rejected: %v", err)
-			return nil, noop, mcp.NewToolResultError(err.Error())
+			return nil, noop, common.NewToolResultError(err.Error())
 		}
 		return f, func() { _ = f.Close() }, nil
 	}
 
 	// Reject obviously oversized content before decoding
 	if int64(len(contentStr)) > common.DriveMaxFileSize*2 {
-		return nil, noop, mcp.NewToolResultError(fmt.Sprintf("Content too large. Maximum supported size is %d bytes", common.DriveMaxFileSize))
+		return nil, noop, common.NewToolResultError(fmt.Sprintf("Content too large. Maximum supported size is %d bytes", common.DriveMaxFileSize))
 	}
 
 	var data []byte
@@ -238,13 +239,13 @@ func resolveUploadBody(args map[string]any, required bool) (io.Reader, func(), *
 		var err error
 		data, err = base64.StdEncoding.DecodeString(contentStr)
 		if err != nil {
-			return nil, noop, mcp.NewToolResultError(fmt.Sprintf("Invalid base64 content: %v", err))
+			return nil, noop, common.NewToolResultError(fmt.Sprintf("Invalid base64 content: %v", err))
 		}
 	} else {
 		data = []byte(contentStr)
 	}
 	if int64(len(data)) > common.DriveMaxFileSize {
-		return nil, noop, mcp.NewToolResultError(fmt.Sprintf("Content too large (%d bytes). Maximum supported size is %d bytes", len(data), common.DriveMaxFileSize))
+		return nil, noop, common.NewToolResultError(fmt.Sprintf("Content too large (%d bytes). Maximum supported size is %d bytes", len(data), common.DriveMaxFileSize))
 	}
 	return bytes.NewReader(data), noop, nil
 }
@@ -266,18 +267,18 @@ func formatUploadResult(f *drive.File) map[string]any {
 }
 
 // TestableDriveUpload uploads a new file from inline content or a local file path.
-func TestableDriveUpload(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveUpload(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	name, errResult := common.RequireStringArg(request.GetArguments(), "name")
+	name, errResult := common.RequireStringArg(common.Args(request), "name")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	body, closeBody, errResult := resolveUploadBody(request.GetArguments(), true)
+	body, closeBody, errResult := resolveUploadBody(common.Args(request), true)
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -287,15 +288,15 @@ func TestableDriveUpload(ctx context.Context, request mcp.CallToolRequest, deps 
 		Name: name,
 	}
 
-	if parentID := common.ParseStringArg(request.GetArguments(), "parent_id", ""); parentID != "" {
+	if parentID := common.ParseStringArg(common.Args(request), "parent_id", ""); parentID != "" {
 		file.Parents = []string{common.ExtractGoogleResourceID(parentID)}
 	}
 
-	if mimeType := common.ParseStringArg(request.GetArguments(), "mime_type", ""); mimeType != "" {
+	if mimeType := common.ParseStringArg(common.Args(request), "mime_type", ""); mimeType != "" {
 		file.MimeType = mimeType
 	}
 
-	if description := common.ParseStringArg(request.GetArguments(), "description", ""); description != "" {
+	if description := common.ParseStringArg(common.Args(request), "description", ""); description != "" {
 		file.Description = description
 	}
 
@@ -308,7 +309,7 @@ func TestableDriveUpload(ctx context.Context, request mcp.CallToolRequest, deps 
 }
 
 // TestableDriveUpdateFile replaces a file's body and/or renames it.
-func TestableDriveUpdateFile(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveUpdateFile(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -319,7 +320,7 @@ func TestableDriveUpdateFile(ctx context.Context, request mcp.CallToolRequest, d
 		return idErrResult, nil
 	}
 
-	args := request.GetArguments()
+	args := common.Args(request)
 	newName := common.ParseStringArg(args, "name", "")
 
 	body, closeBody, errResult := resolveUploadBody(args, false)
@@ -329,7 +330,7 @@ func TestableDriveUpdateFile(ctx context.Context, request mcp.CallToolRequest, d
 	defer closeBody()
 
 	if body == nil && newName == "" {
-		return mcp.NewToolResultError("nothing to update: provide name, content, or file_path"), nil
+		return common.NewToolResultError("nothing to update: provide name, content, or file_path"), nil
 	}
 
 	meta := &drive.File{Name: newName}
@@ -359,24 +360,24 @@ func TestableDriveUpdateFile(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableDriveList lists files in a folder.
-func TestableDriveList(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveList(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	folderID := common.ParseStringArg(request.GetArguments(), "folder_id", "root")
+	folderID := common.ParseStringArg(common.Args(request), "folder_id", "root")
 	if folderID != "root" {
 		folderID = common.ExtractGoogleResourceID(folderID)
 	}
 
 	query := fmt.Sprintf("'%s' in parents and trashed = false", escapeDriveQueryValue(folderID))
-	if exactName := common.ParseStringArg(request.GetArguments(), "name", ""); exactName != "" {
+	if exactName := common.ParseStringArg(common.Args(request), "name", ""); exactName != "" {
 		query += fmt.Sprintf(" and name = '%s'", escapeDriveQueryValue(exactName))
 	}
-	maxResults := common.ParseMaxResults(request.GetArguments(), common.DriveListDefaultMaxResults, common.DriveListMaxResultsLimit)
-	pageToken := common.ParseStringArg(request.GetArguments(), "page_token", "")
-	orderBy := common.ParseStringArg(request.GetArguments(), "order_by", "name")
+	maxResults := common.ParseMaxResults(common.Args(request), common.DriveListDefaultMaxResults, common.DriveListMaxResultsLimit)
+	pageToken := common.ParseStringArg(common.Args(request), "page_token", "")
+	orderBy := common.ParseStringArg(common.Args(request), "order_by", "name")
 
 	resp, err := srv.ListFiles(ctx, &ListFilesOptions{
 		Query:     query,
@@ -387,7 +388,7 @@ func TestableDriveList(ctx context.Context, request mcp.CallToolRequest, deps *D
 		Corpora:   "allDrives",
 	})
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	resolver := NewPathResolver(srv)
@@ -412,13 +413,13 @@ func TestableDriveList(ctx context.Context, request mcp.CallToolRequest, deps *D
 }
 
 // TestableDriveCreateFolder creates a new folder.
-func TestableDriveCreateFolder(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveCreateFolder(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	name, errResult := common.RequireStringArg(request.GetArguments(), "name")
+	name, errResult := common.RequireStringArg(common.Args(request), "name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -428,17 +429,17 @@ func TestableDriveCreateFolder(ctx context.Context, request mcp.CallToolRequest,
 		MimeType: "application/vnd.google-apps.folder",
 	}
 
-	if parentID := common.ParseStringArg(request.GetArguments(), "parent_id", ""); parentID != "" {
+	if parentID := common.ParseStringArg(common.Args(request), "parent_id", ""); parentID != "" {
 		folder.Parents = []string{common.ExtractGoogleResourceID(parentID)}
 	}
 
-	if description := common.ParseStringArg(request.GetArguments(), "description", ""); description != "" {
+	if description := common.ParseStringArg(common.Args(request), "description", ""); description != "" {
 		folder.Description = description
 	}
 
 	created, err := srv.CreateFile(ctx, folder, nil)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -453,7 +454,7 @@ func TestableDriveCreateFolder(ctx context.Context, request mcp.CallToolRequest,
 }
 
 // TestableDriveMove moves a file to a different folder.
-func TestableDriveMove(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveMove(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -464,7 +465,7 @@ func TestableDriveMove(ctx context.Context, request mcp.CallToolRequest, deps *D
 		return idErrResult, nil
 	}
 
-	newParentID, errResult := common.RequireStringArg(request.GetArguments(), "new_parent_id")
+	newParentID, errResult := common.RequireStringArg(common.Args(request), "new_parent_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -473,14 +474,14 @@ func TestableDriveMove(ctx context.Context, request mcp.CallToolRequest, deps *D
 	// Get current parents to remove
 	file, err := srv.GetFile(ctx, fileID, "id,parents")
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error getting file: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error getting file: %v", err)), nil
 	}
 
 	previousParents := strings.Join(file.Parents, ",")
 
 	updated, err := srv.MoveFile(ctx, fileID, newParentID, previousParents)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -496,7 +497,7 @@ func TestableDriveMove(ctx context.Context, request mcp.CallToolRequest, deps *D
 }
 
 // TestableDriveCopy copies a file.
-func TestableDriveCopy(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveCopy(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -509,17 +510,17 @@ func TestableDriveCopy(ctx context.Context, request mcp.CallToolRequest, deps *D
 
 	copyFile := &drive.File{}
 
-	if name := common.ParseStringArg(request.GetArguments(), "name", ""); name != "" {
+	if name := common.ParseStringArg(common.Args(request), "name", ""); name != "" {
 		copyFile.Name = name
 	}
 
-	if parentID := common.ParseStringArg(request.GetArguments(), "parent_id", ""); parentID != "" {
+	if parentID := common.ParseStringArg(common.Args(request), "parent_id", ""); parentID != "" {
 		copyFile.Parents = []string{common.ExtractGoogleResourceID(parentID)}
 	}
 
 	copied, err := srv.CopyFile(ctx, fileID, copyFile)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -536,7 +537,7 @@ func TestableDriveCopy(ctx context.Context, request mcp.CallToolRequest, deps *D
 }
 
 // TestableDriveTrash moves a file to trash.
-func TestableDriveTrash(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveTrash(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -549,7 +550,7 @@ func TestableDriveTrash(ctx context.Context, request mcp.CallToolRequest, deps *
 
 	updated, err := srv.UpdateFile(ctx, fileID, &drive.File{Trashed: true})
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -564,7 +565,7 @@ func TestableDriveTrash(ctx context.Context, request mcp.CallToolRequest, deps *
 }
 
 // TestableDriveDelete permanently deletes a file.
-func TestableDriveDelete(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveDelete(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -577,7 +578,7 @@ func TestableDriveDelete(ctx context.Context, request mcp.CallToolRequest, deps 
 
 	err := srv.DeleteFile(ctx, fileID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := map[string]any{

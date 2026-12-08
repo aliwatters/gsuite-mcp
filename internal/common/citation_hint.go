@@ -3,8 +3,9 @@ package common
 import (
 	"context"
 	"encoding/json"
+	"log"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // largeContentThreshold is the response size (bytes) above which we suggest indexing.
@@ -20,12 +21,12 @@ const citationHint = "This content is large. For reliable citation tracing, use 
 // Zero overhead when citation is disabled — the check is a single bool read.
 // Pass explicit appDeps to avoid reading from the global singleton; omit to fall
 // back to GetDeps() for backward compatibility.
-func WithLargeContentHint(handler func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error), appDeps ...*Deps) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func WithLargeContentHint(handler func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error), appDeps ...*Deps) func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	var injected *Deps
 	if len(appDeps) > 0 {
 		injected = appDeps[0]
 	}
-	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		result, err := handler(ctx, request)
 		if err != nil || result == nil || result.IsError {
 			return result, err
@@ -45,12 +46,7 @@ func WithLargeContentHint(handler func(context.Context, mcp.CallToolRequest) (*m
 			return result, nil
 		}
 
-		// Append hint as a separate text content block
-		result.Content = append(result.Content, mcp.TextContent{
-			Annotated: mcp.Annotated{},
-			Type:      "text",
-			Text:      citationHint,
-		})
+		result.Content = append(result.Content, &mcp.TextContent{Text: citationHint})
 
 		return result, nil
 	}
@@ -61,13 +57,17 @@ func resultContentSize(result *mcp.CallToolResult) int {
 	total := 0
 	for _, c := range result.Content {
 		switch v := c.(type) {
-		case mcp.TextContent:
-			total += len(v.Text)
-		default:
-			// For non-text content, marshal to estimate
-			if data, err := json.Marshal(v); err == nil {
-				total += len(data)
+		case *mcp.TextContent:
+			if v != nil {
+				total += len(v.Text)
 			}
+		default:
+			data, err := json.Marshal(v)
+			if err != nil {
+				log.Printf("estimate tool result size: %v", err)
+				continue
+			}
+			total += len(data)
 		}
 	}
 	return total

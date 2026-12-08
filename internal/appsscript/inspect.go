@@ -6,32 +6,33 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	scriptapi "google.golang.org/api/script/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableAppsScriptGetProject reads project metadata and file hashes.
-func TestableAppsScriptGetProject(ctx context.Context, request mcp.CallToolRequest, deps *AppsScriptHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableAppsScriptGetProject(ctx context.Context, request *mcp.CallToolRequest, deps *AppsScriptHandlerDeps) (*mcp.CallToolResult, error) {
 	account, errResult := explicitAccount(request)
 	if errResult != nil {
 		return errResult, nil
 	}
-	args := request.GetArguments()
+	args := common.Args(request)
 	scriptID, scriptSet, errResult := optionalString(args, "script_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 	if !scriptSet {
-		return mcp.NewToolResultError("script_id parameter is required"), nil
+		return common.NewToolResultError("script_id parameter is required"), nil
 	}
 	scriptID, err := validateScriptID(scriptID, true)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	includeSource, err := parseBool(args, "include_source", false)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	verified, srv, errResult := verifiedService(ctx, request, deps, account)
 	if errResult != nil {
@@ -65,26 +66,26 @@ func TestableAppsScriptGetProject(ctx context.Context, request mcp.CallToolReque
 }
 
 // TestableAppsScriptListExecutions lists script process records for one project.
-func TestableAppsScriptListExecutions(ctx context.Context, request mcp.CallToolRequest, deps *AppsScriptHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableAppsScriptListExecutions(ctx context.Context, request *mcp.CallToolRequest, deps *AppsScriptHandlerDeps) (*mcp.CallToolResult, error) {
 	account, errResult := explicitAccount(request)
 	if errResult != nil {
 		return errResult, nil
 	}
-	args := request.GetArguments()
+	args := common.Args(request)
 	scriptID, scriptSet, errResult := optionalString(args, "script_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 	if !scriptSet {
-		return mcp.NewToolResultError("script_id parameter is required"), nil
+		return common.NewToolResultError("script_id parameter is required"), nil
 	}
 	scriptID, err := validateScriptID(scriptID, true)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	pageSize, err := parsePageSize(args)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	pageToken, _, errResult := optionalString(args, "page_token")
 	if errResult != nil {
@@ -92,11 +93,11 @@ func TestableAppsScriptListExecutions(ctx context.Context, request mcp.CallToolR
 	}
 	processTypes, err := parseOptionalEnumList(args, "process_types", knownProcessTypes)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	statuses, err := parseOptionalEnumList(args, "statuses", knownProcessStatuses)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return common.NewToolResultError(err.Error()), nil
 	}
 	verified, srv, errResult := verifiedService(ctx, request, deps, account)
 	if errResult != nil {
@@ -113,7 +114,7 @@ func TestableAppsScriptListExecutions(ctx context.Context, request mcp.CallToolR
 	}
 	if listed == nil {
 		log.Printf("[appsscript] account=%q script_id=%q list executions returned an empty response", verified, scriptID)
-		return mcp.NewToolResultError(fmt.Sprintf("Apps Script list executions returned an empty response for script_id=%s", scriptID)), nil
+		return common.NewToolResultError(fmt.Sprintf("Apps Script list executions returned an empty response for script_id=%s", scriptID)), nil
 	}
 	records := make([]executionRecord, 0, len(listed.Processes))
 	for _, process := range listed.Processes {

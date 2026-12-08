@@ -2,13 +2,14 @@ package gmail
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // === Attachment tests ===
@@ -714,7 +715,7 @@ func TestGmailGetDraft_HeadersInvalidValueReturnsError(t *testing.T) {
 	if !result.IsError {
 		t.Fatal("expected error for invalid headers value")
 	}
-	errText := fmt.Sprintf("%v", result.Content)
+	errText := common.ResultText(result)
 	if !strings.Contains(errText, "rawish") {
 		t.Errorf("expected error to name the rejected value %q, got: %s", "rawish", errText)
 	}

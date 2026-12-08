@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/googleapi"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // uploadChunkSize is the resumable-upload chunk size. Files larger than one
@@ -62,11 +64,11 @@ func driveAPIErrorResult(op, fileName string, err error) *mcp.CallToolResult {
 		if len(reasons) > 0 {
 			reason = strings.Join(reasons, ",")
 		}
-		return mcp.NewToolResultError(fmt.Sprintf(
+		return common.NewToolResultError(fmt.Sprintf(
 			"Drive API error during %s of file %q: HTTP %d, reason: %s, message: %s (not retried)",
 			op, fileName, gerr.Code, reason, gerr.Message))
 	}
-	return mcp.NewToolResultError(fmt.Sprintf("Drive API error during %s of file %q: %v", op, fileName, err))
+	return common.NewToolResultError(fmt.Sprintf("Drive API error during %s of file %q: %v", op, fileName, err))
 }
 
 // escapeDriveQueryValue escapes a value for use inside a single-quoted Drive query string.

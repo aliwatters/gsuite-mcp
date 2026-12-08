@@ -13,9 +13,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // emailContentType is the default Content-Type header for plain text emails.
@@ -441,8 +442,8 @@ func writeWrappedBase64(w io.Writer, data []byte) error {
 // modifyMessageLabels is a generic helper for single-message label modification
 // operations (archive, star, mark read, spam, etc.). It extracts message_id from
 // the request, applies the specified label changes, and returns a standard result.
-func modifyMessageLabels(ctx context.Context, svc GmailService, request mcp.CallToolRequest, addLabels, removeLabels []string) (*mcp.CallToolResult, error) {
-	messageID, errResult := common.RequireStringArg(request.GetArguments(), "message_id")
+func modifyMessageLabels(ctx context.Context, svc GmailService, request *mcp.CallToolRequest, addLabels, removeLabels []string) (*mcp.CallToolResult, error) {
+	messageID, errResult := common.RequireStringArg(common.Args(request), "message_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -454,7 +455,7 @@ func modifyMessageLabels(ctx context.Context, svc GmailService, request mcp.Call
 
 	msg, err := svc.ModifyMessage(ctx, messageID, modifyRequest)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	return messageResult(msg)
@@ -463,10 +464,10 @@ func modifyMessageLabels(ctx context.Context, svc GmailService, request mcp.Call
 // batchModifyLabels is a generic helper for multi-message label modification
 // operations (batch archive, batch trash). It extracts message_ids from the
 // request, applies the specified label changes, and returns a standard result.
-func batchModifyLabels(ctx context.Context, svc GmailService, request mcp.CallToolRequest, addLabels, removeLabels []string, countKey string) (*mcp.CallToolResult, error) {
-	messageIDs := extractStringArray(request.GetArguments()["message_ids"])
+func batchModifyLabels(ctx context.Context, svc GmailService, request *mcp.CallToolRequest, addLabels, removeLabels []string, countKey string) (*mcp.CallToolResult, error) {
+	messageIDs := extractStringArray(common.Args(request)["message_ids"])
 	if len(messageIDs) == 0 {
-		return mcp.NewToolResultError("message_ids parameter is required"), nil
+		return common.NewToolResultError("message_ids parameter is required"), nil
 	}
 
 	batchRequest := &gmail.BatchModifyMessagesRequest{
@@ -477,7 +478,7 @@ func batchModifyLabels(ctx context.Context, svc GmailService, request mcp.CallTo
 
 	err := svc.BatchModifyMessages(ctx, batchRequest)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{

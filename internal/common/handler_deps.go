@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // ServiceFactory creates services of type S for a given email.
@@ -17,12 +17,12 @@ type ServiceFactory[S any] interface {
 // HandlerDeps contains dependencies for tool handlers, parameterized by service type.
 // This allows for dependency injection in tests.
 type HandlerDeps[S any] struct {
-	EmailResolver  func(request mcp.CallToolRequest) (string, error)
+	EmailResolver  func(request *mcp.CallToolRequest) (string, error)
 	ServiceFactory ServiceFactory[S]
 }
 
 // getServiceWithDeps resolves the email from the request and creates a service.
-func getServiceWithDeps[S any](ctx context.Context, request mcp.CallToolRequest, deps *HandlerDeps[S], defaultDeps *HandlerDeps[S]) (S, error) {
+func getServiceWithDeps[S any](ctx context.Context, request *mcp.CallToolRequest, deps *HandlerDeps[S], defaultDeps *HandlerDeps[S]) (S, error) {
 	if deps == nil {
 		deps = defaultDeps
 	}
@@ -40,10 +40,10 @@ func getServiceWithDeps[S any](ctx context.Context, request mcp.CallToolRequest,
 func MarshalToolResult(result any) (*mcp.CallToolResult, error) {
 	jsonData, err := json.Marshal(result)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Error encoding response: %v", err)), nil
+		return NewToolResultError(fmt.Sprintf("Error encoding response: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(string(jsonData)), nil
+	return NewToolResultText(string(jsonData)), nil
 }
 
 // ServiceConstructor creates a service S from a context and HTTP client.
@@ -93,11 +93,11 @@ func (f *explicitServiceFactory[S]) CreateService(ctx context.Context, email str
 // ResolveServiceOrError resolves a service from the request and deps, returning
 // an MCP error result if resolution fails. Returns (service, nil, true) on success
 // or (zero, errorResult, false) on failure.
-func ResolveServiceOrError[S any](ctx context.Context, request mcp.CallToolRequest, deps *HandlerDeps[S], defaultDeps *HandlerDeps[S]) (S, *mcp.CallToolResult, bool) {
+func ResolveServiceOrError[S any](ctx context.Context, request *mcp.CallToolRequest, deps *HandlerDeps[S], defaultDeps *HandlerDeps[S]) (S, *mcp.CallToolResult, bool) {
 	svc, err := getServiceWithDeps(ctx, request, deps, defaultDeps)
 	if err != nil {
 		var zero S
-		return zero, mcp.NewToolResultError(err.Error()), false
+		return zero, NewToolResultError(err.Error()), false
 	}
 	return svc, nil, true
 }
@@ -113,12 +113,12 @@ func (f *MockServiceFactory[S]) CreateService(ctx context.Context, email string)
 }
 
 // testableFunc is a handler function that accepts deps for dependency injection.
-type testableFunc[S any] func(ctx context.Context, request mcp.CallToolRequest, deps *HandlerDeps[S]) (*mcp.CallToolResult, error)
+type testableFunc[S any] func(ctx context.Context, request *mcp.CallToolRequest, deps *HandlerDeps[S]) (*mcp.CallToolResult, error)
 
 // WrapHandler wraps a testableFunc into a standard MCP handler by passing nil deps,
 // which causes the testable function to resolve production dependencies.
-func WrapHandler[S any](fn testableFunc[S]) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func WrapHandler[S any](fn testableFunc[S]) mcp.ToolHandler {
+	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return fn(ctx, request, nil)
 	}
 }
@@ -136,8 +136,8 @@ type TestFixtures[S any] struct {
 // NewTestFixtures creates test fixtures with a standard email resolver and mock service factory.
 func NewTestFixtures[S any](mockService S) *TestFixtures[S] {
 	defaultEmail := TestEmail
-	emailResolver := func(request mcp.CallToolRequest) (string, error) {
-		if accountParam, ok := request.GetArguments()["account"].(string); ok && accountParam != "" {
+	emailResolver := func(request *mcp.CallToolRequest) (string, error) {
+		if accountParam, ok := Args(request)["account"].(string); ok && accountParam != "" {
 			return accountParam, nil
 		}
 		return defaultEmail, nil

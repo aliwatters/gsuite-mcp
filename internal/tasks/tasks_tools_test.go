@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/tasks/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestTasksListTasklists(t *testing.T) {
@@ -39,8 +41,7 @@ func TestTasksListTasklists(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksListTasklists(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -60,7 +61,7 @@ func TestTasksListTasklists(t *testing.T) {
 
 			// Parse the response
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -110,8 +111,7 @@ func TestTasksList(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksList(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -130,7 +130,7 @@ func TestTasksList(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -168,8 +168,7 @@ func TestTasksGet(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksGet(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -188,7 +187,7 @@ func TestTasksGet(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -235,8 +234,7 @@ func TestTasksCreate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksCreate(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -255,7 +253,7 @@ func TestTasksCreate(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -300,8 +298,7 @@ func TestTasksUpdate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksUpdate(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -320,7 +317,7 @@ func TestTasksUpdate(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -358,8 +355,7 @@ func TestTasksComplete(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksComplete(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -378,7 +374,7 @@ func TestTasksComplete(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -419,8 +415,7 @@ func TestTasksDelete(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksDelete(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -439,7 +434,7 @@ func TestTasksDelete(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -556,8 +551,7 @@ func TestTasksCreateTasklist(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksCreateTasklist(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -576,7 +570,7 @@ func TestTasksCreateTasklist(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -635,8 +629,7 @@ func TestTasksUpdateTasklist(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksUpdateTasklist(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -655,7 +648,7 @@ func TestTasksUpdateTasklist(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -696,8 +689,7 @@ func TestTasksDeleteTasklist(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksDeleteTasklist(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -716,7 +708,7 @@ func TestTasksDeleteTasklist(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -776,8 +768,7 @@ func TestTasksMove(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksMove(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -796,7 +787,7 @@ func TestTasksMove(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -838,8 +829,7 @@ func TestTasksClearCompleted(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableTasksClearCompleted(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -858,7 +848,7 @@ func TestTasksClearCompleted(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}

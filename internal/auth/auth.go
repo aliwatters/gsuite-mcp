@@ -25,7 +25,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	chatapi "google.golang.org/api/chat/v1"
@@ -33,6 +32,8 @@ import (
 	meetapi "google.golang.org/api/meet/v2"
 	scriptapi "google.golang.org/api/script/v1"
 	searchconsole "google.golang.org/api/searchconsole/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 //go:embed templates/error.html

@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableDriveShare shares a file with users.
-func TestableDriveShare(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveShare(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -21,13 +22,13 @@ func TestableDriveShare(ctx context.Context, request mcp.CallToolRequest, deps *
 		return idErrResult, nil
 	}
 
-	email, errResult := common.RequireStringArg(request.GetArguments(), "email")
+	email, errResult := common.RequireStringArg(common.Args(request), "email")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	role := common.ParseStringArg(request.GetArguments(), "role", "reader")
-	permType := common.ParseStringArg(request.GetArguments(), "type", "user")
+	role := common.ParseStringArg(common.Args(request), "role", "reader")
+	permType := common.ParseStringArg(common.Args(request), "type", "user")
 
 	permission := &drive.Permission{
 		Type:         permType,
@@ -35,11 +36,11 @@ func TestableDriveShare(ctx context.Context, request mcp.CallToolRequest, deps *
 		EmailAddress: email,
 	}
 
-	sendNotification := common.ParseBoolArg(request.GetArguments(), "send_notification", true)
+	sendNotification := common.ParseBoolArg(common.Args(request), "send_notification", true)
 
 	created, err := srv.CreatePermission(ctx, fileID, permission, sendNotification)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -56,7 +57,7 @@ func TestableDriveShare(ctx context.Context, request mcp.CallToolRequest, deps *
 }
 
 // TestableDriveGetShareableLink gets a shareable link and sharing status for a file.
-func TestableDriveGetShareableLink(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveGetShareableLink(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -69,7 +70,7 @@ func TestableDriveGetShareableLink(ctx context.Context, request mcp.CallToolRequ
 
 	file, err := srv.GetFile(ctx, fileID, DriveShareableLinkFields)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -109,7 +110,7 @@ func TestableDriveGetShareableLink(ctx context.Context, request mcp.CallToolRequ
 }
 
 // TestableDriveGetPermissions gets file permissions.
-func TestableDriveGetPermissions(ctx context.Context, request mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDriveGetPermissions(ctx context.Context, request *mcp.CallToolRequest, deps *DriveHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDriveServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -122,7 +123,7 @@ func TestableDriveGetPermissions(ctx context.Context, request mcp.CallToolReques
 
 	resp, err := srv.ListPermissions(ctx, fileID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error: %v", err)), nil
 	}
 
 	permissions := make([]map[string]any, 0, len(resp.Permissions))

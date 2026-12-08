@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // gmailThreadFetchConcurrency bounds parallel users.threads.get calls.
@@ -26,8 +27,8 @@ type threadBatchError struct {
 }
 
 // TestableGmailGetThread retrieves a thread using the provided service.
-func TestableGmailGetThread(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	threadID, errResult := common.RequireStringArg(request.GetArguments(), "thread_id")
+func TestableGmailGetThread(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	threadID, errResult := common.RequireStringArg(common.Args(request), "thread_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -37,20 +38,20 @@ func TestableGmailGetThread(ctx context.Context, request mcp.CallToolRequest, de
 		return errResult, nil
 	}
 
-	format := common.ParseStringArg(request.GetArguments(), "format", "full")
+	format := common.ParseStringArg(common.Args(request), "format", "full")
 
-	headerMode, errResult := parseHeaderMode(request.GetArguments())
+	headerMode, errResult := parseHeaderMode(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
-	bodyFormat, errResult := parseBodyFormat(request.GetArguments())
+	bodyFormat, errResult := parseBodyFormat(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
 
 	thread, err := svc.GetThread(ctx, threadID, format)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	opts := FormatMessageOptions{BodyFormat: bodyFormat, HeaderMode: headerMode}
@@ -61,8 +62,8 @@ func TestableGmailGetThread(ctx context.Context, request mcp.CallToolRequest, de
 // Each successful item has the same shape as gmail_get_thread. Threads are
 // fetched concurrently and returned in first-seen request order. A per-thread
 // failure identifies its thread_id and does not discard threads that succeeded.
-func TestableGmailGetThreads(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	args := request.GetArguments()
+func TestableGmailGetThreads(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	args := common.Args(request)
 	threadIDs, errResult := parseThreadIDs(args)
 	if errResult != nil {
 		return errResult, nil
@@ -121,10 +122,10 @@ func TestableGmailGetThreads(ctx context.Context, request mcp.CallToolRequest, d
 func parseThreadIDs(args map[string]any) ([]string, *mcp.CallToolResult) {
 	raw, ok := args["thread_ids"].([]any)
 	if !ok || len(raw) == 0 {
-		return nil, mcp.NewToolResultError("thread_ids parameter is required (array of thread IDs)")
+		return nil, common.NewToolResultError("thread_ids parameter is required (array of thread IDs)")
 	}
 	if len(raw) > common.GmailMaxBatchMessages {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("maximum %d threads per request", common.GmailMaxBatchMessages))
+		return nil, common.NewToolResultError(fmt.Sprintf("maximum %d threads per request", common.GmailMaxBatchMessages))
 	}
 
 	seen := make(map[string]struct{}, len(raw))
@@ -132,11 +133,11 @@ func parseThreadIDs(args map[string]any) ([]string, *mcp.CallToolResult) {
 	for i, item := range raw {
 		id, ok := item.(string)
 		if !ok {
-			return nil, mcp.NewToolResultError(fmt.Sprintf("thread_ids[%d] must be a string, got %T", i, item))
+			return nil, common.NewToolResultError(fmt.Sprintf("thread_ids[%d] must be a string, got %T", i, item))
 		}
 		id = strings.TrimSpace(id)
 		if id == "" {
-			return nil, mcp.NewToolResultError(fmt.Sprintf("thread_ids[%d] must not be blank", i))
+			return nil, common.NewToolResultError(fmt.Sprintf("thread_ids[%d] must not be blank", i))
 		}
 		if _, dup := seen[id]; dup {
 			continue
@@ -157,7 +158,7 @@ func parseThreadFormat(args map[string]any) (string, *mcp.CallToolResult) {
 	}
 	format, ok := raw.(string)
 	if !ok {
-		return "", mcp.NewToolResultError(fmt.Sprintf("format: expected a string (%q, %q, or %q), got %T", "full", "metadata", "minimal", raw))
+		return "", common.NewToolResultError(fmt.Sprintf("format: expected a string (%q, %q, or %q), got %T", "full", "metadata", "minimal", raw))
 	}
 	switch format {
 	case "", "full":
@@ -165,7 +166,7 @@ func parseThreadFormat(args map[string]any) (string, *mcp.CallToolResult) {
 	case "metadata", "minimal":
 		return format, nil
 	default:
-		return "", mcp.NewToolResultError(fmt.Sprintf("format: unsupported value %q (expected %q, %q, or %q)", format, "full", "metadata", "minimal"))
+		return "", common.NewToolResultError(fmt.Sprintf("format: unsupported value %q (expected %q, %q, or %q)", format, "full", "metadata", "minimal"))
 	}
 }
 
@@ -216,8 +217,8 @@ func fetchThreadsBounded(ctx context.Context, svc GmailService, ids []string, fo
 }
 
 // TestableGmailThreadArchive archives all messages in a thread (removes INBOX label).
-func TestableGmailThreadArchive(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	threadID, errResult := common.RequireStringArg(request.GetArguments(), "thread_id")
+func TestableGmailThreadArchive(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	threadID, errResult := common.RequireStringArg(common.Args(request), "thread_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -233,15 +234,15 @@ func TestableGmailThreadArchive(ctx context.Context, request mcp.CallToolRequest
 
 	thread, err := svc.ModifyThread(ctx, threadID, modifyRequest)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	return threadResult(thread)
 }
 
 // TestableGmailThreadTrash moves an entire thread to trash.
-func TestableGmailThreadTrash(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	threadID, errResult := common.RequireStringArg(request.GetArguments(), "thread_id")
+func TestableGmailThreadTrash(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	threadID, errResult := common.RequireStringArg(common.Args(request), "thread_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -253,15 +254,15 @@ func TestableGmailThreadTrash(ctx context.Context, request mcp.CallToolRequest, 
 
 	thread, err := svc.TrashThread(ctx, threadID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	return threadResult(thread)
 }
 
 // TestableGmailThreadUntrash restores an entire thread from trash.
-func TestableGmailThreadUntrash(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	threadID, errResult := common.RequireStringArg(request.GetArguments(), "thread_id")
+func TestableGmailThreadUntrash(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	threadID, errResult := common.RequireStringArg(common.Args(request), "thread_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -273,7 +274,7 @@ func TestableGmailThreadUntrash(ctx context.Context, request mcp.CallToolRequest
 
 	thread, err := svc.UntrashThread(ctx, threadID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	return threadResult(thread)

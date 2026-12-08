@@ -1,9 +1,9 @@
 package citation
 
 import (
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
 
 // experimentalPrefix is prepended to all citation tool descriptions to clearly mark
@@ -12,81 +12,81 @@ const experimentalPrefix = "[EXPERIMENTAL] "
 
 // RegisterTools registers all citation tools with the MCP server.
 // Tool descriptions are kept concise to minimize token usage per tool listing.
-func RegisterTools(s *server.MCPServer) {
-	s.AddTool(mcp.NewTool("citation_create_index",
-		mcp.WithDescription(experimentalPrefix+"Create a citation index Sheet in a Drive folder for document tracing."),
-		mcp.WithString("name", mcp.Required(), mcp.Description("Index name")),
-		mcp.WithString("folder_id", mcp.Description("Drive folder ID for source docs")),
+func RegisterTools(s *mcp.Server) {
+	s.AddTool(common.NewTool("citation_create_index",
+		common.WithDescription(experimentalPrefix+"Create a citation index Sheet in a Drive folder for document tracing."),
+		common.WithString("name", common.Required(), common.Description("Index name")),
+		common.WithString("folder_id", common.Description("Drive folder ID for source docs")),
 		common.WithAccountParam(),
-	), HandleCitationCreateIndex)
+	), common.Guard(HandleCitationCreateIndex))
 
-	s.AddTool(mcp.NewTool("citation_add_documents",
-		mcp.WithDescription(experimentalPrefix+"Extract and chunk documents into a citation index."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
-		mcp.WithString("file_ids", mcp.Required(), mcp.Description("Comma-separated Drive file IDs")),
+	s.AddTool(common.NewTool("citation_add_documents",
+		common.WithDescription(experimentalPrefix+"Extract and chunk documents into a citation index."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
+		common.WithString("file_ids", common.Required(), common.Description("Comma-separated Drive file IDs")),
 		common.WithAccountParam(),
-	), HandleCitationAddDocuments)
+	), common.Guard(HandleCitationAddDocuments))
 
-	s.AddTool(mcp.NewTool("citation_save_concepts",
-		mcp.WithDescription(experimentalPrefix+"Save extracted concepts for chunks (from LLM analysis)."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
-		mcp.WithString("mappings", mcp.Required(), mcp.Description("JSON: [{concept, chunk_ids}]")),
+	s.AddTool(common.NewTool("citation_save_concepts",
+		common.WithDescription(experimentalPrefix+"Save extracted concepts for chunks (from LLM analysis)."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
+		common.WithString("mappings", common.Required(), common.Description("JSON: [{concept, chunk_ids}]")),
 		common.WithAccountParam(),
-	), HandleCitationSaveConcepts)
+	), common.Guard(HandleCitationSaveConcepts))
 
-	s.AddTool(mcp.NewTool("citation_save_summary",
-		mcp.WithDescription(experimentalPrefix+"Save a hierarchical summary (level 0=chunk, 1=doc, 2=corpus)."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
-		mcp.WithNumber("level", mcp.Required(), mcp.Description("0=chunk, 1=doc, 2=corpus")),
-		mcp.WithString("parent_id", mcp.Required(), mcp.Description("Chunk/file/index ID being summarized")),
-		mcp.WithString("summary", mcp.Required(), mcp.Description("Summary text")),
+	s.AddTool(common.NewTool("citation_save_summary",
+		common.WithDescription(experimentalPrefix+"Save a hierarchical summary (level 0=chunk, 1=doc, 2=corpus)."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
+		common.WithNumber("level", common.Required(), common.Description("0=chunk, 1=doc, 2=corpus")),
+		common.WithString("parent_id", common.Required(), common.Description("Chunk/file/index ID being summarized")),
+		common.WithString("summary", common.Required(), common.Description("Summary text")),
 		common.WithAccountParam(),
-	), HandleCitationSaveSummary)
+	), common.Guard(HandleCitationSaveSummary))
 
-	s.AddTool(mcp.NewTool("citation_list_indexes",
-		mcp.WithDescription(experimentalPrefix+"List configured citation indexes."),
+	s.AddTool(common.NewTool("citation_list_indexes",
+		common.WithDescription(experimentalPrefix+"List configured citation indexes."),
 		common.WithAccountParam(),
-	), HandleCitationListIndexes)
+	), common.Guard(HandleCitationListIndexes))
 
-	s.AddTool(mcp.NewTool("citation_get_overview",
-		mcp.WithDescription(experimentalPrefix+"Get index summary: doc count, concepts, corpus summary."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
+	s.AddTool(common.NewTool("citation_get_overview",
+		common.WithDescription(experimentalPrefix+"Get index summary: doc count, concepts, corpus summary."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
 		common.WithAccountParam(),
-	), HandleCitationGetOverview)
+	), common.Guard(HandleCitationGetOverview))
 
-	s.AddTool(mcp.NewTool("citation_lookup",
-		mcp.WithDescription(experimentalPrefix+"Search chunks by keyword (FTS5). Returns snippets, not full text."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
-		mcp.WithString("query", mcp.Required(), mcp.Description("Search query")),
-		mcp.WithNumber("limit", mcp.Description("Max results (default 10)")),
+	s.AddTool(common.NewTool("citation_lookup",
+		common.WithDescription(experimentalPrefix+"Search chunks by keyword (FTS5). Returns snippets, not full text."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
+		common.WithString("query", common.Required(), common.Description("Search query")),
+		common.WithNumber("limit", common.Description("Max results (default 10)")),
 		common.WithAccountParam(),
-	), HandleCitationLookup)
+	), common.Guard(HandleCitationLookup))
 
-	s.AddTool(mcp.NewTool("citation_get_chunks",
-		mcp.WithDescription(experimentalPrefix+"Get full chunk text + location by IDs."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
-		mcp.WithString("chunk_ids", mcp.Required(), mcp.Description("Comma-separated chunk IDs")),
+	s.AddTool(common.NewTool("citation_get_chunks",
+		common.WithDescription(experimentalPrefix+"Get full chunk text + location by IDs."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
+		common.WithString("chunk_ids", common.Required(), common.Description("Comma-separated chunk IDs")),
 		common.WithAccountParam(),
-	), HandleCitationGetChunks)
+	), common.Guard(HandleCitationGetChunks))
 
-	s.AddTool(mcp.NewTool("citation_verify_claim",
-		mcp.WithDescription(experimentalPrefix+"Find chunks supporting a claim. Returns candidates with citations."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
-		mcp.WithString("claim", mcp.Required(), mcp.Description("Claim text to verify")),
-		mcp.WithNumber("limit", mcp.Description("Max candidates (default 5)")),
+	s.AddTool(common.NewTool("citation_verify_claim",
+		common.WithDescription(experimentalPrefix+"Find chunks supporting a claim. Returns candidates with citations."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
+		common.WithString("claim", common.Required(), common.Description("Claim text to verify")),
+		common.WithNumber("limit", common.Description("Max candidates (default 5)")),
 		common.WithAccountParam(),
-	), HandleCitationVerifyClaim)
+	), common.Guard(HandleCitationVerifyClaim))
 
-	s.AddTool(mcp.NewTool("citation_format_citation",
-		mcp.WithDescription(experimentalPrefix+"Format a chunk as a human-readable citation string."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
-		mcp.WithString("chunk_id", mcp.Required(), mcp.Description("Chunk ID")),
+	s.AddTool(common.NewTool("citation_format_citation",
+		common.WithDescription(experimentalPrefix+"Format a chunk as a human-readable citation string."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
+		common.WithString("chunk_id", common.Required(), common.Description("Chunk ID")),
 		common.WithAccountParam(),
-	), HandleCitationFormatCitation)
+	), common.Guard(HandleCitationFormatCitation))
 
-	s.AddTool(mcp.NewTool("citation_refresh",
-		mcp.WithDescription(experimentalPrefix+"Refresh index: detect updated/removed/renamed files and re-index."),
-		mcp.WithString("index_id", mcp.Required(), mcp.Description("Index name")),
+	s.AddTool(common.NewTool("citation_refresh",
+		common.WithDescription(experimentalPrefix+"Refresh index: detect updated/removed/renamed files and re-index."),
+		common.WithString("index_id", common.Required(), common.Description("Index name")),
 		common.WithAccountParam(),
-	), HandleCitationRefresh)
+	), common.Guard(HandleCitationRefresh))
 }

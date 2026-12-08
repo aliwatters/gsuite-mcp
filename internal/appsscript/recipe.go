@@ -7,8 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/docs/recipes"
 	scriptapi "google.golang.org/api/script/v1"
+
+	"github.com/aliwatters/gsuite-mcp/docs/recipes"
 )
 
 const (

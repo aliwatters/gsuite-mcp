@@ -9,9 +9,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/appsscript"
-	"github.com/aliwatters/gsuite-mcp/internal/auth"
-	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"google.golang.org/api/calendar/v3"
 	chatapi "google.golang.org/api/chat/v1"
 	"google.golang.org/api/docs/v1"
@@ -26,6 +23,10 @@ import (
 	searchconsole "google.golang.org/api/searchconsole/v1"
 	"google.golang.org/api/sheets/v4"
 	"google.golang.org/api/tasks/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/appsscript"
+	"github.com/aliwatters/gsuite-mcp/internal/auth"
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 // checkExitCode defines exit code semantics for the check command.

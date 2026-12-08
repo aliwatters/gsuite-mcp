@@ -4,17 +4,18 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // extractRequiredMessageIDs extracts and validates the message_ids parameter from the request.
 // Returns the raw slice for early validation and the parsed string IDs.
-func extractRequiredMessageIDs(request mcp.CallToolRequest) ([]string, *mcp.CallToolResult) {
-	messageIDsRaw, ok := request.GetArguments()["message_ids"].([]any)
+func extractRequiredMessageIDs(request *mcp.CallToolRequest) ([]string, *mcp.CallToolResult) {
+	messageIDsRaw, ok := common.Args(request)["message_ids"].([]any)
 	if !ok || len(messageIDsRaw) == 0 {
-		return nil, mcp.NewToolResultError("message_ids parameter is required (array)")
+		return nil, common.NewToolResultError("message_ids parameter is required (array)")
 	}
 
 	var ids []string
@@ -27,7 +28,7 @@ func extractRequiredMessageIDs(request mcp.CallToolRequest) ([]string, *mcp.Call
 }
 
 // TestableGmailListLabels lists all labels.
-func TestableGmailListLabels(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailListLabels(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -35,7 +36,7 @@ func TestableGmailListLabels(ctx context.Context, request mcp.CallToolRequest, d
 
 	resp, err := svc.ListLabels(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	type labelInfo struct {
@@ -82,8 +83,8 @@ func TestableGmailListLabels(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableGmailCreateLabel creates a new label.
-func TestableGmailCreateLabel(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	name, errResult := common.RequireStringArg(request.GetArguments(), "name")
+func TestableGmailCreateLabel(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	name, errResult := common.RequireStringArg(common.Args(request), "name")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -97,16 +98,16 @@ func TestableGmailCreateLabel(ctx context.Context, request mcp.CallToolRequest, 
 		Name: name,
 	}
 
-	if vis := common.ParseStringArg(request.GetArguments(), "label_list_visibility", ""); vis != "" {
+	if vis := common.ParseStringArg(common.Args(request), "label_list_visibility", ""); vis != "" {
 		label.LabelListVisibility = vis
 	}
-	if vis := common.ParseStringArg(request.GetArguments(), "message_list_visibility", ""); vis != "" {
+	if vis := common.ParseStringArg(common.Args(request), "message_list_visibility", ""); vis != "" {
 		label.MessageListVisibility = vis
 	}
 
 	created, err := svc.CreateLabel(ctx, label)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -119,8 +120,8 @@ func TestableGmailCreateLabel(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableGmailDeleteLabel deletes a label.
-func TestableGmailDeleteLabel(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	labelID, errResult := common.RequireStringArg(request.GetArguments(), "label_id")
+func TestableGmailDeleteLabel(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	labelID, errResult := common.RequireStringArg(common.Args(request), "label_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -132,7 +133,7 @@ func TestableGmailDeleteLabel(ctx context.Context, request mcp.CallToolRequest, 
 
 	err := svc.DeleteLabel(ctx, labelID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -144,8 +145,8 @@ func TestableGmailDeleteLabel(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableGmailUpdateLabel updates a label.
-func TestableGmailUpdateLabel(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	labelID, errResult := common.RequireStringArg(request.GetArguments(), "label_id")
+func TestableGmailUpdateLabel(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	labelID, errResult := common.RequireStringArg(common.Args(request), "label_id")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -159,19 +160,19 @@ func TestableGmailUpdateLabel(ctx context.Context, request mcp.CallToolRequest, 
 		Id: labelID,
 	}
 
-	if name := common.ParseStringArg(request.GetArguments(), "name", ""); name != "" {
+	if name := common.ParseStringArg(common.Args(request), "name", ""); name != "" {
 		label.Name = name
 	}
-	if vis := common.ParseStringArg(request.GetArguments(), "label_list_visibility", ""); vis != "" {
+	if vis := common.ParseStringArg(common.Args(request), "label_list_visibility", ""); vis != "" {
 		label.LabelListVisibility = vis
 	}
-	if vis := common.ParseStringArg(request.GetArguments(), "message_list_visibility", ""); vis != "" {
+	if vis := common.ParseStringArg(common.Args(request), "message_list_visibility", ""); vis != "" {
 		label.MessageListVisibility = vis
 	}
 
 	updated, err := svc.UpdateLabel(ctx, labelID, label)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -184,12 +185,12 @@ func TestableGmailUpdateLabel(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableGmailModifyMessage modifies labels on a message.
-func TestableGmailModifyMessage(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	if _, errResult := common.RequireStringArg(request.GetArguments(), "message_id"); errResult != nil {
+func TestableGmailModifyMessage(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	if _, errResult := common.RequireStringArg(common.Args(request), "message_id"); errResult != nil {
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
+	addLabels, removeLabels := extractAddRemoveLabels(common.Args(request))
 	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
 		return errResult, nil
 	}
@@ -203,13 +204,13 @@ func TestableGmailModifyMessage(ctx context.Context, request mcp.CallToolRequest
 }
 
 // TestableGmailModifyThread modifies labels on a thread.
-func TestableGmailModifyThread(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
-	threadID, errResult := common.RequireStringArg(request.GetArguments(), "thread_id")
+func TestableGmailModifyThread(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	threadID, errResult := common.RequireStringArg(common.Args(request), "thread_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
+	addLabels, removeLabels := extractAddRemoveLabels(common.Args(request))
 	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
 		return errResult, nil
 	}
@@ -226,20 +227,20 @@ func TestableGmailModifyThread(ctx context.Context, request mcp.CallToolRequest,
 
 	thread, err := svc.ModifyThread(ctx, threadID, modifyRequest)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	return threadResult(thread)
 }
 
 // TestableGmailBatchModify modifies labels on multiple messages.
-func TestableGmailBatchModify(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailBatchModify(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	ids, errResult := extractRequiredMessageIDs(request)
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(request.GetArguments())
+	addLabels, removeLabels := extractAddRemoveLabels(common.Args(request))
 	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
 		return errResult, nil
 	}
@@ -257,7 +258,7 @@ func TestableGmailBatchModify(ctx context.Context, request mcp.CallToolRequest, 
 
 	err := svc.BatchModifyMessages(ctx, req)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -269,7 +270,7 @@ func TestableGmailBatchModify(ctx context.Context, request mcp.CallToolRequest, 
 }
 
 // TestableGmailBatchTrash moves multiple messages to trash.
-func TestableGmailBatchTrash(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailBatchTrash(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	ids, errResult := extractRequiredMessageIDs(request)
 	if errResult != nil {
 		return errResult, nil
@@ -287,7 +288,7 @@ func TestableGmailBatchTrash(ctx context.Context, request mcp.CallToolRequest, d
 
 	err := svc.BatchModifyMessages(ctx, req)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -301,7 +302,7 @@ func TestableGmailBatchTrash(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableGmailBatchArchive archives multiple messages.
-func TestableGmailBatchArchive(ctx context.Context, request mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableGmailBatchArchive(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
 	ids, errResult := extractRequiredMessageIDs(request)
 	if errResult != nil {
 		return errResult, nil
@@ -319,7 +320,7 @@ func TestableGmailBatchArchive(ctx context.Context, request mcp.CallToolRequest,
 
 	err := svc.BatchModifyMessages(ctx, req)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Gmail API error: %v", err)), nil
 	}
 
 	result := map[string]any{

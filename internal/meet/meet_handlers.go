@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	meet "google.golang.org/api/meet/v2"
 	"google.golang.org/api/option"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -32,6 +33,6 @@ func InitDefaultMeetHandlerDeps(appDeps *common.Deps) {
 var DefaultMeetHandlerDeps = common.NewDefaultHandlerDeps(NewMeetService)
 
 // ResolveMeetServiceOrError resolves a Meet service, returning an MCP error result on failure.
-func ResolveMeetServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *MeetHandlerDeps) (MeetService, *mcp.CallToolResult, bool) {
+func ResolveMeetServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *MeetHandlerDeps) (MeetService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultMeetHandlerDeps)
 }

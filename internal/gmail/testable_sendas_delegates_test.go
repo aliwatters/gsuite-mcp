@@ -6,11 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/auth"
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/googleapi"
+
+	"github.com/aliwatters/gsuite-mcp/internal/auth"
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // getTextResult extracts the text from a tool result for error messages.
@@ -18,7 +19,7 @@ func getTextResult(result *mcp.CallToolResult) string {
 	if len(result.Content) == 0 {
 		return ""
 	}
-	tc, ok := result.Content[0].(mcp.TextContent)
+	tc, ok := result.Content[0].(*mcp.TextContent)
 	if !ok {
 		return ""
 	}
@@ -209,7 +210,7 @@ func TestSendAsInsufficientScopeError(t *testing.T) {
 		name  string
 		scope string
 		args  map[string]any
-		call  func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+		call  func(context.Context, *mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
 	}{
 		{
 			name:  "create",

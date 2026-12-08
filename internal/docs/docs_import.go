@@ -6,29 +6,30 @@ import (
 	"html"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // TestableDocsImportToGoogleDoc creates a new Google Doc from provided content.
 // Uses the Drive API to upload content with conversion to Google Docs format.
-func TestableDocsImportToGoogleDoc(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsImportToGoogleDoc(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
 	}
 
-	title, errResult := common.RequireStringArg(request.GetArguments(), "title")
+	title, errResult := common.RequireStringArg(common.Args(request), "title")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	content, errResult := common.RequireStringArg(request.GetArguments(), "content")
+	content, errResult := common.RequireStringArg(common.Args(request), "content")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	contentType := common.ParseStringArg(request.GetArguments(), "content_type", "text/plain")
+	contentType := common.ParseStringArg(common.Args(request), "content_type", "text/plain")
 
 	// Validate content type
 	validTypes := map[string]bool{
@@ -37,7 +38,7 @@ func TestableDocsImportToGoogleDoc(ctx context.Context, request mcp.CallToolRequ
 		"text/markdown": true,
 	}
 	if !validTypes[contentType] {
-		return mcp.NewToolResultError(fmt.Sprintf(
+		return common.NewToolResultError(fmt.Sprintf(
 			"Invalid content_type '%s'. Supported: text/plain, text/html, text/markdown", contentType)), nil
 	}
 
@@ -48,7 +49,7 @@ func TestableDocsImportToGoogleDoc(ctx context.Context, request mcp.CallToolRequ
 	}
 
 	parentID := ""
-	if pid := common.ParseStringArg(request.GetArguments(), "parent_id", ""); pid != "" {
+	if pid := common.ParseStringArg(common.Args(request), "parent_id", ""); pid != "" {
 		parentID = common.ExtractGoogleResourceID(pid)
 	}
 
@@ -60,7 +61,7 @@ func TestableDocsImportToGoogleDoc(ctx context.Context, request mcp.CallToolRequ
 
 	created, err := srv.ImportDocument(ctx, title, []byte(uploadContent), uploadMimeType, parentID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Drive API error creating document: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Drive API error creating document: %v", err)), nil
 	}
 
 	docURL := fmt.Sprintf(docsEditURLFormat, created.Id)

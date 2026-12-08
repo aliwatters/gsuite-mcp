@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
 	searchconsole "google.golang.org/api/searchconsole/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 const gmailModifyScope = "https://www.googleapis.com/auth/gmail.modify"

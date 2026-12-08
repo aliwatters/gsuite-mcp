@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"golang.org/x/oauth2"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 // assertNoTempLeftovers fails the test if any atomic-write temp file remains in dir.

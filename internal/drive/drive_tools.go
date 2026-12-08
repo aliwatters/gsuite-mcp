@@ -3,8 +3,9 @@ package drive
 import (
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Drive API field constants for optimized responses.

@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // textMatch represents a match found in the document with real Google Docs indexes.
@@ -120,7 +121,7 @@ func findInParagraph(para *docs.Paragraph, findText string, matchCase bool, matc
 
 // TestableDocsFormatByFind finds text in a document and applies formatting to all matches.
 // This avoids the need to manually calculate Google Docs internal character indexes.
-func TestableDocsFormatByFind(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsFormatByFind(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -131,37 +132,37 @@ func TestableDocsFormatByFind(ctx context.Context, request mcp.CallToolRequest, 
 		return errResult, nil
 	}
 
-	findText, errResult := common.RequireStringArg(request.GetArguments(), "find_text")
+	findText, errResult := common.RequireStringArg(common.Args(request), "find_text")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	matchCase := common.ParseBoolArg(request.GetArguments(), "match_case", true)
-	matchAll := common.ParseBoolArg(request.GetArguments(), "match_all", true)
+	matchCase := common.ParseBoolArg(common.Args(request), "match_case", true)
+	matchAll := common.ParseBoolArg(common.Args(request), "match_all", true)
 
 	// Validate and collect formatting fields
-	fields, validationErr := collectFields(request.GetArguments(), textFormatFields)
+	fields, validationErr := collectFields(common.Args(request), textFormatFields)
 	if validationErr != nil {
 		return validationErr, nil
 	}
 	if len(fields) == 0 {
-		return mcp.NewToolResultError("at least one formatting option must be specified"), nil
+		return common.NewToolResultError("at least one formatting option must be specified"), nil
 	}
 
 	// Get the document to find real indexes
 	doc, err := srv.GetDocument(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error getting document: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error getting document: %v", err)), nil
 	}
 
 	// Find all occurrences with real indexes
 	occurrences := findTextOccurrences(doc, findText, matchCase, matchAll)
 	if len(occurrences) == 0 {
-		return mcp.NewToolResultError(fmt.Sprintf("text %q not found in document", findText)), nil
+		return common.NewToolResultError(fmt.Sprintf("text %q not found in document", findText)), nil
 	}
 
 	// Build formatting requests for each match
-	textStyle := buildTextStyle(request.GetArguments())
+	textStyle := buildTextStyle(common.Args(request))
 	fieldMask := strings.Join(fields, ",")
 
 	var requests []*docs.Request
@@ -180,7 +181,7 @@ func TestableDocsFormatByFind(ctx context.Context, request mcp.CallToolRequest, 
 
 	_, err = srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{

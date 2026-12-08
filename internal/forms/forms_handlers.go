@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/forms/v1"
 	"google.golang.org/api/option"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -32,6 +33,6 @@ func InitDefaultFormsHandlerDeps(appDeps *common.Deps) {
 var DefaultFormsHandlerDeps = common.NewDefaultHandlerDeps(NewFormsService)
 
 // ResolveFormsServiceOrError resolves a Forms service, returning an MCP error result on failure.
-func ResolveFormsServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *FormsHandlerDeps) (FormsService, *mcp.CallToolResult, bool) {
+func ResolveFormsServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *FormsHandlerDeps) (FormsService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultFormsHandlerDeps)
 }

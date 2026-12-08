@@ -4,8 +4,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/people/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Resource name prefix constants.

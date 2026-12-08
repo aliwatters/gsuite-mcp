@@ -6,8 +6,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // FilteredDriveService wraps a DriveService and enforces drive access restrictions.

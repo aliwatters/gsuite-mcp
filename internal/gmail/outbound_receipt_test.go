@@ -7,9 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func assertAcceptedReceipt(t *testing.T, response map[string]any, account, operation string) {
@@ -110,7 +111,7 @@ func TestOutboundProvenanceUsesServiceAccount(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			lookups := 0
 			deps := &GmailHandlerDeps{
-				EmailResolver: func(mcp.CallToolRequest) (string, error) {
+				EmailResolver: func(*mcp.CallToolRequest) (string, error) {
 					lookups++
 					if lookups == 1 {
 						return "work@example.com", nil
@@ -407,7 +408,7 @@ func TestOutboundReceipt_SendDraftFailureIsLogged(t *testing.T) {
 	storedFromDraft(mock, "draft1", "thread1", "support@example.com")
 	mock.Drafts["draft1"].Message.Snippet = "DRAFT-BODY-SECRET"
 	deps := &GmailHandlerDeps{
-		EmailResolver: func(mcp.CallToolRequest) (string, error) { return common.TestEmail, nil },
+		EmailResolver: func(*mcp.CallToolRequest) (string, error) { return common.TestEmail, nil },
 		ServiceFactory: &common.MockServiceFactory[GmailService]{
 			MockService: sendDraftFailingService{mock},
 		},

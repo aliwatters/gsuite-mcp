@@ -3,8 +3,9 @@ package tasks
 import (
 	"context"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/tasks/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Test fixture constants for task IDs, task list IDs, and dates.

@@ -5,8 +5,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/drive/v3"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // DriveTestFixtures provides pre-configured test data for Drive tests.

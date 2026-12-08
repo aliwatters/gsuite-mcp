@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/option"
 	"google.golang.org/api/sheets/v4"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Type alias using generic types from common package.
@@ -34,6 +35,6 @@ func InitDefaultSheetsHandlerDeps(appDeps *common.Deps) {
 var DefaultSheetsHandlerDeps = common.NewDefaultHandlerDeps(NewSheetsService)
 
 // ResolveSheetsServiceOrError resolves a Sheets service, returning an MCP error result on failure.
-func ResolveSheetsServiceOrError(ctx context.Context, request mcp.CallToolRequest, deps *SheetsHandlerDeps) (SheetsService, *mcp.CallToolResult, bool) {
+func ResolveSheetsServiceOrError(ctx context.Context, request *mcp.CallToolRequest, deps *SheetsHandlerDeps) (SheetsService, *mcp.CallToolResult, bool) {
 	return common.ResolveServiceOrError(ctx, request, deps, DefaultSheetsHandlerDeps)
 }

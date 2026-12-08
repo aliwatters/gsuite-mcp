@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestGmailListSentAuditSchema(t *testing.T) {
-	s := server.NewMCPServer("gsuite-mcp", "test")
+	s := mcp.NewServer(&mcp.Implementation{Name: "gsuite-mcp", Version: "test"}, nil)
 	RegisterTools(s)
-	var audit mcp.Tool
+	var audit *mcp.Tool
 	var found bool
 	for _, tool := range listGmailTools(t, s) {
 		if tool.Name == "gmail_list_sent_audit" {
@@ -36,12 +36,12 @@ func TestGmailListSentAuditSchema(t *testing.T) {
 		t.Fatal("gmail_list_sent_audit is not registered")
 	}
 	for _, name := range []string{"account", "from", "alias", "message_id", "after", "before", "max_results", "page_token"} {
-		if _, ok := audit.InputSchema.Properties[name]; !ok {
+		if _, ok := common.SchemaProperties(audit.InputSchema)[name]; !ok {
 			t.Errorf("schema missing %s", name)
 		}
 	}
-	if len(audit.InputSchema.Required) != 0 {
-		t.Errorf("required = %v", audit.InputSchema.Required)
+	if len(common.SchemaRequired(audit.InputSchema)) != 0 {
+		t.Errorf("required = %v", common.SchemaRequired(audit.InputSchema))
 	}
 	for _, want := range []string{"gmail_sent_metadata", "once per account", "50", "without message bodies"} {
 		if !strings.Contains(audit.Description, want) {
@@ -307,8 +307,8 @@ func TestGmailListSentAudit_CrossAccountSeparation(t *testing.T) {
 	personal.Profile.EmailAddress = "personal@example.com"
 	addSendAs(personal, "personal@example.com", "Personal", "accepted", true, true, "")
 	deps := &GmailHandlerDeps{
-		EmailResolver: func(request mcp.CallToolRequest) (string, error) {
-			account, _ := request.GetArguments()["account"].(string)
+		EmailResolver: func(request *mcp.CallToolRequest) (string, error) {
+			account, _ := common.Args(request)["account"].(string)
 			account = strings.TrimSpace(account)
 			if account == "" {
 				return "", errors.New("account is required")

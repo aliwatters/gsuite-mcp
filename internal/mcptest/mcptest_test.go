@@ -1,70 +1,41 @@
 package mcptest_test
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 	"github.com/aliwatters/gsuite-mcp/internal/mcptest"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
 
-// TestMCPInitialize verifies the server responds with correct protocol version and capabilities.
+// TestMCPInitialize verifies the server negotiates protocol 2026-07-28.
 func TestMCPInitialize(t *testing.T) {
 	s := mcptest.NewTestServer()
-
-	initMsg := json.RawMessage(`{
-		"jsonrpc": "2.0",
-		"id": 1,
-		"method": "initialize",
-		"params": {
-			"protocolVersion": "2024-11-05",
-			"capabilities": {},
-			"clientInfo": {"name": "test", "version": "1.0"}
-		}
-	}`)
-
-	resp := s.HandleMessage(context.Background(), initMsg)
-
-	data, err := json.Marshal(resp)
+	session, cleanup, err := common.DialServer(t.Context(), s)
 	if err != nil {
-		t.Fatalf("failed to marshal response: %v", err)
+		t.Fatal(err)
 	}
+	defer cleanup()
 
-	var result struct {
-		JSONRPC string `json:"jsonrpc"`
-		ID      int    `json:"id"`
-		Result  struct {
-			ProtocolVersion string `json:"protocolVersion"`
-			Capabilities    struct {
-				Tools map[string]any `json:"tools"`
-			} `json:"capabilities"`
-			ServerInfo struct {
-				Name    string `json:"name"`
-				Version string `json:"version"`
-			} `json:"serverInfo"`
-		} `json:"result"`
+	result := session.InitializeResult()
+	if result == nil {
+		t.Fatal("missing initialize result")
 	}
-
-	if err := json.Unmarshal(data, &result); err != nil {
-		t.Fatalf("failed to unmarshal response: %v", err)
+	if result.ProtocolVersion != "2026-07-28" {
+		t.Errorf("protocol version = %q, want %q", result.ProtocolVersion, "2026-07-28")
 	}
-
-	if result.Result.ProtocolVersion != "2024-11-05" {
-		t.Errorf("protocol version = %q, want %q", result.Result.ProtocolVersion, "2024-11-05")
+	if result.ServerInfo == nil || result.ServerInfo.Name != mcptest.ServerName {
+		t.Errorf("server name = %#v, want %q", result.ServerInfo, mcptest.ServerName)
 	}
-	if result.Result.ServerInfo.Name != mcptest.ServerName {
-		t.Errorf("server name = %q, want %q", result.Result.ServerInfo.Name, mcptest.ServerName)
+	if result.ServerInfo == nil || result.ServerInfo.Version != mcptest.ServerVersion {
+		t.Errorf("server version = %#v, want %q", result.ServerInfo, mcptest.ServerVersion)
 	}
-	if result.Result.ServerInfo.Version != mcptest.ServerVersion {
-		t.Errorf("server version = %q, want %q", result.Result.ServerInfo.Version, mcptest.ServerVersion)
-	}
-	if result.Result.Capabilities.Tools == nil {
+	if result.Capabilities.Tools == nil {
 		t.Error("capabilities.tools should not be nil")
 	}
 }
@@ -139,7 +110,6 @@ func TestMCPToolCountByService(t *testing.T) {
 
 	tools := listTools(t, s)
 
-	// Group tools by service prefix
 	counts := make(map[string]int)
 	for _, tool := range tools {
 		prefix := toolServicePrefix(tool.Name)
@@ -153,7 +123,6 @@ func TestMCPToolCountByService(t *testing.T) {
 		}
 	}
 
-	// Check for tools with unknown prefixes
 	for prefix, count := range counts {
 		if _, ok := mcptest.ServiceToolCounts[prefix]; !ok {
 			t.Errorf("unknown tool prefix %q with %d tools — add to ServiceToolCounts", prefix, count)
@@ -181,7 +150,7 @@ func TestMCPToolsHaveAccountParam(t *testing.T) {
 	tools := listTools(t, s)
 
 	for _, tool := range tools {
-		if _, hasAccount := tool.InputSchema.Properties["account"]; !hasAccount {
+		if _, hasAccount := common.SchemaProperties(tool.InputSchema)["account"]; !hasAccount {
 			t.Errorf("tool %q missing required 'account' parameter", tool.Name)
 		}
 	}
@@ -232,14 +201,12 @@ func TestMCPToolSchemasAreValid(t *testing.T) {
 	tools := listTools(t, s)
 
 	for _, tool := range tools {
-		// Verify schema type is "object"
-		if tool.InputSchema.Type != "object" {
-			t.Errorf("tool %q: InputSchema.Type = %q, want %q", tool.Name, tool.InputSchema.Type, "object")
+		if common.SchemaType(tool.InputSchema) != "object" {
+			t.Errorf("tool %q: InputSchema.Type = %q, want %q", tool.Name, common.SchemaType(tool.InputSchema), "object")
 		}
 
-		props := tool.InputSchema.Properties
+		props := common.SchemaProperties(tool.InputSchema)
 
-		// Verify each property has a type or description
 		for propName, propVal := range props {
 			propMap, ok := propVal.(map[string]any)
 			if !ok {
@@ -251,10 +218,15 @@ func TestMCPToolSchemasAreValid(t *testing.T) {
 			if !hasType && !hasDesc {
 				t.Errorf("tool %q property %q: has neither type nor description", tool.Name, propName)
 			}
+			items, hasItems := propMap["items"]
+			if hasItems {
+				if _, ok := items.(map[string]any); !ok {
+					t.Errorf("tool %q property %q: items is not a schema object", tool.Name, propName)
+				}
+			}
 		}
 
-		// Verify required fields reference existing properties
-		for _, req := range tool.InputSchema.Required {
+		for _, req := range common.SchemaRequired(tool.InputSchema) {
 			if _, ok := props[req]; !ok {
 				t.Errorf("tool %q: required field %q not found in properties", tool.Name, req)
 			}
@@ -267,20 +239,6 @@ func TestMCPToolSchemasAreValid(t *testing.T) {
 func TestMCPToolCallWithoutCredentials(t *testing.T) {
 	s := mcptest.NewTestServer()
 
-	// Initialize the server first (required for tools/call)
-	initMsg := json.RawMessage(`{
-		"jsonrpc": "2.0",
-		"id": 1,
-		"method": "initialize",
-		"params": {
-			"protocolVersion": "2024-11-05",
-			"capabilities": {},
-			"clientInfo": {"name": "test", "version": "1.0"}
-		}
-	}`)
-	s.HandleMessage(context.Background(), initMsg)
-
-	// Test a representative tool from each service
 	testCases := []struct {
 		name string
 		args string
@@ -298,63 +256,18 @@ func TestMCPToolCallWithoutCredentials(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			callMsg := json.RawMessage(fmt.Sprintf(`{
-				"jsonrpc": "2.0",
-				"id": 2,
-				"method": "tools/call",
-				"params": {"name": %q, "arguments": %s}
-			}`, tc.name, tc.args))
-
-			resp := s.HandleMessage(context.Background(), callMsg)
-
-			data, err := json.Marshal(resp)
+			var args map[string]any
+			if err := json.Unmarshal([]byte(tc.args), &args); err != nil {
+				t.Fatal(err)
+			}
+			result, err := common.CallTool(t.Context(), s, tc.name, args)
 			if err != nil {
-				t.Fatalf("failed to marshal response: %v", err)
+				t.Fatalf("call: %v", err)
 			}
-
-			// Should get a valid JSON-RPC response (not a panic or internal error)
-			var rpcResp struct {
-				JSONRPC string `json:"jsonrpc"`
-				ID      int    `json:"id"`
-				Result  *struct {
-					Content []struct {
-						Type string `json:"type"`
-						Text string `json:"text"`
-					} `json:"content"`
-					IsError bool `json:"isError"`
-				} `json:"result"`
-				Error *struct {
-					Code    int    `json:"code"`
-					Message string `json:"message"`
-				} `json:"error"`
+			if result == nil || !result.IsError {
+				t.Fatalf("expected tool error, got %#v", result)
 			}
-
-			if err := json.Unmarshal(data, &rpcResp); err != nil {
-				t.Fatalf("failed to unmarshal: %v", err)
-			}
-
-			// Should be a tool result error (isError=true) not a JSON-RPC error
-			if rpcResp.Error != nil {
-				t.Errorf("got JSON-RPC error (code %d: %s), want tool result error", rpcResp.Error.Code, rpcResp.Error.Message)
-				return
-			}
-
-			if rpcResp.Result == nil {
-				t.Fatal("got nil result")
-			}
-
-			if !rpcResp.Result.IsError {
-				t.Error("expected isError=true for unauthenticated call")
-			}
-
-			// Verify the error message is user-friendly
-			if len(rpcResp.Result.Content) == 0 {
-				t.Error("error result has no content")
-				return
-			}
-
-			errText := rpcResp.Result.Content[0].Text
-			if errText == "" {
+			if common.ResultText(result) == "" {
 				t.Error("error message is empty")
 			}
 		})
@@ -364,47 +277,27 @@ func TestMCPToolCallWithoutCredentials(t *testing.T) {
 // TestMCPInvalidToolCall verifies the server handles calls to non-existent tools gracefully.
 func TestMCPInvalidToolCall(t *testing.T) {
 	s := mcptest.NewTestServer()
+	_, err := common.CallTool(t.Context(), s, "nonexistent_tool", map[string]any{})
+	if err == nil || !strings.Contains(err.Error(), "unknown tool") {
+		t.Fatalf("err = %v, want unknown tool", err)
+	}
+}
 
-	// Initialize first
-	initMsg := json.RawMessage(`{
-		"jsonrpc": "2.0",
-		"id": 1,
-		"method": "initialize",
-		"params": {
-			"protocolVersion": "2024-11-05",
-			"capabilities": {},
-			"clientInfo": {"name": "test", "version": "1.0"}
+// TestMCPSequentialToolCalls verifies several tool calls can run on one server.
+func TestMCPSequentialToolCalls(t *testing.T) {
+	s := mcptest.NewTestServer()
+	for _, name := range []string{"gmail_search", "drive_list"} {
+		args := map[string]any{"account": "test@example.com"}
+		if name == "gmail_search" {
+			args["query"] = "test"
 		}
-	}`)
-	s.HandleMessage(context.Background(), initMsg)
-
-	callMsg := json.RawMessage(`{
-		"jsonrpc": "2.0",
-		"id": 2,
-		"method": "tools/call",
-		"params": {"name": "nonexistent_tool", "arguments": {}}
-	}`)
-
-	resp := s.HandleMessage(context.Background(), callMsg)
-
-	data, err := json.Marshal(resp)
-	if err != nil {
-		t.Fatalf("failed to marshal response: %v", err)
-	}
-
-	var rpcResp struct {
-		Error *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-
-	if err := json.Unmarshal(data, &rpcResp); err != nil {
-		t.Fatalf("failed to unmarshal: %v", err)
-	}
-
-	if rpcResp.Error == nil {
-		t.Error("expected JSON-RPC error for nonexistent tool, got nil")
+		result, err := common.CallTool(t.Context(), s, name, args)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if result == nil || !result.IsError || common.ResultText(result) == "" {
+			t.Fatalf("%s result = %#v", name, result)
+		}
 	}
 }
 
@@ -420,11 +313,9 @@ func TestMCPToolListIsSorted(t *testing.T) {
 	}
 
 	if !sort.StringsAreSorted(names) {
-		// Not necessarily a bug, but good to verify consistency
 		t.Log("tools are not alphabetically sorted (informational)")
 	}
 
-	// Verify tools within each service are grouped together
 	lastPrefix := ""
 	seenPrefixes := make(map[string]bool)
 	for _, name := range names {
@@ -439,51 +330,15 @@ func TestMCPToolListIsSorted(t *testing.T) {
 	}
 }
 
-// listTools sends a tools/list request and returns the tools.
-func listTools(t *testing.T, s *server.MCPServer) []mcp.Tool {
+func listTools(t *testing.T, s *mcp.Server) []*mcp.Tool {
 	t.Helper()
-
-	// Initialize first
-	initMsg := json.RawMessage(`{
-		"jsonrpc": "2.0",
-		"id": 1,
-		"method": "initialize",
-		"params": {
-			"protocolVersion": "2024-11-05",
-			"capabilities": {},
-			"clientInfo": {"name": "test", "version": "1.0"}
-		}
-	}`)
-	s.HandleMessage(context.Background(), initMsg)
-
-	listMsg := json.RawMessage(`{
-		"jsonrpc": "2.0",
-		"id": 2,
-		"method": "tools/list",
-		"params": {}
-	}`)
-
-	resp := s.HandleMessage(context.Background(), listMsg)
-
-	data, err := json.Marshal(resp)
+	tools, err := common.ListServerTools(t.Context(), s)
 	if err != nil {
-		t.Fatalf("failed to marshal response: %v", err)
+		t.Fatal(err)
 	}
-
-	var result struct {
-		Result struct {
-			Tools []mcp.Tool `json:"tools"`
-		} `json:"result"`
-	}
-
-	if err := json.Unmarshal(data, &result); err != nil {
-		t.Fatalf("failed to unmarshal tools list: %v", err)
-	}
-
-	return result.Result.Tools
+	return tools
 }
 
-// toolServicePrefix extracts the service prefix from a tool name (e.g., "gmail" from "gmail_search").
 func toolServicePrefix(name string) string {
 	parts := strings.SplitN(name, "_", 2)
 	return parts[0]

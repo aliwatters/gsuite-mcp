@@ -2,7 +2,6 @@ package gmail
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -14,19 +13,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/auth"
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/googleapi"
+
+	"github.com/aliwatters/gsuite-mcp/internal/auth"
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestOutboundFromSchema(t *testing.T) {
-	s := server.NewMCPServer("gsuite-mcp", "test")
+	s := mcp.NewServer(&mcp.Implementation{Name: "gsuite-mcp", Version: "test"}, nil)
 	RegisterTools(s)
 	tools := listGmailTools(t, s)
-	byName := map[string]mcp.Tool{}
+	byName := map[string]*mcp.Tool{}
 	for _, tool := range tools {
 		byName[tool.Name] = tool
 	}
@@ -35,45 +34,45 @@ func TestOutboundFromSchema(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing tool %s", name)
 		}
-		if _, ok := tool.InputSchema.Properties["from"]; !ok {
+		if _, ok := common.SchemaProperties(tool.InputSchema)["from"]; !ok {
 			t.Errorf("%s schema missing from", name)
 		}
-		if _, ok := tool.InputSchema.Properties["account"]; !ok {
+		if _, ok := common.SchemaProperties(tool.InputSchema)["account"]; !ok {
 			t.Errorf("%s schema missing account", name)
 		}
-		if _, ok := tool.InputSchema.Properties["reply_to"]; ok {
+		if _, ok := common.SchemaProperties(tool.InputSchema)["reply_to"]; ok {
 			t.Errorf("%s must not add a reply_to parameter", name)
 		}
-		blob := tool.Description + " " + propertyText(tool.InputSchema.Properties["from"]) + " " + propertyText(tool.InputSchema.Properties["account"])
+		blob := tool.Description + " " + propertyText(common.SchemaProperties(tool.InputSchema)["from"]) + " " + propertyText(common.SchemaProperties(tool.InputSchema)["account"])
 		for _, want := range []string{"account", "From", "display name", "Reply-To", "accepted", "primary"} {
 			if !strings.Contains(blob, want) && !strings.Contains(strings.ToLower(blob), strings.ToLower(want)) {
 				t.Errorf("%s schema text missing %q\n%s", name, want, blob)
 			}
 		}
 	}
-	replyFrom := propertyText(byName["gmail_reply"].InputSchema.Properties["from"])
+	replyFrom := propertyText(common.SchemaProperties(byName["gmail_reply"].InputSchema)["from"])
 	for _, want := range []string{"omitted", "exactly one", "more than one", "refused"} {
 		if !strings.Contains(strings.ToLower(replyFrom), want) {
 			t.Errorf("gmail_reply from description missing %q\n%s", want, replyFrom)
 		}
 	}
-	if strings.Contains(propertyText(byName["gmail_send"].InputSchema.Properties["from"]), "inbound recipients") {
+	if strings.Contains(propertyText(common.SchemaProperties(byName["gmail_send"].InputSchema)["from"]), "inbound recipients") {
 		t.Error("gmail_send from description picked up reply auto-selection text")
 	}
-	updateBlob := strings.ToLower(byName["gmail_update_draft"].Description + " " + propertyText(byName["gmail_update_draft"].InputSchema.Properties["from"]))
+	updateBlob := strings.ToLower(byName["gmail_update_draft"].Description + " " + propertyText(common.SchemaProperties(byName["gmail_update_draft"].InputSchema)["from"]))
 	for _, want := range []string{"multipart", "preserved", "re-validated", "existing_draft"} {
 		if !strings.Contains(updateBlob, want) {
 			t.Errorf("gmail_update_draft schema text missing %q\n%s", want, updateBlob)
 		}
 	}
-	if _, ok := byName["gmail_update_draft"].InputSchema.Properties["attachments"]; ok {
+	if _, ok := common.SchemaProperties(byName["gmail_update_draft"].InputSchema)["attachments"]; ok {
 		t.Error("gmail_update_draft must not take attachments")
 	}
 	sendDraft, ok := byName["gmail_send_draft"]
 	if !ok {
 		t.Fatal("missing tool gmail_send_draft")
 	}
-	if _, ok := sendDraft.InputSchema.Properties["from"]; ok {
+	if _, ok := common.SchemaProperties(sendDraft.InputSchema)["from"]; ok {
 		t.Error("gmail_send_draft must not take from; it re-validates the stored From")
 	}
 	for _, want := range []string{"re-validated", "accepted", "effective_from", "from_source"} {
@@ -1081,22 +1080,11 @@ func propertyText(value any) string {
 	return string(blob)
 }
 
-func listGmailTools(t *testing.T, s *server.MCPServer) []mcp.Tool {
+func listGmailTools(t *testing.T, s *mcp.Server) []*mcp.Tool {
 	t.Helper()
-	initMsg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`)
-	s.HandleMessage(context.Background(), initMsg)
-	resp := s.HandleMessage(context.Background(), json.RawMessage(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`))
-	data, err := json.Marshal(resp)
+	tools, err := common.ListServerTools(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var result struct {
-		Result struct {
-			Tools []mcp.Tool `json:"tools"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(data, &result); err != nil {
-		t.Fatal(err)
-	}
-	return result.Result.Tools
+	return tools
 }

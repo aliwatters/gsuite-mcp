@@ -13,12 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/docs/recipes"
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/googleapi"
 	scriptapi "google.golang.org/api/script/v1"
+
+	"github.com/aliwatters/gsuite-mcp/docs/recipes"
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestProvisionRequiresExplicitAccount(t *testing.T) {
@@ -579,9 +579,16 @@ func TestListExecutionsRejectsBadPageAndType(t *testing.T) {
 }
 
 func TestRegisteredToolsRequireAccount(t *testing.T) {
-	s := server.NewMCPServer("test", "0")
+	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	RegisterTools(s)
-	tools := s.ListTools()
+	listed, err := common.ListServerTools(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := make(map[string]*mcp.Tool, len(listed))
+	for _, tool := range listed {
+		tools[tool.Name] = tool
+	}
 	want := []string{"appsscript_provision_recipe", "appsscript_get_project", "appsscript_list_executions"}
 	if len(tools) != len(want) {
 		t.Fatalf("tool count = %d", len(tools))
@@ -591,16 +598,16 @@ func TestRegisteredToolsRequireAccount(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s", name)
 		}
-		if !slices.Contains(tool.Tool.InputSchema.Required, "account") {
-			t.Fatalf("%s required = %#v", name, tool.Tool.InputSchema.Required)
+		if !slices.Contains(common.SchemaRequired(tool.InputSchema), "account") {
+			t.Fatalf("%s required = %#v", name, common.SchemaRequired(tool.InputSchema))
 		}
 	}
 	for _, name := range []string{"appsscript_get_project", "appsscript_list_executions"} {
-		if !slices.Contains(tools[name].Tool.InputSchema.Required, "script_id") {
-			t.Fatalf("%s required = %#v", name, tools[name].Tool.InputSchema.Required)
+		if !slices.Contains(common.SchemaRequired(tools[name].InputSchema), "script_id") {
+			t.Fatalf("%s required = %#v", name, common.SchemaRequired(tools[name].InputSchema))
 		}
 	}
-	if slices.Contains(tools["appsscript_provision_recipe"].Tool.InputSchema.Required, "script_id") {
+	if slices.Contains(common.SchemaRequired(tools["appsscript_provision_recipe"].InputSchema), "script_id") {
 		t.Fatal("provision script_id should be optional")
 	}
 }
@@ -648,7 +655,7 @@ func textOf(t *testing.T, result *mcp.CallToolResult) string {
 	if result == nil || len(result.Content) == 0 {
 		t.Fatal("empty tool result")
 	}
-	text, ok := result.Content[0].(mcp.TextContent)
+	text, ok := result.Content[0].(*mcp.TextContent)
 	if !ok {
 		t.Fatalf("content type %T", result.Content[0])
 	}

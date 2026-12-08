@@ -11,9 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	scapi "google.golang.org/api/searchconsole/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 const (
@@ -79,16 +80,16 @@ var deviceAPI = map[string]string{
 func validateSiteURL(raw string) (string, *mcp.CallToolResult) {
 	site := strings.TrimSpace(raw)
 	if site == "" {
-		return "", mcp.NewToolResultError("site_url parameter is required")
+		return "", common.NewToolResultError("site_url parameter is required")
 	}
 	if domain, ok := strings.CutPrefix(site, "sc-domain:"); ok {
 		if !domainProperty.MatchString(domain) {
-			return "", mcp.NewToolResultError("site_url domain property must look like sc-domain:example.com")
+			return "", common.NewToolResultError("site_url domain property must look like sc-domain:example.com")
 		}
 		return site, nil
 	}
 	if _, errResult := validateHTTPURL(site, "site_url"); errResult != nil {
-		return "", mcp.NewToolResultError("site_url must be an absolute http(s) URL or a sc-domain:example.com property")
+		return "", common.NewToolResultError("site_url must be an absolute http(s) URL or a sc-domain:example.com property")
 	}
 	return site, nil
 }
@@ -107,13 +108,13 @@ func validateOptionalLocation(raw, key string) (string, *mcp.CallToolResult) {
 func validateURLOrPath(raw, key string) (string, *mcp.CallToolResult) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
-		return "", mcp.NewToolResultError(key + " parameter is required")
+		return "", common.NewToolResultError(key + " parameter is required")
 	}
 	if strings.HasPrefix(value, "/") && !strings.ContainsAny(value, " \t\r\n") && !strings.Contains(value, "://") {
 		return value, nil
 	}
 	if _, errResult := validateHTTPURL(value, key); errResult != nil {
-		return "", mcp.NewToolResultError(key + " must be an absolute http(s) URL or a path starting with /")
+		return "", common.NewToolResultError(key + " must be an absolute http(s) URL or a path starting with /")
 	}
 	return value, nil
 }
@@ -121,11 +122,11 @@ func validateURLOrPath(raw, key string) (string, *mcp.CallToolResult) {
 func validateHTTPURL(raw, key string) (string, *mcp.CallToolResult) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
-		return "", mcp.NewToolResultError(key + " parameter is required")
+		return "", common.NewToolResultError(key + " parameter is required")
 	}
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return "", mcp.NewToolResultError(key + " must be an absolute http(s) URL")
+		return "", common.NewToolResultError(key + " must be an absolute http(s) URL")
 	}
 	return value, nil
 }
@@ -136,7 +137,7 @@ func validateLanguageCode(raw string) (string, *mcp.CallToolResult) {
 		return "", nil
 	}
 	if !bcp47.MatchString(code) {
-		return "", mcp.NewToolResultError("language_code must be a BCP-47 tag such as en or en-US")
+		return "", common.NewToolResultError("language_code must be a BCP-47 tag such as en or en-US")
 	}
 	return code, nil
 }
@@ -144,7 +145,7 @@ func validateLanguageCode(raw string) (string, *mcp.CallToolResult) {
 func parseSearchDate(value, key string) (time.Time, *mcp.CallToolResult) {
 	parsed, err := time.Parse(time.DateOnly, strings.TrimSpace(value))
 	if err != nil {
-		return time.Time{}, mcp.NewToolResultError(fmt.Sprintf("%s must be YYYY-MM-DD, got %s", key, displayValue(value)))
+		return time.Time{}, common.NewToolResultError(fmt.Sprintf("%s must be YYYY-MM-DD, got %s", key, displayValue(value)))
 	}
 	return parsed, nil
 }
@@ -166,7 +167,7 @@ func optionalString(args map[string]any, key string) (string, *mcp.CallToolResul
 	}
 	text, ok := raw.(string)
 	if !ok {
-		return "", mcp.NewToolResultError(fmt.Sprintf("%s: expected a string, got %T", key, raw))
+		return "", common.NewToolResultError(fmt.Sprintf("%s: expected a string, got %T", key, raw))
 	}
 	return strings.TrimSpace(text), nil
 }
@@ -181,10 +182,10 @@ func parseBoundedInt(args map[string]any, key string, defaultVal, minVal, maxVal
 	}
 	number, ok, detail := coerceInt(raw)
 	if !ok {
-		return 0, mcp.NewToolResultError(fmt.Sprintf("%s: %s", key, detail))
+		return 0, common.NewToolResultError(fmt.Sprintf("%s: %s", key, detail))
 	}
 	if number < minVal || number > maxVal {
-		return 0, mcp.NewToolResultError(fmt.Sprintf("%s: must be between %d and %d, got %d", key, minVal, maxVal, number))
+		return 0, common.NewToolResultError(fmt.Sprintf("%s: must be between %d and %d, got %d", key, minVal, maxVal, number))
 	}
 	return number, nil
 }
@@ -227,7 +228,7 @@ func parseDimensions(args map[string]any) ([]string, *mcp.CallToolResult) {
 	}
 	items, ok := raw.([]any)
 	if !ok {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("dimensions: expected an array of strings, got %T", raw))
+		return nil, common.NewToolResultError(fmt.Sprintf("dimensions: expected an array of strings, got %T", raw))
 	}
 	if len(items) == 0 {
 		return nil, nil
@@ -236,10 +237,10 @@ func parseDimensions(args map[string]any) ([]string, *mcp.CallToolResult) {
 	for _, item := range items {
 		text, ok := item.(string)
 		if !ok {
-			return nil, mcp.NewToolResultError(fmt.Sprintf("dimensions: expected a string, got %T", item))
+			return nil, common.NewToolResultError(fmt.Sprintf("dimensions: expected a string, got %T", item))
 		}
 		if strings.TrimSpace(text) == "" {
-			return nil, mcp.NewToolResultError("dimensions: expected " + quoteAccepted(analyticsDimensions))
+			return nil, common.NewToolResultError("dimensions: expected " + quoteAccepted(analyticsDimensions))
 		}
 		token, errResult := common.ParseEnumArg(map[string]any{"dimensions": text}, "dimensions", "", analyticsDimensions...)
 		if errResult != nil {
@@ -280,7 +281,7 @@ func buildAnalyticsRequest(args map[string]any) (string, *scapi.SearchAnalyticsQ
 		return "", nil, errResult
 	}
 	if start.After(end) {
-		return "", nil, mcp.NewToolResultError("start_date must be on or before end_date")
+		return "", nil, common.NewToolResultError("start_date must be on or before end_date")
 	}
 
 	dimensions, errResult := parseDimensions(args)
@@ -385,7 +386,7 @@ func cleanFilters(args map[string]any) ([]*scapi.ApiDimensionFilter, *mcp.CallTo
 	}
 	if country != "" {
 		if !countryCode.MatchString(country) {
-			return nil, mcp.NewToolResultError("country_filter must be a 3-letter ISO 3166-1 alpha-3 code")
+			return nil, common.NewToolResultError("country_filter must be a 3-letter ISO 3166-1 alpha-3 code")
 		}
 		filters = append(filters, &scapi.ApiDimensionFilter{Dimension: "COUNTRY", Operator: "EQUALS", Expression: strings.ToUpper(country)})
 	}
@@ -416,10 +417,10 @@ func parseFilterGroups(raw any) ([]*scapi.ApiDimensionFilterGroup, *mcp.CallTool
 			return nil, nil
 		}
 		if err := json.Unmarshal([]byte(value), &items); err != nil {
-			return nil, mcp.NewToolResultError("dimension_filter_groups: expected an array of {filters:[{dimension, operator, expression}]} objects")
+			return nil, common.NewToolResultError("dimension_filter_groups: expected an array of {filters:[{dimension, operator, expression}]} objects")
 		}
 	default:
-		return nil, mcp.NewToolResultError(fmt.Sprintf("dimension_filter_groups: expected an array, got %T", raw))
+		return nil, common.NewToolResultError(fmt.Sprintf("dimension_filter_groups: expected an array, got %T", raw))
 	}
 	groups := make([]*scapi.ApiDimensionFilterGroup, 0, len(items))
 	for i, item := range items {
@@ -435,12 +436,12 @@ func parseFilterGroups(raw any) ([]*scapi.ApiDimensionFilterGroup, *mcp.CallTool
 func parseFilterGroup(raw any, index int) (*scapi.ApiDimensionFilterGroup, *mcp.CallToolResult) {
 	group, ok := raw.(map[string]any)
 	if !ok {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d must be an object", index))
+		return nil, common.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d must be an object", index))
 	}
 	if rawType, ok := group["group_type"]; ok && rawType != nil {
 		text, ok := rawType.(string)
 		if !ok {
-			return nil, mcp.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d group_type must be a string", index))
+			return nil, common.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d group_type must be a string", index))
 		}
 		if _, errResult := common.ParseEnumArg(map[string]any{"group_type": text}, "group_type", "", "and"); errResult != nil {
 			return nil, errResult
@@ -448,14 +449,14 @@ func parseFilterGroup(raw any, index int) (*scapi.ApiDimensionFilterGroup, *mcp.
 	}
 	filtersRaw, ok := group["filters"]
 	if !ok || filtersRaw == nil {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d needs a filters array", index))
+		return nil, common.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d needs a filters array", index))
 	}
 	filters, ok := filtersRaw.([]any)
 	if !ok {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d filters must be an array", index))
+		return nil, common.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d filters must be an array", index))
 	}
 	if len(filters) == 0 {
-		return nil, mcp.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d needs at least one filter", index))
+		return nil, common.NewToolResultError(fmt.Sprintf("dimension_filter_groups: group %d needs at least one filter", index))
 	}
 	out := make([]*scapi.ApiDimensionFilter, 0, len(filters))
 	for _, item := range filters {
@@ -471,7 +472,7 @@ func parseFilterGroup(raw any, index int) (*scapi.ApiDimensionFilterGroup, *mcp.
 func parseOneFilter(raw any) (*scapi.ApiDimensionFilter, *mcp.CallToolResult) {
 	fields, ok := raw.(map[string]any)
 	if !ok {
-		return nil, mcp.NewToolResultError("dimension_filter_groups: each filter must be an object with dimension, operator, and expression")
+		return nil, common.NewToolResultError("dimension_filter_groups: each filter must be an object with dimension, operator, and expression")
 	}
 	dimension, errResult := requiredEnumField(fields, "dimension", filterDimensions...)
 	if errResult != nil {
@@ -507,7 +508,7 @@ func mappedToken(label, token string, table map[string]string) (string, *mcp.Cal
 	value, ok := table[token]
 	if !ok || value == "" {
 		log.Printf("searchconsole: %s value %q has no Search Console API mapping", label, token)
-		return "", mcp.NewToolResultError(fmt.Sprintf("%s: unsupported value %s", label, strconv.Quote(token)))
+		return "", common.NewToolResultError(fmt.Sprintf("%s: unsupported value %s", label, strconv.Quote(token)))
 	}
 	return value, nil
 }
@@ -523,15 +524,15 @@ func requiredEnumField(fields map[string]any, key string, accepted ...string) (s
 func requiredFilterString(fields map[string]any, key string) (string, *mcp.CallToolResult) {
 	raw, ok := fields[key]
 	if !ok || raw == nil {
-		return "", mcp.NewToolResultError(key + " parameter is required")
+		return "", common.NewToolResultError(key + " parameter is required")
 	}
 	text, ok := raw.(string)
 	if !ok {
-		return "", mcp.NewToolResultError(fmt.Sprintf("%s: expected a string, got %T", key, raw))
+		return "", common.NewToolResultError(fmt.Sprintf("%s: expected a string, got %T", key, raw))
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return "", mcp.NewToolResultError(key + " parameter is required")
+		return "", common.NewToolResultError(key + " parameter is required")
 	}
 	return text, nil
 }

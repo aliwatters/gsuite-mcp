@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
 )
 
@@ -60,7 +60,7 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 	return &logs
 }
 
-func updateDraftRequest(extra map[string]any) mcp.CallToolRequest {
+func updateDraftRequest(extra map[string]any) *mcp.CallToolRequest {
 	args := map[string]any{
 		"draft_id": "draft1",
 		"to":       "recipient@example.com",
@@ -590,7 +590,7 @@ func TestDraftTools_BlankStoredFromFailsClosed(t *testing.T) {
 		},
 	}
 	tools := map[string]struct {
-		handler func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+		handler func(context.Context, *mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
 		args    map[string]any
 		write   string
 	}{
@@ -737,7 +737,7 @@ func TestDraftTools_DuplicateFromHeadersFailClosed(t *testing.T) {
 		},
 	}
 	tools := map[string]struct {
-		handler func(context.Context, mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
+		handler func(context.Context, *mcp.CallToolRequest, *GmailHandlerDeps) (*mcp.CallToolResult, error)
 		args    map[string]any
 		write   string
 	}{

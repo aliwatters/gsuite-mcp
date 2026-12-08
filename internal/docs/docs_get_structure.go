@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // paragraphTextPreview extracts a text preview from a paragraph, truncated to maxLen runes.
@@ -27,7 +28,7 @@ func paragraphTextPreview(para *docs.Paragraph, maxLen int) string {
 }
 
 // TestableDocsGetStructure returns the document's structural elements with real character indices.
-func TestableDocsGetStructure(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsGetStructure(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -40,7 +41,7 @@ func TestableDocsGetStructure(ctx context.Context, request mcp.CallToolRequest, 
 
 	doc, err := srv.GetDocument(ctx, docID)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	var elements []map[string]any

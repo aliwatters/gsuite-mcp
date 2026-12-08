@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/docs/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // TestableDocsInsertTable is the testable version of HandleDocsInsertTable.
-func TestableDocsInsertTable(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsInsertTable(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -21,24 +22,24 @@ func TestableDocsInsertTable(ctx context.Context, request mcp.CallToolRequest, d
 		return errResult, nil
 	}
 
-	rowsFloat, ok := request.GetArguments()["rows"].(float64)
+	rowsFloat, ok := common.Args(request)["rows"].(float64)
 	if !ok || rowsFloat < 1 {
-		return mcp.NewToolResultError("rows parameter is required and must be at least 1"), nil
+		return common.NewToolResultError("rows parameter is required and must be at least 1"), nil
 	}
 	rows := int64(rowsFloat)
 
-	columnsFloat, ok := request.GetArguments()["columns"].(float64)
+	columnsFloat, ok := common.Args(request)["columns"].(float64)
 	if !ok || columnsFloat < 1 {
-		return mcp.NewToolResultError("columns parameter is required and must be at least 1"), nil
+		return common.NewToolResultError("columns parameter is required and must be at least 1"), nil
 	}
 	columns := int64(columnsFloat)
 
 	// Default index to 1 (beginning of document)
 	index := int64(1)
-	if indexFloat, ok := request.GetArguments()["index"].(float64); ok {
+	if indexFloat, ok := common.Args(request)["index"].(float64); ok {
 		index = int64(indexFloat)
 		if index < 1 {
-			return mcp.NewToolResultError("index must be at least 1"), nil
+			return common.NewToolResultError("index must be at least 1"), nil
 		}
 	}
 
@@ -51,7 +52,7 @@ func TestableDocsInsertTable(ctx context.Context, request mcp.CallToolRequest, d
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -67,7 +68,7 @@ func TestableDocsInsertTable(ctx context.Context, request mcp.CallToolRequest, d
 }
 
 // TestableDocsInsertLink is the testable version of HandleDocsInsertLink.
-func TestableDocsInsertLink(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsInsertLink(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -78,23 +79,23 @@ func TestableDocsInsertLink(ctx context.Context, request mcp.CallToolRequest, de
 		return errResult, nil
 	}
 
-	text, errResult := common.RequireStringArg(request.GetArguments(), "text")
+	text, errResult := common.RequireStringArg(common.Args(request), "text")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	linkURL, errResult := common.RequireStringArg(request.GetArguments(), "url")
+	linkURL, errResult := common.RequireStringArg(common.Args(request), "url")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	indexFloat, ok := request.GetArguments()["index"].(float64)
+	indexFloat, ok := common.Args(request)["index"].(float64)
 	if !ok {
-		return mcp.NewToolResultError("index parameter is required (1-based position in document)"), nil
+		return common.NewToolResultError("index parameter is required (1-based position in document)"), nil
 	}
 	index := int64(indexFloat)
 	if index < 1 {
-		return mcp.NewToolResultError("index must be at least 1"), nil
+		return common.NewToolResultError("index must be at least 1"), nil
 	}
 
 	// Calculate text length in UTF-16 code units (Google Docs uses UTF-16 indexing)
@@ -129,7 +130,7 @@ func TestableDocsInsertLink(ctx context.Context, request mcp.CallToolRequest, de
 	}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -145,7 +146,7 @@ func TestableDocsInsertLink(ctx context.Context, request mcp.CallToolRequest, de
 }
 
 // TestableDocsInsertPageBreak is the testable version of HandleDocsInsertPageBreak.
-func TestableDocsInsertPageBreak(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsInsertPageBreak(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -156,13 +157,13 @@ func TestableDocsInsertPageBreak(ctx context.Context, request mcp.CallToolReques
 		return errResult, nil
 	}
 
-	indexFloat, ok := request.GetArguments()["index"].(float64)
+	indexFloat, ok := common.Args(request)["index"].(float64)
 	if !ok {
-		return mcp.NewToolResultError("index parameter is required (1-based position in document)"), nil
+		return common.NewToolResultError("index parameter is required (1-based position in document)"), nil
 	}
 	index := int64(indexFloat)
 	if index < 1 {
-		return mcp.NewToolResultError("index must be at least 1"), nil
+		return common.NewToolResultError("index must be at least 1"), nil
 	}
 
 	requests := []*docs.Request{{
@@ -172,7 +173,7 @@ func TestableDocsInsertPageBreak(ctx context.Context, request mcp.CallToolReques
 	}}
 	_, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	result := map[string]any{
@@ -186,7 +187,7 @@ func TestableDocsInsertPageBreak(ctx context.Context, request mcp.CallToolReques
 }
 
 // TestableDocsInsertImage is the testable version of HandleDocsInsertImage.
-func TestableDocsInsertImage(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsInsertImage(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
 	if !ok {
 		return errResult, nil
@@ -197,18 +198,18 @@ func TestableDocsInsertImage(ctx context.Context, request mcp.CallToolRequest, d
 		return errResult, nil
 	}
 
-	imageURI := common.ParseStringArg(request.GetArguments(), "uri", "")
+	imageURI := common.ParseStringArg(common.Args(request), "uri", "")
 	if imageURI == "" {
-		return mcp.NewToolResultError("uri parameter is required (URL of the image)"), nil
+		return common.NewToolResultError("uri parameter is required (URL of the image)"), nil
 	}
 
-	indexFloat, ok := request.GetArguments()["index"].(float64)
+	indexFloat, ok := common.Args(request)["index"].(float64)
 	if !ok {
-		return mcp.NewToolResultError("index parameter is required (1-based position in document)"), nil
+		return common.NewToolResultError("index parameter is required (1-based position in document)"), nil
 	}
 	index := int64(indexFloat)
 	if index < 1 {
-		return mcp.NewToolResultError("index must be at least 1"), nil
+		return common.NewToolResultError("index must be at least 1"), nil
 	}
 
 	requests := []*docs.Request{{
@@ -219,7 +220,7 @@ func TestableDocsInsertImage(ctx context.Context, request mcp.CallToolRequest, d
 	}}
 	resp, err := srv.BatchUpdate(ctx, docID, requests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	// Extract the inline object ID from the response (may be empty in test mocks)
@@ -241,9 +242,9 @@ func TestableDocsInsertImage(ctx context.Context, request mcp.CallToolRequest, d
 
 // handleDocsCreateHeaderOrFooter is shared logic for creating a document header or footer.
 // The sectionType must be "header" or "footer".
-func handleDocsCreateHeaderOrFooter(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps, sectionType string) (*mcp.CallToolResult, error) {
+func handleDocsCreateHeaderOrFooter(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps, sectionType string) (*mcp.CallToolResult, error) {
 	if sectionType != "header" && sectionType != "footer" {
-		return mcp.NewToolResultError(fmt.Sprintf("invalid section type %q; must be 'header' or 'footer'", sectionType)), nil
+		return common.NewToolResultError(fmt.Sprintf("invalid section type %q; must be 'header' or 'footer'", sectionType)), nil
 	}
 
 	srv, errResult, ok := ResolveDocsServiceOrError(ctx, request, deps)
@@ -270,7 +271,7 @@ func handleDocsCreateHeaderOrFooter(ctx context.Context, request mcp.CallToolReq
 
 	resp, err := srv.BatchUpdate(ctx, docID, createRequests)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
+		return common.NewToolResultError(fmt.Sprintf("Docs API error: %v", err)), nil
 	}
 
 	var sectionID string
@@ -288,7 +289,7 @@ func handleDocsCreateHeaderOrFooter(ctx context.Context, request mcp.CallToolReq
 	}
 
 	// Optionally insert content
-	content, hasContent := request.GetArguments()["content"].(string)
+	content, hasContent := common.Args(request)["content"].(string)
 	if hasContent && content != "" && sectionID != "" {
 		contentRequests := []*docs.Request{{
 			InsertText: &docs.InsertTextRequest{
@@ -301,7 +302,7 @@ func handleDocsCreateHeaderOrFooter(ctx context.Context, request mcp.CallToolReq
 		}}
 		_, err = srv.BatchUpdate(ctx, docID, contentRequests)
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Docs API error inserting %s content: %v", sectionType, err)), nil
+			return common.NewToolResultError(fmt.Sprintf("Docs API error inserting %s content: %v", sectionType, err)), nil
 		}
 	}
 
@@ -322,11 +323,11 @@ func handleDocsCreateHeaderOrFooter(ctx context.Context, request mcp.CallToolReq
 }
 
 // TestableDocsCreateHeader is the testable version of HandleDocsCreateHeader.
-func TestableDocsCreateHeader(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsCreateHeader(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	return handleDocsCreateHeaderOrFooter(ctx, request, deps, "header")
 }
 
 // TestableDocsCreateFooter is the testable version of HandleDocsCreateFooter.
-func TestableDocsCreateFooter(ctx context.Context, request mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
+func TestableDocsCreateFooter(ctx context.Context, request *mcp.CallToolRequest, deps *DocsHandlerDeps) (*mcp.CallToolResult, error) {
 	return handleDocsCreateHeaderOrFooter(ctx, request, deps, "footer")
 }

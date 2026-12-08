@@ -2,11 +2,12 @@ package gmail
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // === ParseGmailWebID unit tests ===
@@ -349,7 +350,7 @@ func TestGmailResolveWebID_FMfcgNotFetchable(t *testing.T) {
 	if !result.IsError {
 		t.Fatalf("expected error for FMfcg ID that is not fetchable, got success: %v", result.Content)
 	}
-	if !strings.Contains(fmt.Sprint(result.Content), "gmail_search") {
+	if !strings.Contains(common.ResultText(result), "gmail_search") {
 		t.Fatalf("expected error to recommend gmail_search fallback, got: %v", result.Content)
 	}
 }

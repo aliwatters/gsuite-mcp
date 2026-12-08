@@ -6,8 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	da "google.golang.org/api/driveactivity/v2"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestHandleDriveActivityQuery(t *testing.T) {

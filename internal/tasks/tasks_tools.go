@@ -1,8 +1,9 @@
 package tasks
 
 import (
-	"github.com/aliwatters/gsuite-mcp/internal/common"
 	"google.golang.org/api/tasks/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // === Handle functions - generated via WrapHandler ===

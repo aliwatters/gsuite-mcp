@@ -6,8 +6,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/people/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 func TestContactsList(t *testing.T) {
@@ -59,8 +61,7 @@ func TestContactsList(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsList(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -79,7 +80,7 @@ func TestContactsList(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -140,8 +141,7 @@ func TestContactsGet(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsGet(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -160,7 +160,7 @@ func TestContactsGet(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -231,8 +231,7 @@ func TestContactsSearch(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsSearch(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -251,7 +250,7 @@ func TestContactsSearch(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -321,8 +320,7 @@ func TestContactsCreate(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsCreate(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -341,7 +339,7 @@ func TestContactsCreate(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -419,8 +417,7 @@ func TestContactsUpdate(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsUpdate(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -439,7 +436,7 @@ func TestContactsUpdate(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -493,8 +490,7 @@ func TestContactsDelete(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsDelete(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -513,7 +509,7 @@ func TestContactsDelete(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -567,8 +563,7 @@ func TestContactsListGroups(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsListGroups(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -587,7 +582,7 @@ func TestContactsListGroups(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -656,8 +651,7 @@ func TestContactsGetGroup(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsGetGroup(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -676,7 +670,7 @@ func TestContactsGetGroup(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -739,8 +733,7 @@ func TestContactsCreateGroup(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsCreateGroup(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -759,7 +752,7 @@ func TestContactsCreateGroup(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -829,8 +822,7 @@ func TestContactsUpdateGroup(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsUpdateGroup(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -849,7 +841,7 @@ func TestContactsUpdateGroup(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -903,8 +895,7 @@ func TestContactsDeleteGroup(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsDeleteGroup(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -923,7 +914,7 @@ func TestContactsDeleteGroup(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}
@@ -1001,8 +992,7 @@ func TestContactsModifyGroupMembers(t *testing.T) {
 				tt.setupMock(fixtures.MockService)
 			}
 
-			request := mcp.CallToolRequest{}
-			request.Params.Arguments = tt.args
+			request := common.CreateMCPRequest(tt.args)
 
 			result, err := TestableContactsModifyGroupMembers(context.Background(), request, fixtures.Deps)
 			if err != nil {
@@ -1021,7 +1011,7 @@ func TestContactsModifyGroupMembers(t *testing.T) {
 			}
 
 			var response map[string]any
-			textContent := result.Content[0].(mcp.TextContent)
+			textContent := result.Content[0].(*mcp.TextContent)
 			if err := json.Unmarshal([]byte(textContent.Text), &response); err != nil {
 				t.Fatalf("failed to parse response: %v", err)
 			}

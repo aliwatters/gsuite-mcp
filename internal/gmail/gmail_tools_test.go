@@ -10,17 +10,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
+
+	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
 
 // Helper function to create a CallToolRequest from a map
-func makeRequest(args map[string]any) mcp.CallToolRequest {
-	return mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Arguments: args,
-		},
-	}
+func makeRequest(args map[string]any) *mcp.CallToolRequest {
+	return common.CreateMCPRequest(args)
 }
 
 // Helper function to extract JSON response from result
@@ -31,7 +29,7 @@ func extractResponse(t *testing.T, result *mcp.CallToolResult) map[string]any {
 	}
 
 	// mcp.Content is an interface, we need to type assert to TextContent
-	textContent, ok := result.Content[0].(mcp.TextContent)
+	textContent, ok := result.Content[0].(*mcp.TextContent)
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", result.Content[0])
 	}
@@ -593,7 +591,7 @@ func TestGmailGetMessage_HeadersNonStringReturnsError(t *testing.T) {
 			if fixtures.MockService.WasMethodCalled("GetMessage") {
 				t.Error("expected rejection before the Gmail API call")
 			}
-			errText := fmt.Sprintf("%v", result.Content)
+			errText := common.ResultText(result)
 			if !strings.Contains(errText, "expected a string") {
 				t.Errorf("expected error to say a string was expected, got: %s", errText)
 			}
@@ -698,7 +696,7 @@ func TestGmailGetMessage_HeadersInvalidValueReturnsError(t *testing.T) {
 	if !result.IsError {
 		t.Fatal("expected error for invalid headers value")
 	}
-	errText := fmt.Sprintf("%v", result.Content)
+	errText := common.ResultText(result)
 	if !strings.Contains(errText, "rawish") {
 		t.Errorf("expected error to name the rejected value %q, got: %s", "rawish", errText)
 	}
@@ -987,7 +985,7 @@ func TestGmailGetMessages_HeadersInvalidValueReturnsError(t *testing.T) {
 	if !result.IsError {
 		t.Fatal("expected error for invalid headers value")
 	}
-	errText := fmt.Sprintf("%v", result.Content)
+	errText := common.ResultText(result)
 	if !strings.Contains(errText, "rawish") {
 		t.Errorf("expected error to name the rejected value %q, got: %s", "rawish", errText)
 	}
@@ -1185,7 +1183,7 @@ func TestGmailGetThread_HeadersInvalidValueReturnsError(t *testing.T) {
 	if !result.IsError {
 		t.Fatal("expected error for invalid headers value")
 	}
-	errText := fmt.Sprintf("%v", result.Content)
+	errText := common.ResultText(result)
 	if !strings.Contains(errText, "rawish") {
 		t.Errorf("expected error to name the rejected value %q, got: %s", "rawish", errText)
 	}
