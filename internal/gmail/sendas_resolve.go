@@ -237,6 +237,11 @@ func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID s
 		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
 	}
+	if strings.TrimSpace(receipt.MessageID) == "" {
+		log.Printf("gmail: %s metadata readback skipped for account %s draft %s: missing written draft message id", receipt.Operation, accountLabel(receipt.Account), draftID)
+		receipt.SenderStatus = unparsedSenderStatus(sender)
+		return receipt
+	}
 	draft, err := drafts.GetDraft(ctx, draftID, "metadata")
 	if err != nil {
 		log.Printf("gmail: %s metadata readback failed for account %s draft %s: %v", receipt.Operation, accountLabel(receipt.Account), draftID, err)
@@ -250,7 +255,7 @@ func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID s
 		receipt.SenderStatus = unparsedSenderStatus(sender)
 		return receipt
 	}
-	if receipt.MessageID != "" && draft.Message.Id != receipt.MessageID {
+	if draft.Message.Id != receipt.MessageID {
 		log.Printf("gmail: %s metadata readback failed for account %s draft %s: read message %q, expected %q",
 			receipt.Operation, accountLabel(receipt.Account), draftID, draft.Message.Id, receipt.MessageID)
 		receipt.ReadbackStatus = ReadbackStatusFailed
@@ -258,9 +263,6 @@ func ConfirmDraftSender(ctx context.Context, drafts GmailDraftService, draftID s
 		return receipt
 	}
 	receipt.ReadbackStatus = ReadbackStatusVerified
-	if receipt.MessageID == "" {
-		receipt.MessageID = draft.Message.Id
-	}
 	if receipt.ThreadID == "" && draft.Message.ThreadId != "" {
 		receipt.ThreadID = draft.Message.ThreadId
 	}

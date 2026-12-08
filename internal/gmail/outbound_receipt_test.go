@@ -444,3 +444,21 @@ func TestOutboundReceipt_DoesNotVerifyReplacedDraftRevision(t *testing.T) {
 		t.Fatalf("draft revision mismatch was not logged: %q", logs.String())
 	}
 }
+
+func TestOutboundReceipt_DoesNotVerifyDraftWithoutWriteRevision(t *testing.T) {
+	logs := captureLogs(t)
+	result, failure := finishDraftResult(t.Context(), replacedDraftMetadataService{},
+		&gmail.Draft{Id: "draft1"}, OutboundSender{Address: "other@example.com"},
+		common.TestEmail, OperationDraftUpdate, "")
+	if failure != nil {
+		t.Fatalf("accepted draft write returned an error: %v", failure)
+	}
+	if result["delivery_status"] != DeliveryStatusAcceptedByAPI ||
+		result["readback_status"] != ReadbackStatusSkipped || result["sender_status"] != SenderStatusUnconfirmed ||
+		result["message_id"] != "" || result["effective_from"] != "" {
+		t.Fatalf("accepted draft write without a revision ID yielded %#v", result)
+	}
+	if !strings.Contains(logs.String(), "missing written draft message id") || !strings.Contains(logs.String(), "draft1") {
+		t.Fatalf("missing write revision was not logged: %q", logs.String())
+	}
+}
