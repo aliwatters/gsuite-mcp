@@ -53,6 +53,25 @@ func TestNewToolSchemas(t *testing.T) {
 	}
 }
 
+func TestNewToolPublishesEmptyRequiredArray(t *testing.T) {
+	tool := NewTool("sample", WithString("account"))
+	data, err := json.Marshal(tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		InputSchema struct {
+			Required json.RawMessage `json:"required"`
+		} `json:"inputSchema"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if string(wire.InputSchema.Required) != "[]" {
+		t.Fatalf("required = %s, want []", wire.InputSchema.Required)
+	}
+}
+
 func TestParseArgs(t *testing.T) {
 	t.Run("nil and null", func(t *testing.T) {
 		for _, req := range []*mcp.CallToolRequest{

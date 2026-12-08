@@ -35,6 +35,7 @@ func NewTool(name string, opts ...ToolOption) *mcp.Tool {
 	draft := &toolDraft{
 		name:       name,
 		properties: map[string]any{},
+		required:   []string{},
 	}
 	for _, opt := range opts {
 		opt(draft)
@@ -42,9 +43,7 @@ func NewTool(name string, opts ...ToolOption) *mcp.Tool {
 	schema := map[string]any{
 		"type":       "object",
 		"properties": draft.properties,
-	}
-	if len(draft.required) > 0 {
-		schema["required"] = slices.Clone(draft.required)
+		"required":   slices.Clone(draft.required),
 	}
 	if err := validateInputSchema(name, schema); err != nil {
 		log.Printf("%v", err)
