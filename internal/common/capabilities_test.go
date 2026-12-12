@@ -282,3 +282,44 @@ func TestWithDriveAccessCheckEnforcesAccountPolicyBeforeRefresh(t *testing.T) {
 		t.Fatalf("expected 0 token refresh calls, got %d", hits)
 	}
 }
+
+func TestWithDriveAccessCheckFailsClosedWhenDriveDisabled(t *testing.T) {
+	cfgJSON := `{
+  "drive_access": {"allowed": ["Shared Engineering"]},
+  "accounts": {
+    "docs@example.com": {"services": ["docs"]}
+  }
+}`
+	d, tokenHits := setupCommonCapabilityTestEnv(t, cfgJSON)
+	d.DriveAccessFilter = common.NewDriveAccessFilter(&config.DriveAccess{Allowed: []string{"Shared Engineering"}})
+	writeExpiredCredFile(t, "docs@example.com")
+
+	handlerCalled := false
+	wrapped := common.WithDriveAccessCheck(func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		handlerCalled = true
+		return common.NewToolResultText("ok"), nil
+	}, "document_id", d)
+
+	args, err := json.Marshal(map[string]any{"account": "docs@example.com", "document_id": "doc-123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := wrapped(t.Context(), &mcp.CallToolRequest{
+		Params: &mcp.CallToolParamsRaw{
+			Name:      "docs_get",
+			Arguments: args,
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if handlerCalled {
+		t.Fatal("wrapped handler ran when drive is disabled for the account")
+	}
+	if res == nil || !res.IsError || !strings.Contains(common.ResultText(res), "service_not_enabled_for_account") {
+		t.Fatalf("got res=%#v, want service_not_enabled_for_account", res)
+	}
+	if hits := tokenHits.Load(); hits != 0 {
+		t.Fatalf("expected 0 token refresh calls, got %d", hits)
+	}
+}

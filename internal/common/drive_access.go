@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -241,9 +242,11 @@ func WithDriveAccessCheck(handler func(context.Context, *mcp.CallToolRequest) (*
 		}
 		client, err := d.AuthManager.GetClientOrAuthenticateForServices(ctx, email, []string{"drive"}, false)
 		if err != nil {
-			if errors.Is(err, auth.ErrAccountBlocked) || errors.Is(err, auth.ErrAccountDisabled) {
+			if isAccountPolicyError(err) {
+				log.Printf("[drive_access] rejected account=%s: %v", email, err)
 				return NewToolResultError(err.Error()), nil
 			}
+			log.Printf("[drive_access] drive client unavailable for account=%s; shared-drive check skipped: %v", email, err)
 			return handler(ctx, request)
 		}
 
