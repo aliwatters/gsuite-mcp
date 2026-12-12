@@ -31,6 +31,7 @@ rod-mcp.yaml
 # Credentials (never commit)
 *.json
 !schemas/*.json
+!internal/analytics/testdata/*.json
 .ax/
 credentials/
 .workflow-state.json

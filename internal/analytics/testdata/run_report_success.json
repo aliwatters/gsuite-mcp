@@ -1,0 +1,58 @@
+{
+  "kind": "analyticsData#runReport",
+  "dimensionHeaders": [
+    {"name": "pagePath"},
+    {"name": "country"}
+  ],
+  "metricHeaders": [
+    {"name": "screenPageViews", "type": "TYPE_INTEGER"},
+    {"name": "sessions", "type": "TYPE_INTEGER"}
+  ],
+  "rows": [
+    {
+      "dimensionValues": [
+        {"value": "/pricing"},
+        {"value": "United States"}
+      ],
+      "metricValues": [
+        {"value": "1240"},
+        {"value": "910"}
+      ]
+    },
+    {
+      "dimensionValues": [
+        {"value": "/docs"},
+        {"value": "Germany"}
+      ],
+      "metricValues": [
+        {"value": "415"},
+        {"value": "302"}
+      ]
+    }
+  ],
+  "totals": [
+    {
+      "dimensionValues": [
+        {"value": "RESERVED_TOTAL"},
+        {"value": ""}
+      ],
+      "metricValues": [
+        {"value": "1655"},
+        {"value": "1212"}
+      ]
+    }
+  ],
+  "rowCount": 2,
+  "metadata": {
+    "currencyCode": "USD",
+    "timeZone": "America/Los_Angeles",
+    "subjectToThresholding": false,
+    "dataLossFromOtherRow": false
+  },
+  "propertyQuota": {
+    "tokensPerDay": {"consumed": 2, "remaining": 199998},
+    "tokensPerHour": {"consumed": 2, "remaining": 39998},
+    "concurrentRequests": {"consumed": 0, "remaining": 10},
+    "tokensPerProjectPerHour": {"consumed": 2, "remaining": 13998}
+  }
+}

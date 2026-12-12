@@ -81,6 +81,7 @@ func TestMCPOptionalToolsRegisteredWhenEnabled(t *testing.T) {
 		Meet:          true,
 		DriveActivity: true,
 		AppsScript:    true,
+		Analytics:     true,
 	})
 	tools := listTools(t, s)
 	wantTotal := mcptest.TotalToolCount() + mcptest.OptionalToolCount()
@@ -91,6 +92,14 @@ func TestMCPOptionalToolsRegisteredWhenEnabled(t *testing.T) {
 	counts := make(map[string]int)
 	for _, tool := range tools {
 		counts[toolServicePrefix(tool.Name)]++
+		if toolServicePrefix(tool.Name) == "analytics" {
+			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+				t.Errorf("optional tool %q missing ReadOnlyHint=true annotation: %#v", tool.Name, tool.Annotations)
+			}
+			if _, hasAccount := common.SchemaProperties(tool.InputSchema)["account"]; !hasAccount {
+				t.Errorf("optional tool %q missing 'account' parameter", tool.Name)
+			}
+		}
 	}
 	for service, expected := range mcptest.ServiceToolCounts {
 		if counts[service] != expected {

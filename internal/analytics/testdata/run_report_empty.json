@@ -1,0 +1,15 @@
+{
+  "kind": "analyticsData#runReport",
+  "dimensionHeaders": [
+    {"name": "pagePath"}
+  ],
+  "metricHeaders": [
+    {"name": "screenPageViews", "type": "TYPE_INTEGER"}
+  ],
+  "rowCount": 0,
+  "metadata": {
+    "currencyCode": "USD",
+    "timeZone": "UTC",
+    "emptyReason": "NO_DATA_IN_RANGE"
+  }
+}

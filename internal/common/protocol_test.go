@@ -19,10 +19,16 @@ func TestNewToolSchemas(t *testing.T) {
 		WithString("a", Required(), Enum("up", "down"), Description("direction")),
 		WithNumber("max_results", Description("cap")),
 		WithBoolean("flag", Description("toggle")),
+		WithObject("filter", Description("nested filter")),
 		WithArray("labels", Description("names"), WithStringItems()),
+		WithArray("ranges", Description("date ranges"), WithObjectItems()),
 		WithArray("values", Description("rows")),
+		WithReadOnlyHint(),
 	)
 	schema := tool.InputSchema
+	if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+		t.Fatalf("annotations = %#v, want ReadOnlyHint=true", tool.Annotations)
+	}
 	if SchemaType(schema) != "object" {
 		t.Fatalf("type = %q", SchemaType(schema))
 	}
@@ -44,12 +50,26 @@ func TestNewToolSchemas(t *testing.T) {
 	if props["flag"].(map[string]any)["type"] != "boolean" {
 		t.Fatalf("flag = %#v", props["flag"])
 	}
+	if props["filter"].(map[string]any)["type"] != "object" {
+		t.Fatalf("filter = %#v", props["filter"])
+	}
 	items := props["labels"].(map[string]any)["items"].(map[string]any)
 	if items["type"] != "string" {
 		t.Fatalf("items = %#v", items)
 	}
+	rangeItems := props["ranges"].(map[string]any)["items"].(map[string]any)
+	if rangeItems["type"] != "object" {
+		t.Fatalf("ranges items = %#v", rangeItems)
+	}
 	if _, ok := props["values"].(map[string]any)["items"]; ok {
 		t.Fatalf("array without items should omit items, got %#v", props["values"])
+	}
+
+	annotated := NewTool("annotated",
+		WithAnnotations(&mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, Title: "Inspect"}),
+	)
+	if annotated.Annotations == nil || !annotated.Annotations.ReadOnlyHint || !annotated.Annotations.IdempotentHint || annotated.Annotations.Title != "Inspect" {
+		t.Fatalf("annotated.Annotations = %#v", annotated.Annotations)
 	}
 }
 
@@ -141,6 +161,7 @@ func TestInMemoryToolRoundTrip(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "gsuite-mcp", Version: "test"}, nil)
 	server.AddTool(NewTool("sample",
 		WithDescription("round trip"),
+		WithReadOnlyHint(),
 		WithString("headers", Enum("summary", "raw")),
 		WithNumber("n"),
 	), Guard(func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -177,6 +198,9 @@ func TestInMemoryToolRoundTrip(t *testing.T) {
 	}
 	if len(tools) != 1 || tools[0].Name != "sample" || tools[0].Description != "round trip" {
 		t.Fatalf("tools = %#v", tools)
+	}
+	if tools[0].Annotations == nil || !tools[0].Annotations.ReadOnlyHint {
+		t.Fatalf("listed annotations = %#v, want ReadOnlyHint=true", tools[0].Annotations)
 	}
 	if SchemaType(tools[0].InputSchema) != "object" {
 		t.Fatalf("listed schema = %#v", tools[0].InputSchema)

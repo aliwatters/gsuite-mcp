@@ -4,7 +4,7 @@
 [![MCP](https://img.shields.io/badge/MCP-compatible-blue)](https://modelcontextprotocol.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Complete Google Workspace MCP server — Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, Chat, and opt-in Apps Script. Single Go binary with true multi-account support.
+Complete Google Workspace MCP server — Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, Chat, and opt-in Apps Script and Analytics (GA4). Single Go binary with true multi-account support.
 
 ## Quick Start
 
@@ -28,7 +28,7 @@ For an existing OAuth project, see [Adding Another Workspace Account](docs/ADDIN
 ## Why gsuite-mcp?
 
 - **Multi-account**: Switch accounts per operation with `"account": "you@example.com"`
-- **Complete coverage**: Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, Chat, and opt-in Apps Script
+- **Complete coverage**: Gmail, Calendar, Drive, Docs, Tasks, Sheets, Slides, Forms, Contacts, Search Console, Meet, Drive Activity, Chat, and opt-in Apps Script and Analytics (GA4)
 - **Single binary**: No Python, no Node, no runtime dependencies
 - **MCP native**: JSON Schema 2020-12, proper tool descriptions
 
@@ -88,6 +88,9 @@ Google Chat management: list/get/create spaces, list/get/send messages, thread r
 
 ### Apps Script (3 tools, opt-in)
 Create or update a private standalone Apps Script project from a built-in recipe or custom source, read the project back, and list executions. Registered only when `features.apps_script` is true. Every call requires `account` and does not fall back to the default account. See [Optional Chat, Meet, Drive Activity, and Apps Script tools](#optional-chat-meet-drive-activity-and-apps-script-tools).
+
+### Analytics (3 tools, opt-in)
+Read-only Google Analytics 4 queries: list GA4 account summaries and property resource names (`properties/<id>`), run realtime reports, and run historical reports with date ranges, dimension filters, and sorting. Registered only when `features.analytics` is true (`false` by default) and uses the read-only `https://www.googleapis.com/auth/analytics.readonly` scope. See [Optional Chat, Meet, Drive Activity, and Apps Script tools](#optional-chat-meet-drive-activity-and-apps-script-tools).
 
 <details>
 <summary>Full tool reference</summary>
@@ -349,6 +352,13 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 | `appsscript_list_executions` | List executions for one project (`function_name`, `process_type`, `process_status`, `start_time`, `duration`) |
 
 `appsscript_provision_recipe` creates a new project when `script_id` is omitted. It never picks an existing project by title. An existing `script_id` whose files already match is left unchanged. Replacing differing files requires `confirm_update_active` because execution history cannot rule out an installed trigger. `dry_run` returns the plan and does not write. `time_zone` is an IANA name and defaults to `UTC`.
+
+#### Analytics (GA4, opt-in, read-only)
+| Tool | Description |
+|------|-------------|
+| `analytics_list_properties` | List accessible GA4 account summaries and property resource names (for example `properties/200001`), with pagination via `page_size` and `page_token` |
+| `analytics_run_realtime_report` | Run a read-only GA4 realtime report (`property`, `metrics`, optional `dimensions`, `minute_ranges`, `dimension_filter`, `limit`, `return_property_quota`) |
+| `analytics_run_report` | Run a read-only GA4 report over historical `date_ranges` (`property`, `date_ranges`, `metrics`, optional `dimensions`, `dimension_filter`, `order_bys`, `limit`, `offset`, `return_property_quota`) |
 
 </details>
 
@@ -629,9 +639,10 @@ Restrict which shared drives are accessible via MCP tools. Add `drive_access` to
 
 My Drive is always accessible. Setting both `allowed` and `blocked` is an error. Drives can be specified by name (case-insensitive) or ID. The filter applies to Drive, Docs, and Sheets tools.
 
-### Optional Chat, Meet, Drive Activity, and Apps Script tools
+### Optional Chat, Meet, Drive Activity, Apps Script, and Analytics tools
+<a id="optional-chat-meet-drive-activity-and-apps-script-tools"></a>
 
-Chat, Meet, Drive Activity, and Apps Script tools are off unless you opt in. They are not registered, and their OAuth scopes are not requested, until the matching flag is true in `config.json`:
+Chat, Meet, Drive Activity, Apps Script, and Analytics tools are off unless you opt in (`false` by default). They are not registered, and their OAuth scopes are not requested, until the matching flag is true in `config.json` (or `"analytics"` is enabled in a specific account's `services` list):
 
 ```json
 {
@@ -639,12 +650,13 @@ Chat, Meet, Drive Activity, and Apps Script tools are off unless you opt in. The
     "chat": true,
     "meet": true,
     "drive_activity": true,
-    "apps_script": true
+    "apps_script": true,
+    "analytics": true
   }
 }
 ```
 
-Enable only the flags you need. Then enable the matching API in the same Google Cloud project — [Chat API](https://console.cloud.google.com/apis/library/chat.googleapis.com), [Meet API](https://console.cloud.google.com/apis/library/meet.googleapis.com), [Drive Activity API](https://console.cloud.google.com/apis/library/driveactivity.googleapis.com), or [Google Apps Script API](https://console.cloud.google.com/apis/library/script.googleapis.com) — and run `gsuite-mcp auth user@example.com` so the consent screen can grant the new scopes. For Apps Script, also turn on the per-account **Google Apps Script API** toggle at [Apps Script user settings](https://script.google.com/home/usersettings). Restart the MCP server after changing `features` so the new tools are registered. Existing tokens keep working for Gmail, Calendar, Drive, Docs, Sheets, Slides, Forms, Tasks, Contacts, and Search Console without that step. Search Console is part of the default tool set: accounts that signed in before the `webmasters` scope existed need one `gsuite-mcp auth <email>` re-run before Search Console calls succeed.
+Enable only the flags you need. Then enable the matching API in the same Google Cloud project — [Chat API](https://console.cloud.google.com/apis/library/chat.googleapis.com), [Meet API](https://console.cloud.google.com/apis/library/meet.googleapis.com), [Drive Activity API](https://console.cloud.google.com/apis/library/driveactivity.googleapis.com), [Google Apps Script API](https://console.cloud.google.com/apis/library/script.googleapis.com), or for Analytics both [Google Analytics Admin API](https://console.cloud.google.com/apis/library/analyticsadmin.googleapis.com) and [Google Analytics Data API](https://console.cloud.google.com/apis/library/analyticsdata.googleapis.com) — and run `gsuite-mcp auth user@example.com` so the consent screen can grant the new scopes (Analytics uses `https://www.googleapis.com/auth/analytics.readonly`). For Apps Script, also turn on the per-account **Google Apps Script API** toggle at [Apps Script user settings](https://script.google.com/home/usersettings). Restart the MCP server after changing `features` so the new tools are registered. Existing tokens keep working for Gmail, Calendar, Drive, Docs, Sheets, Slides, Forms, Tasks, Contacts, and Search Console without that step. Search Console is part of the default tool set: accounts that signed in before the `webmasters` scope existed need one `gsuite-mcp auth <email>` re-run before Search Console calls succeed.
 
 Apps Script provisioning uses `script.projects` to create and verify a private standalone project and `script.processes` to list executions. `appsscript_provision_recipe` stops after the verified upload. The owner previews and installs any daily trigger in the Apps Script editor. `scripts.run` is not used: an API executable deployment plus a shared standard Cloud project per account adds more setup than that handoff saves. Pass `account` explicitly (`user@example.com`). A first look is `dry_run: true` with `recipe` set to `gmail-newsletter-retention`. See [docs/APPS_SCRIPT_RUNBOOK.md](docs/APPS_SCRIPT_RUNBOOK.md).
 

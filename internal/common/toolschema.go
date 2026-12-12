@@ -21,6 +21,7 @@ type toolDraft struct {
 	description string
 	properties  map[string]any
 	required    []string
+	annotations *mcp.ToolAnnotations
 }
 
 // NewTool builds an MCP tool whose InputSchema is an explicit JSON Schema
@@ -53,6 +54,7 @@ func NewTool(name string, opts ...ToolOption) *mcp.Tool {
 		Name:        name,
 		Description: draft.description,
 		InputSchema: schema,
+		Annotations: draft.annotations,
 	}
 }
 
@@ -91,6 +93,35 @@ func WithDescription(description string) ToolOption {
 	}
 }
 
+// WithAnnotations sets MCP tool annotations (such as ReadOnlyHint).
+func WithAnnotations(ann *mcp.ToolAnnotations) ToolOption {
+	return func(draft *toolDraft) {
+		if ann == nil {
+			draft.annotations = nil
+			return
+		}
+		cloned := *ann
+		if ann.DestructiveHint != nil {
+			cloned.DestructiveHint = new(*ann.DestructiveHint)
+		}
+		if ann.OpenWorldHint != nil {
+			cloned.OpenWorldHint = new(*ann.OpenWorldHint)
+		}
+		draft.annotations = &cloned
+	}
+}
+
+// WithReadOnlyHint marks the tool as read-only via [mcp.ToolAnnotations].
+func WithReadOnlyHint() ToolOption {
+	return func(draft *toolDraft) {
+		if draft.annotations == nil {
+			draft.annotations = &mcp.ToolAnnotations{ReadOnlyHint: true}
+			return
+		}
+		draft.annotations.ReadOnlyHint = true
+	}
+}
+
 // WithString adds a string property.
 func WithString(name string, opts ...PropertyOption) ToolOption {
 	return func(draft *toolDraft) {
@@ -109,6 +140,13 @@ func WithNumber(name string, opts ...PropertyOption) ToolOption {
 func WithBoolean(name string, opts ...PropertyOption) ToolOption {
 	return func(draft *toolDraft) {
 		setProperty(draft, name, propertySchema("boolean", opts))
+	}
+}
+
+// WithObject adds an object property.
+func WithObject(name string, opts ...PropertyOption) ToolOption {
+	return func(draft *toolDraft) {
+		setProperty(draft, name, propertySchema("object", opts))
 	}
 }
 
@@ -153,13 +191,24 @@ func Enum(values ...string) PropertyOption {
 // WithStringItems sets an array property's items schema to type string.
 func WithStringItems(opts ...PropertyOption) PropertyOption {
 	return func(schema map[string]any) {
-		items := map[string]any{"type": "string"}
-		for _, opt := range opts {
-			opt(items)
-		}
-		delete(items, "required")
-		schema["items"] = items
+		setArrayItemsSchema(schema, "string", opts)
 	}
+}
+
+// WithObjectItems sets an array property's items schema to type object.
+func WithObjectItems(opts ...PropertyOption) PropertyOption {
+	return func(schema map[string]any) {
+		setArrayItemsSchema(schema, "object", opts)
+	}
+}
+
+func setArrayItemsSchema(schema map[string]any, itemType string, opts []PropertyOption) {
+	items := map[string]any{"type": itemType}
+	for _, opt := range opts {
+		opt(items)
+	}
+	delete(items, "required")
+	schema["items"] = items
 }
 
 // SchemaType returns the JSON Schema type of an input schema object.

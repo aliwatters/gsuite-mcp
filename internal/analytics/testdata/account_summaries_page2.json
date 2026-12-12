@@ -1,0 +1,18 @@
+{
+  "accountSummaries": [
+    {
+      "name": "accountSummaries/100002",
+      "account": "accounts/100002",
+      "displayName": "Example Docs",
+      "propertySummaries": [
+        {
+          "property": "properties/200003",
+          "displayName": "Example Documentation Portal",
+          "propertyType": "PROPERTY_TYPE_ORDINARY",
+          "parent": "accounts/100002",
+          "canEdit": false
+        }
+      ]
+    }
+  ]
+}

@@ -759,7 +759,7 @@ func TestFeatureFlags(t *testing.T) {
 
 	t.Run("explicit false stays false", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.json")
-		body := []byte(`{"features":{"chat":false,"meet":false,"drive_activity":false,"apps_script":false,"large_doc_indexing":false}}`)
+		body := []byte(`{"features":{"chat":false,"meet":false,"drive_activity":false,"apps_script":false,"analytics":false,"large_doc_indexing":false}}`)
 		if err := os.WriteFile(path, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -770,14 +770,14 @@ func TestFeatureFlags(t *testing.T) {
 		if cfg.Features == nil {
 			t.Fatal("features missing")
 		}
-		if cfg.Features.Chat || cfg.Features.Meet || cfg.Features.DriveActivity || cfg.Features.AppsScript || cfg.Features.LargeDocIndexing {
+		if cfg.Features.Chat || cfg.Features.Meet || cfg.Features.DriveActivity || cfg.Features.AppsScript || cfg.Features.Analytics || cfg.Features.LargeDocIndexing {
 			t.Fatalf("flags = %#v, want all false", cfg.Features)
 		}
 	})
 
 	t.Run("opt-in keys", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.json")
-		body := []byte(`{"features":{"chat":true,"meet":true,"drive_activity":true,"apps_script":true}}`)
+		body := []byte(`{"features":{"chat":true,"meet":true,"drive_activity":true,"apps_script":true,"analytics":true}}`)
 		if err := os.WriteFile(path, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -785,7 +785,7 @@ func TestFeatureFlags(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Features == nil || !cfg.Features.Chat || !cfg.Features.Meet || !cfg.Features.DriveActivity || !cfg.Features.AppsScript {
+		if cfg.Features == nil || !cfg.Features.Chat || !cfg.Features.Meet || !cfg.Features.DriveActivity || !cfg.Features.AppsScript || !cfg.Features.Analytics {
 			t.Fatalf("flags = %#v", cfg.Features)
 		}
 		if cfg.Features.LargeDocIndexing {
@@ -1127,5 +1127,49 @@ func TestParseServiceList(t *testing.T) {
 		if _, err := ParseServiceList(bad); err == nil {
 			t.Errorf("ParseServiceList(%q) expected error, got nil", bad)
 		}
+	}
+}
+
+func TestAnalyticsFeatureAndAccountServices(t *testing.T) {
+	defaultCfg := Config{}
+	if slices.Contains(defaultCfg.GlobalEnabledServices(), "analytics") {
+		t.Fatal("analytics enabled by default in GlobalEnabledServices")
+	}
+	if slices.Contains(defaultCfg.EnabledServicesForAccount("analyst@example.com"), "analytics") {
+		t.Fatal("analytics enabled by default for unrestricted account")
+	}
+
+	globalCfg := Config{Features: &Features{Analytics: true}}
+	if !slices.Contains(globalCfg.GlobalEnabledServices(), "analytics") {
+		t.Fatal("analytics missing from GlobalEnabledServices when features.analytics=true")
+	}
+	if !slices.Contains(globalCfg.EnabledServicesForAccount("analyst@example.com"), "analytics") {
+		t.Fatal("analytics missing from EnabledServicesForAccount when features.analytics=true")
+	}
+
+	perAccountCfg := Config{
+		Accounts: map[string]AccountProfile{
+			"analyst@example.com": {Services: []string{"analytics"}},
+			"noanalytics@example.com": {
+				ExcludeServices: []string{"analytics"},
+			},
+		},
+	}
+	if got := perAccountCfg.EnabledServicesForAccount("analyst@example.com"); !slices.Equal(got, []string{"analytics"}) {
+		t.Fatalf("EnabledServicesForAccount(analyst) = %v, want [analytics]", got)
+	}
+	if allowed, reason := perAccountCfg.AccountAllowsService("analyst@example.com", "analytics"); !allowed || reason != "" {
+		t.Fatalf("AccountAllowsService(analyst, analytics) = (%v, %q), want (true, empty)", allowed, reason)
+	}
+
+	globalWithExclude := Config{
+		Features: &Features{Analytics: true},
+		Accounts: perAccountCfg.Accounts,
+	}
+	if slices.Contains(globalWithExclude.EnabledServicesForAccount("noanalytics@example.com"), "analytics") {
+		t.Fatal("exclude_services did not suppress analytics")
+	}
+	if allowed, _ := globalWithExclude.AccountAllowsService("noanalytics@example.com", "analytics"); allowed {
+		t.Fatal("AccountAllowsService allowed excluded analytics service")
 	}
 }

@@ -191,12 +191,12 @@ func ScopesForAccount(cfg config.Config, email string) ([]string, error) {
 	return ScopesForServices(cfg.EnabledServicesForAccount(email))
 }
 
-// OptionalScopesForAccount returns the opt-in scopes (Chat, Meet, Drive Activity, Apps Script)
+// OptionalScopesForAccount returns the opt-in scopes (Chat, Meet, Drive Activity, Apps Script, Analytics)
 // that apply to email under cfg.Features and the account's capability profile.
 func OptionalScopesForAccount(cfg config.Config, email string) []string {
 	enabled := cfg.EnabledServicesForAccount(email)
 	var scopes []string
-	for _, optSvc := range []string{"chat", "meet", "driveactivity", "appsscript"} {
+	for _, optSvc := range []string{"chat", "meet", "driveactivity", "appsscript", "analytics"} {
 		if !slices.Contains(enabled, optSvc) {
 			continue
 		}

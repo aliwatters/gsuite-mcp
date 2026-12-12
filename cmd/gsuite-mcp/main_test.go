@@ -204,6 +204,7 @@ func TestNewRegisteredServerOptionalFeatures(t *testing.T) {
 	assertPrefixCount(t, names, "meet_", 0)
 	assertPrefixCount(t, names, "driveactivity_", 0)
 	assertPrefixCount(t, names, "appsscript_", 0)
+	assertPrefixCount(t, names, "analytics_", 0)
 	assertPrefixCount(t, names, "citation_", 0)
 	assertPrefixCount(t, names, "searchconsole_", 5)
 
@@ -216,6 +217,7 @@ func TestNewRegisteredServerOptionalFeatures(t *testing.T) {
 	assertPrefixCount(t, names, "meet_", 0)
 	assertPrefixCount(t, names, "driveactivity_", 0)
 	assertPrefixCount(t, names, "appsscript_", 0)
+	assertPrefixCount(t, names, "analytics_", 0)
 	assertPrefixCount(t, names, "searchconsole_", 5)
 
 	body = []byte(`{"features":{"chat":true,"meet":true,"drive_activity":true}}`)
@@ -227,6 +229,7 @@ func TestNewRegisteredServerOptionalFeatures(t *testing.T) {
 	assertPrefixCount(t, names, "meet_", 6)
 	assertPrefixCount(t, names, "driveactivity_", 1)
 	assertPrefixCount(t, names, "appsscript_", 0)
+	assertPrefixCount(t, names, "analytics_", 0)
 	assertPrefixCount(t, names, "citation_", 0)
 	assertPrefixCount(t, names, "searchconsole_", 5)
 
@@ -236,10 +239,33 @@ func TestNewRegisteredServerOptionalFeatures(t *testing.T) {
 	}
 	names = registeredToolNames(t, newRegisteredServer())
 	assertPrefixCount(t, names, "appsscript_", 3)
+	assertPrefixCount(t, names, "analytics_", 0)
 	assertPrefixCount(t, names, "chat_", 0)
 	assertPrefixCount(t, names, "meet_", 0)
 	assertPrefixCount(t, names, "driveactivity_", 0)
 	assertPrefixCount(t, names, "searchconsole_", 5)
+
+	body = []byte(`{"features":{"analytics":true}}`)
+	if err := os.WriteFile(config.ConfigPath(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	analyticsServer := newRegisteredServer()
+	tools, err := common.ListServerTools(t.Context(), analyticsServer)
+	if err != nil {
+		t.Fatalf("list analytics tools: %v", err)
+	}
+	names = registeredToolNames(t, analyticsServer)
+	assertPrefixCount(t, names, "analytics_", 3)
+	assertPrefixCount(t, names, "appsscript_", 0)
+	assertPrefixCount(t, names, "chat_", 0)
+	assertPrefixCount(t, names, "meet_", 0)
+	assertPrefixCount(t, names, "driveactivity_", 0)
+	assertPrefixCount(t, names, "searchconsole_", 5)
+	for _, tool := range tools {
+		if strings.HasPrefix(tool.Name, "analytics_") && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
+			t.Errorf("tool %q missing ReadOnlyHint=true annotation: %#v", tool.Name, tool.Annotations)
+		}
+	}
 }
 
 func TestNewRegisteredServerLogsConfigLoadError(t *testing.T) {
@@ -259,6 +285,7 @@ func TestNewRegisteredServerLogsConfigLoadError(t *testing.T) {
 	assertPrefixCount(t, names, "meet_", 0)
 	assertPrefixCount(t, names, "driveactivity_", 0)
 	assertPrefixCount(t, names, "appsscript_", 0)
+	assertPrefixCount(t, names, "analytics_", 0)
 	assertPrefixCount(t, names, "searchconsole_", 5)
 	logged := buf.String()
 	if !strings.Contains(logged, "parsing config.json") || !strings.Contains(logged, "optional features stay disabled") {
