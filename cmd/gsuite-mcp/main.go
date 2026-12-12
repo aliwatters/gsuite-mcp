@@ -62,10 +62,10 @@ func main() {
 			runAuth(os.Args[2:])
 			return
 		case "accounts":
-			runAccounts()
+			os.Exit(runAccountsWithIO(os.Args[2:], os.Stdout, os.Stderr))
 			return
 		case "check":
-			runCheck()
+			os.Exit(runCheckWithIO(os.Args[2:], os.Stdout, os.Stderr))
 			return
 		case "call":
 			os.Exit(runCall(os.Args[2:], os.Stdout, os.Stderr))
@@ -182,9 +182,9 @@ func initializeApp() error {
 	slides.InitDefaultSlidesHandlerDeps(appDeps)
 	tasks.InitDefaultTasksHandlerDeps(appDeps)
 
-	// Compare stored granted scopes with the scopes this binary requests.
-	// Reads local token files only; it does not call the network.
-	auth.LogMissingScopesForStoredAccounts()
+	// Compare stored granted scopes with per-account scopes for active accounts.
+	// Blocked and disabled accounts are skipped; reads local token files only.
+	auth.LogMissingScopesForActiveAccounts()
 
 	return nil
 }
@@ -391,9 +391,15 @@ func printUsage() {
 Usage:
   %s              Start MCP server (for Claude/AI integration)
   %s init         Create initial configuration
-  %s auth [email] Authenticate a Google account (opens browser; email is checked after consent)
-  %s accounts     List authenticated accounts
-  %s check        Verify setup (config, tokens, API access)
+  %s auth [email] [--services s1,s2 | --exclude-services s1,s2] [--unblock]
+                    Authenticate a Google account (opens browser; email is checked after consent)
+  %s accounts [--json]
+                    List configured and authenticated accounts with status and services
+  %s accounts block <email> [--reason "..."]
+                    Mark an account blocked so checks and tools skip it
+  %s accounts unblock <email>
+                    Reset a blocked or disabled account back to active
+  %s check [--json] Verify setup (config, active accounts, enabled API access)
   %s call <tool> --account <email> (--args '<json>' | --args-file <path>)
                     Call a registered tool without starting an auth flow
                     Exit codes: 0 success, 1 tool/argument error, 2 authentication required
@@ -421,7 +427,7 @@ Environment variables:
                             local JSON files (default behaviour).
 
 For more information, see README.md
-`, serverName, serverName, serverName, serverName, serverName, serverName, serverName,
+`, serverName, serverName, serverName, serverName, serverName, serverName, serverName, serverName, serverName,
 		config.DefaultConfigDir(),
 		config.DefaultConfigDir(), config.ConfigPath(), config.CredentialsDir(), config.ClientSecretPath(),
 		config.DefaultOAuthPort)
@@ -474,8 +480,22 @@ func parseAuthTarget(args []string) (string, error) {
 // runAuth authenticates a Google account using the local OAuth callback.
 // An optional email preselects that account and refuses a different consent
 // without saving credentials or changing the default account.
+// Service restrictions (--services / --exclude-services) and --unblock are
+// written to config.json only after OAuth consent succeeds.
 func runAuth(args []string) {
-	expected, err := parseAuthTarget(args)
+	opts, err := parseAuthArgs(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		os.Exit(1)
+	}
+
+	scopes, err := resolveAuthPlan(opts, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
@@ -488,118 +508,27 @@ func runAuth(args []string) {
 	}
 
 	ctx := context.Background()
-	email, err := mgr.AuthenticateAccount(ctx, expected)
+	email, err := mgr.AuthenticateAccountWithScopes(ctx, opts.email, scopes)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Authentication error: %v\n", err)
 		os.Exit(1)
 	}
 
-	fmt.Printf("Successfully authenticated: %s\n", email)
-	fmt.Printf("Confirm the connected address with '%s accounts'.\n", serverName)
-}
-
-// accountInfo holds per-account display information for the accounts command.
-type accountInfo struct {
-	Email  string `json:"email"`
-	Status string `json:"status"`
-	Detail string `json:"detail,omitempty"`
-}
-
-// runAccounts lists authenticated accounts with token health status.
-// Flags:
-//
-//	--json   output machine-readable JSON
-func runAccounts() {
-	jsonMode := false
-	for _, arg := range os.Args[2:] {
-		if arg == "--json" {
-			jsonMode = true
-		}
-	}
-
-	emails, err := config.GetAuthenticatedEmails()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error reading credentials: %v\n", err)
+	if err := applyAuthConfigUpdate(email, opts); err != nil {
+		fmt.Fprintf(os.Stderr, "Error updating account profile in config.json: %v\n", err)
 		os.Exit(1)
 	}
 
-	if len(emails) == 0 {
-		if jsonMode {
-			enc := json.NewEncoder(os.Stdout)
-			enc.SetIndent("", "  ")
-			enc.Encode([]accountInfo{}) //nolint:errcheck
-		} else {
-			fmt.Printf("No authenticated accounts found.\n")
-			fmt.Printf("\nRun '%s auth [email]' to authenticate a Google account.\n", serverName)
-		}
-		return
+	fmt.Printf("Successfully authenticated: %s\n", email)
+	if opts.servicesSet {
+		fmt.Printf("Configured enabled services for %s: %s\n", email, strings.Join(opts.services, ", "))
+	} else if opts.excludeSet {
+		fmt.Printf("Configured excluded services for %s: %s\n", email, strings.Join(opts.excludeServices, ", "))
 	}
-
-	mgr, err := auth.NewManager()
-	if err != nil {
-		// If we can't build the manager (missing client_secret.json), list accounts without health.
-		if jsonMode {
-			var infos []accountInfo
-			for _, e := range emails {
-				infos = append(infos, accountInfo{Email: e, Status: "unknown", Detail: "cannot read client_secret.json"})
-			}
-			enc := json.NewEncoder(os.Stdout)
-			enc.SetIndent("", "  ")
-			enc.Encode(infos) //nolint:errcheck
-		} else {
-			fmt.Printf("Authenticated accounts:\n\n")
-			for _, e := range emails {
-				fmt.Printf("  %s  [status unknown — cannot read client_secret.json]\n", e)
-			}
-			fmt.Printf("\nRun '%s auth <email>' to add another account.\n", serverName)
-		}
-		return
+	if opts.unblock {
+		fmt.Printf("Account %s unblocked and marked active.\n", email)
 	}
-
-	ctx := context.Background()
-	var infos []accountInfo
-
-	for _, email := range emails {
-		_, clientErr := mgr.GetClientForEmail(ctx, email)
-		info := accountInfo{Email: email}
-		switch {
-		case clientErr == nil:
-			info.Status = "valid"
-		case errors.Is(clientErr, auth.ErrAuthExpired):
-			info.Status = "expired"
-			info.Detail = fmt.Sprintf("re-auth required: run 'gsuite-mcp auth'")
-		default:
-			info.Status = "error"
-			info.Detail = clientErr.Error()
-		}
-		infos = append(infos, info)
-	}
-
-	if jsonMode {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		enc.Encode(infos) //nolint:errcheck
-		return
-	}
-
-	fmt.Printf("Authenticated accounts:\n\n")
-	needsReauth := false
-	for _, info := range infos {
-		switch info.Status {
-		case "valid":
-			fmt.Printf("  ✓  %s  [valid]\n", info.Email)
-		case "expired":
-			fmt.Printf("  ✗  %s  [expired — re-auth required]\n", info.Email)
-			needsReauth = true
-		default:
-			fmt.Printf("  ?  %s  [error: %s]\n", info.Email, info.Detail)
-		}
-	}
-
-	fmt.Printf("\nRun '%s auth <email>' to add another account.\n", serverName)
-	if needsReauth {
-		fmt.Printf("Run '%s auth <email>' again for each expired account to re-authenticate.\n", serverName)
-	}
+	fmt.Printf("Confirm the connected address with '%s accounts'.\n", serverName)
 }
 
 // registerCitationIfEnabled registers citation tools if the large_doc_indexing feature is enabled.

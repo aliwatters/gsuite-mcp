@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/option"
 
+	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
@@ -225,14 +227,23 @@ func WithDriveAccessCheck(handler func(context.Context, *mcp.CallToolRequest) (*
 		}
 		fileID = ExtractGoogleResourceID(fileID)
 
-		email, err := ResolveAccountFromRequest(request)
+		email, err := ResolveAccountFromRequestWithDeps(request, d)
 		if err != nil {
+			if isAccountPolicyError(err) {
+				return NewToolResultError(err.Error()), nil
+			}
 			// Let the handler deal with auth errors
 			return handler(ctx, request)
 		}
 
-		client, err := d.AuthManager.GetClientOrAuthenticate(ctx, email, false)
+		if d.AuthManager == nil {
+			return handler(ctx, request)
+		}
+		client, err := d.AuthManager.GetClientOrAuthenticateForServices(ctx, email, []string{"drive"}, false)
 		if err != nil {
+			if errors.Is(err, auth.ErrAccountBlocked) || errors.Is(err, auth.ErrAccountDisabled) {
+				return NewToolResultError(err.Error()), nil
+			}
 			return handler(ctx, request)
 		}
 
@@ -242,4 +253,10 @@ func WithDriveAccessCheck(handler func(context.Context, *mcp.CallToolRequest) (*
 
 		return handler(ctx, request)
 	}
+}
+
+func isAccountPolicyError(err error) bool {
+	return errors.Is(err, auth.ErrAccountBlocked) ||
+		errors.Is(err, auth.ErrAccountDisabled) ||
+		errors.Is(err, auth.ErrServiceNotEnabledForAccount)
 }

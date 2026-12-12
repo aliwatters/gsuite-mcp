@@ -1,9 +1,12 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -803,4 +806,326 @@ func TestFeatureFlags(t *testing.T) {
 			t.Fatalf("camelCase key was accepted: %#v", cfg.Features)
 		}
 	})
+}
+
+func TestAccountProfileValidation(t *testing.T) {
+	t.Run("valid profiles pass", func(t *testing.T) {
+		cfg := Config{
+			Accounts: map[string]AccountProfile{
+				"student@university.example": {
+					Status: AccountStatusBlocked,
+					Reason: "Error 400: admin_policy_enforced",
+				},
+				"alice@example.com": {
+					Status:   AccountStatusActive,
+					Services: []string{"calendar", "tasks"},
+				},
+				"team@workspace.example": {
+					Status:          AccountStatusDisabled,
+					Reason:          "offboarded",
+					ExcludeServices: []string{"gmail", "chat"},
+				},
+			},
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("Validate() unexpected error: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		cfg  Config
+		want string
+	}{
+		{
+			name: "invalid status",
+			cfg: Config{
+				Accounts: map[string]AccountProfile{
+					"alice@example.com": {Status: "paused"},
+				},
+			},
+			want: "invalid status",
+		},
+		{
+			name: "both services and exclude_services",
+			cfg: Config{
+				Accounts: map[string]AccountProfile{
+					"alice@example.com": {
+						Services:        []string{"calendar"},
+						ExcludeServices: []string{"gmail"},
+					},
+				},
+			},
+			want: "cannot set both",
+		},
+		{
+			name: "unknown service in services",
+			cfg: Config{
+				Accounts: map[string]AccountProfile{
+					"alice@example.com": {Services: []string{"nonexistent"}},
+				},
+			},
+			want: "unknown service",
+		},
+		{
+			name: "identity rejected in services",
+			cfg: Config{
+				Accounts: map[string]AccountProfile{
+					"alice@example.com": {Services: []string{"identity"}},
+				},
+			},
+			want: "always implicit",
+		},
+		{
+			name: "unknown service in exclude_services",
+			cfg: Config{
+				Accounts: map[string]AccountProfile{
+					"alice@example.com": {ExcludeServices: []string{"bogus"}},
+				},
+			},
+			want: "unknown service",
+		},
+		{
+			name: "invalid account key",
+			cfg: Config{
+				Accounts: map[string]AccountProfile{
+					"../bad@example.com": {Status: AccountStatusBlocked},
+				},
+			},
+			want: "path",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.cfg.Validate()
+			if err == nil {
+				t.Fatalf("expected validation error containing %q, got nil", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Validate() error = %q, want substring %q", err.Error(), tc.want)
+			}
+		})
+	}
+}
+
+func TestAccountsCanonicalizeOnReadAndRejectCollisions(t *testing.T) {
+	t.Run("canonicalizes uppercase and whitespace with log", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.json")
+		body := `{"accounts":{"  Student@University.Example ":{"status":"blocked","reason":"policy"}}}`
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		var logs bytes.Buffer
+		origWriter := log.Writer()
+		log.SetOutput(&logs)
+		t.Cleanup(func() { log.SetOutput(origWriter) })
+
+		cfg, err := loadConfigFromPath(path)
+		if err != nil {
+			t.Fatalf("loadConfigFromPath: %v", err)
+		}
+		profile, ok := cfg.Accounts["student@university.example"]
+		if !ok {
+			t.Fatalf("canonical key missing in Accounts: %#v", cfg.Accounts)
+		}
+		if profile.Status != AccountStatusBlocked || profile.Reason != "policy" {
+			t.Fatalf("unexpected profile: %#v", profile)
+		}
+		if !strings.Contains(logs.String(), "canonicalized account key") {
+			t.Fatalf("expected canonicalization log, got %q", logs.String())
+		}
+	})
+
+	t.Run("refuses duplicate canonical keys", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.json")
+		body := `{"accounts":{"Alice@Example.com":{"status":"blocked"},"alice@example.com":{"status":"active"}}}`
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err := loadConfigFromPath(path)
+		if err == nil {
+			t.Fatal("expected collision error for duplicate canonical account keys")
+		}
+		if !strings.Contains(err.Error(), "duplicate entry") {
+			t.Fatalf("error = %q, want duplicate entry message", err.Error())
+		}
+	})
+}
+
+func TestEnabledServicesAndAccountAllowsService(t *testing.T) {
+	cfg := Config{
+		Features: &Features{
+			Chat:       true,
+			AppsScript: false,
+		},
+		Accounts: map[string]AccountProfile{
+			"restricted@example.com": {
+				Status:   AccountStatusActive,
+				Services: []string{"tasks", "appsscript", "calendar"},
+			},
+			"excluded@example.com": {
+				ExcludeServices: []string{"gmail", "chat"},
+			},
+			"student@university.example": {
+				Status: AccountStatusBlocked,
+				Reason: "Error 400: admin_policy_enforced",
+			},
+			"retired@example.com": {
+				Status: AccountStatusDisabled,
+			},
+		},
+	}
+
+	if got := cfg.EnabledServicesForAccount("restricted@example.com"); !slices.Equal(got, []string{"calendar", "tasks", "appsscript"}) {
+		t.Fatalf("EnabledServicesForAccount(restricted) = %v", got)
+	}
+
+	excludedSvcs := cfg.EnabledServicesForAccount("excluded@example.com")
+	if slices.Contains(excludedSvcs, "gmail") || slices.Contains(excludedSvcs, "chat") {
+		t.Fatalf("excluded services still present: %v", excludedSvcs)
+	}
+	if !slices.Contains(excludedSvcs, "calendar") || !slices.Contains(excludedSvcs, "drive") {
+		t.Fatalf("expected default non-excluded services, got: %v", excludedSvcs)
+	}
+
+	if allowed, reason := cfg.AccountAllowsService("RESTRICTED@EXAMPLE.COM", "calendar"); !allowed || reason != "" {
+		t.Fatalf("expected calendar allowed, got (%v, %q)", allowed, reason)
+	}
+	if allowed, reason := cfg.AccountAllowsService("restricted@example.com", "gmail"); allowed || !strings.Contains(reason, "disabled for account") {
+		t.Fatalf("expected gmail disallowed with reason, got (%v, %q)", allowed, reason)
+	}
+	if allowed, reason := cfg.AccountAllowsService("student@university.example", "calendar"); allowed || !strings.Contains(reason, "admin_policy_enforced") {
+		t.Fatalf("expected blocked reason, got (%v, %q)", allowed, reason)
+	}
+	if allowed, reason := cfg.AccountAllowsService("retired@example.com", "gmail"); allowed || !strings.Contains(reason, "disabled") {
+		t.Fatalf("expected disabled reason, got (%v, %q)", allowed, reason)
+	}
+}
+
+func TestGetDefaultEmailSkipsBlockedAndDisabledAccounts(t *testing.T) {
+	orig := configDirOverride
+	SetConfigDir(t.TempDir())
+	t.Cleanup(func() { configDirOverride = orig })
+
+	if err := EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+	for _, email := range []string{"alice@example.com", "bob@example.com", "carol@example.com"} {
+		if err := os.WriteFile(CredentialPathForEmail(email), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfgBody := `{
+  "default_account": "alice@example.com",
+  "accounts": {
+    "alice@example.com": {"status": "blocked", "reason": "admin_policy_enforced"},
+    "bob@example.com": {"status": "disabled"}
+  }
+}`
+	if err := os.WriteFile(ConfigPath(), []byte(cfgBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := GetDefaultEmail(); got != "carol@example.com" {
+		t.Fatalf("GetDefaultEmail() = %q, want carol@example.com", got)
+	}
+}
+
+func TestAccountProfilePersistencePreservesFieldsAndMode0600(t *testing.T) {
+	orig := configDirOverride
+	SetConfigDir(t.TempDir())
+	t.Cleanup(func() { configDirOverride = orig })
+
+	if err := EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"oauth_port":39000,"custom_note":"keep","accounts":{"student@university.example":{"services":["calendar","tasks"]}}}`
+	if err := os.WriteFile(ConfigPath(), []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SetAccountBlocked("Student@University.Example", "Error 400: admin_policy_enforced"); err != nil {
+		t.Fatalf("SetAccountBlocked: %v", err)
+	}
+
+	info, err := os.Stat(ConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Fatalf("config.json mode = %04o, want 0600", mode)
+	}
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OAuthPort != 39000 {
+		t.Fatalf("OAuthPort = %d, want 39000", cfg.OAuthPort)
+	}
+	status, reason := cfg.AccountStatus("student@university.example")
+	if status != AccountStatusBlocked || reason != "Error 400: admin_policy_enforced" {
+		t.Fatalf("AccountStatus = (%q, %q)", status, reason)
+	}
+	// Existing services must survive block -> unblock.
+	if got := cfg.EnabledServicesForAccount("student@university.example"); !slices.Equal(got, []string{"calendar", "tasks"}) {
+		t.Fatalf("EnabledServicesForAccount after block = %v", got)
+	}
+
+	rawData, err := os.ReadFile(ConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawData), `"custom_note": "keep"`) {
+		t.Fatalf("unrelated key dropped from config.json: %s", rawData)
+	}
+
+	changed, err := SetAccountUnblocked("student@university.example")
+	if err != nil || !changed {
+		t.Fatalf("SetAccountUnblocked = (%v, %v), want (true, nil)", changed, err)
+	}
+	changedAgain, err := SetAccountUnblocked("student@university.example")
+	if err != nil || changedAgain {
+		t.Fatalf("second SetAccountUnblocked = (%v, %v), want (false, nil)", changedAgain, err)
+	}
+
+	cfg, err = LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.IsAccountActive("student@university.example") {
+		t.Fatal("expected account active after unblock")
+	}
+	if got := cfg.EnabledServicesForAccount("student@university.example"); !slices.Equal(got, []string{"calendar", "tasks"}) {
+		t.Fatalf("services not preserved on unblock: %v", got)
+	}
+
+	if err := SetAccountServices("student@university.example", nil, []string{"gmail"}, false); err != nil {
+		t.Fatalf("SetAccountServices: %v", err)
+	}
+	cfg, err = LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := cfg.AccountProfileFor("student@university.example")
+	if !ok || len(p.Services) != 0 || !slices.Equal(p.ExcludeServices, []string{"gmail"}) {
+		t.Fatalf("unexpected profile after switching to exclude_services: %#v", p)
+	}
+}
+
+func TestParseServiceList(t *testing.T) {
+	got, err := ParseServiceList(" Calendar, tasks, calendar ")
+	if err != nil {
+		t.Fatalf("ParseServiceList unexpected error: %v", err)
+	}
+	if !slices.Equal(got, []string{"calendar", "tasks"}) {
+		t.Fatalf("ParseServiceList = %v, want [calendar tasks]", got)
+	}
+
+	for _, bad := range []string{"", "   ", "calendar,,tasks", "identity", "unknown"} {
+		if _, err := ParseServiceList(bad); err == nil {
+			t.Errorf("ParseServiceList(%q) expected error, got nil", bad)
+		}
+	}
 }
