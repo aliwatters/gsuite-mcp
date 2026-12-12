@@ -3,6 +3,8 @@ package calendar
 import (
 	"context"
 	"fmt"
+	"log"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/calendar/v3"
@@ -48,6 +50,64 @@ func TestableCalendarListCalendars(ctx context.Context, request *mcp.CallToolReq
 	result := map[string]any{
 		"calendars": calendars,
 		"count":     len(calendars),
+	}
+
+	return common.MarshalToolResult(result)
+}
+
+// TestableCalendarCreateCalendar creates a new secondary calendar.
+func TestableCalendarCreateCalendar(ctx context.Context, request *mcp.CallToolRequest, deps *CalendarHandlerDeps) (*mcp.CallToolResult, error) {
+	srv, errResult, ok := ResolveCalendarServiceOrError(ctx, request, deps)
+	if !ok {
+		return errResult, nil
+	}
+
+	args := common.Args(request)
+	summary, errResult := common.RequireStringArg(args, "summary")
+	if errResult != nil {
+		log.Printf("calendar_create_calendar rejected: missing summary")
+		return errResult, nil
+	}
+	summary = strings.TrimSpace(summary)
+	if summary == "" {
+		log.Printf("calendar_create_calendar rejected: blank summary")
+		return common.NewToolResultError("summary parameter is required"), nil
+	}
+
+	description, errResult := parseOptionalStringArg(args, "description")
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	timeZone, errResult := validateCalendarTimeZone(args)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	cal := &calendar.Calendar{
+		Summary:     summary,
+		Description: description,
+		TimeZone:    timeZone,
+	}
+
+	created, err := srv.CreateCalendar(ctx, cal)
+	if err != nil {
+		log.Printf("calendar_create_calendar API error: %v", err)
+		return common.NewToolResultError(fmt.Sprintf("Calendar API error: %v", err)), nil
+	}
+
+	result := map[string]any{
+		"id":      created.Id,
+		"summary": created.Summary,
+	}
+	if created.Description != "" {
+		result["description"] = created.Description
+	}
+	if created.TimeZone != "" {
+		result["time_zone"] = created.TimeZone
+	}
+	if created.Location != "" {
+		result["location"] = created.Location
 	}
 
 	return common.MarshalToolResult(result)

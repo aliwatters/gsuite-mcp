@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,9 +18,9 @@ import (
 // These reduce response payload size by only requesting needed fields.
 const (
 	// CalendarEventListFields contains fields for event listings (compact format)
-	CalendarEventListFields = "nextPageToken,items(id,summary,status,start,end,location,colorId,htmlLink,hangoutLink,eventType)"
+	CalendarEventListFields = "nextPageToken,items(id,summary,status,start,end,location,colorId,htmlLink,hangoutLink,eventType,recurrence,transparency)"
 	// CalendarEventGetFields contains fields for single event retrieval (full format)
-	CalendarEventGetFields = "id,summary,status,description,location,colorId,start,end,htmlLink,created,updated,creator,organizer,attendees,reminders,recurrence,recurringEventId,hangoutLink,conferenceData,eventType"
+	CalendarEventGetFields = "id,summary,status,description,location,colorId,start,end,htmlLink,created,updated,creator,organizer,attendees,reminders,recurrence,recurringEventId,transparency,hangoutLink,conferenceData,eventType"
 	// CalendarListFields contains fields for calendar list
 	CalendarListFields = "items(id,summary,description,primary,backgroundColor,accessRole,timeZone)"
 )
@@ -168,6 +170,85 @@ func buildConferenceData(calendarID, startTime, summary string) *calendar.Confer
 	}
 }
 
+// parseOptionalStringArg reads an optional string argument, rejecting non-string values.
+func parseOptionalStringArg(args map[string]any, key string) (string, *mcp.CallToolResult) {
+	raw, present := args[key]
+	if !present || raw == nil {
+		return "", nil
+	}
+	val, ok := raw.(string)
+	if !ok {
+		log.Printf("calendar argument %s rejected: expected string, got %T", key, raw)
+		return "", common.NewToolResultError(fmt.Sprintf("%s: expected a string, got %T", key, raw))
+	}
+	return val, nil
+}
+
+// validateCalendarTimeZone validates an optional IANA time_zone argument.
+func validateCalendarTimeZone(args map[string]any) (string, *mcp.CallToolResult) {
+	raw, errResult := parseOptionalStringArg(args, "time_zone")
+	if errResult != nil {
+		return "", errResult
+	}
+	if raw == "" {
+		return "", nil
+	}
+	tz := strings.TrimSpace(raw)
+	if tz == "" {
+		log.Printf("calendar argument time_zone rejected: blank string")
+		return "", common.NewToolResultError("time_zone cannot be blank")
+	}
+	if strings.EqualFold(tz, "Local") || strings.ContainsAny(tz, " \t") {
+		log.Printf("calendar argument time_zone rejected: invalid zone %q", raw)
+		return "", common.NewToolResultError(fmt.Sprintf("time_zone %q must be an IANA time zone name such as America/Los_Angeles", raw))
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil || loc == nil {
+		log.Printf("calendar argument time_zone rejected: LoadLocation(%q) failed: %v", tz, err)
+		return "", common.NewToolResultError(fmt.Sprintf("time_zone %q is not a valid IANA time zone: %v", tz, err))
+	}
+	return tz, nil
+}
+
+// parseRecurrence extracts and validates optional RFC 5545 recurrence lines.
+// Returns (lines, provided, errResult).
+func parseRecurrence(args map[string]any) ([]string, bool, *mcp.CallToolResult) {
+	raw, present := args["recurrence"]
+	if !present || raw == nil {
+		return nil, false, nil
+	}
+
+	var rawStrings []string
+	switch v := raw.(type) {
+	case []any:
+		rawStrings = make([]string, 0, len(v))
+		for i, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				log.Printf("calendar argument recurrence[%d] rejected: expected string, got %T", i, item)
+				return nil, false, common.NewToolResultError(fmt.Sprintf("recurrence[%d]: expected a non-empty string, got %T", i, item))
+			}
+			rawStrings = append(rawStrings, s)
+		}
+	case []string:
+		rawStrings = v
+	default:
+		log.Printf("calendar argument recurrence rejected: expected array of strings, got %T", raw)
+		return nil, false, common.NewToolResultError(fmt.Sprintf("recurrence: expected an array of RFC 5545 strings, got %T", raw))
+	}
+
+	lines := make([]string, 0, len(rawStrings))
+	for i, s := range rawStrings {
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" {
+			log.Printf("calendar argument recurrence[%d] rejected: empty recurrence line", i)
+			return nil, false, common.NewToolResultError(fmt.Sprintf("recurrence[%d]: recurrence line cannot be empty", i))
+		}
+		lines = append(lines, trimmed)
+	}
+	return lines, true, nil
+}
+
 // === Handle functions - generated via WrapHandler ===
 
 var (
@@ -177,6 +258,7 @@ var (
 	HandleCalendarUpdateEvent     = common.WrapHandler[CalendarService](TestableCalendarUpdateEvent)
 	HandleCalendarDeleteEvent     = common.WrapHandler[CalendarService](TestableCalendarDeleteEvent)
 	HandleCalendarListCalendars   = common.WrapHandler[CalendarService](TestableCalendarListCalendars)
+	HandleCalendarCreateCalendar  = common.WrapHandler[CalendarService](TestableCalendarCreateCalendar)
 	HandleCalendarQuickAdd        = common.WrapHandler[CalendarService](TestableCalendarQuickAdd)
 	HandleCalendarFreeBusy        = common.WrapHandler[CalendarService](TestableCalendarFreeBusy)
 	HandleCalendarListInstances   = common.WrapHandler[CalendarService](TestableCalendarListInstances)

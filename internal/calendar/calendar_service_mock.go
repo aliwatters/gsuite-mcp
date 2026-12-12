@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"google.golang.org/api/calendar/v3"
 
@@ -50,6 +51,39 @@ func (m *MockCalendarService) ListCalendars(ctx context.Context, fields string) 
 	}
 
 	return &calendar.CalendarList{Items: items}, nil
+}
+
+// CreateCalendar creates a new secondary calendar.
+func (m *MockCalendarService) CreateCalendar(ctx context.Context, cal *calendar.Calendar) (*calendar.Calendar, error) {
+	m.recordCall("CreateCalendar", cal.Summary, cal.TimeZone)
+	if m.Error != nil {
+		return nil, m.Error
+	}
+
+	calendarIDCounter++
+	id := fmt.Sprintf("secondary-cal-%d", calendarIDCounter)
+
+	created := &calendar.Calendar{
+		Id:          id,
+		Summary:     cal.Summary,
+		Description: cal.Description,
+		TimeZone:    cal.TimeZone,
+		Location:    cal.Location,
+	}
+
+	m.Calendars[id] = &calendar.CalendarListEntry{
+		Id:          id,
+		Summary:     cal.Summary,
+		Description: cal.Description,
+		TimeZone:    cal.TimeZone,
+		Primary:     false,
+		AccessRole:  "owner",
+	}
+	if m.Events[id] == nil {
+		m.Events[id] = make(map[string]*calendar.Event)
+	}
+
+	return created, nil
 }
 
 // ListEvents returns events from a calendar.
@@ -215,10 +249,14 @@ func (m *MockCalendarService) GetFreeBusy(ctx context.Context, req *calendar.Fre
 	}, nil
 }
 
-// eventIDCounter for generating unique event IDs in tests.
-var eventIDCounter int
+// eventIDCounter and calendarIDCounter generate unique IDs in tests.
+var (
+	eventIDCounter    int
+	calendarIDCounter int
+)
 
-// ResetCalendarIDCounter resets the event ID counter for predictable IDs in tests.
+// ResetCalendarIDCounter resets the mock ID counters for predictable IDs in tests.
 func ResetCalendarIDCounter() {
 	eventIDCounter = 0
+	calendarIDCounter = 0
 }

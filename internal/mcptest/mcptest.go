@@ -32,7 +32,7 @@ const (
 // Update these when adding/removing tools.
 var ServiceToolCounts = map[string]int{
 	"gmail":         57,
-	"calendar":      12,
+	"calendar":      13,
 	"drive":         25,
 	"docs":          29,
 	"sheets":        16,
