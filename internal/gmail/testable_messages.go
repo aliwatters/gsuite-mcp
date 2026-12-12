@@ -107,7 +107,7 @@ func TestableGmailGetMessages(ctx context.Context, request *mcp.CallToolRequest,
 
 	format := common.ParseStringArg(common.Args(request), "format", "full")
 
-	headerMode, errResult := parseHeaderMode(common.Args(request))
+	headerMode, errResult := parseMessagesHeaderMode(common.Args(request))
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -119,7 +119,12 @@ func TestableGmailGetMessages(ctx context.Context, request *mcp.CallToolRequest,
 	messages := make([]map[string]any, 0, len(messageIDsRaw))
 	var errors []string
 
-	opts := FormatMessageOptions{BodyFormat: bodyFormat, HeaderMode: headerMode}
+	formatOpts := FormatMessageOptions{BodyFormat: bodyFormat, HeaderMode: headerMode}
+	if headerMode == HeaderModeTriage {
+		// Base formatting runs in summary mode so payload_headers are not built,
+		// then applyTriageHeaders projects headers and parses auth from msg.
+		formatOpts.HeaderMode = HeaderModeSummary
+	}
 	for _, idRaw := range messageIDsRaw {
 		messageID, ok := idRaw.(string)
 		if !ok {
@@ -132,7 +137,11 @@ func TestableGmailGetMessages(ctx context.Context, request *mcp.CallToolRequest,
 			continue
 		}
 
-		messages = append(messages, FormatMessageWithOptions(msg, opts))
+		formatted := FormatMessageWithOptions(msg, formatOpts)
+		if headerMode == HeaderModeTriage {
+			applyTriageHeaders(formatted, msg)
+		}
+		messages = append(messages, formatted)
 	}
 
 	result := map[string]any{

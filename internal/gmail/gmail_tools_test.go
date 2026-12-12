@@ -991,6 +991,259 @@ func TestGmailGetMessages_HeadersInvalidValueReturnsError(t *testing.T) {
 	}
 }
 
+// newTestMessageWithHeavyMetadata returns a realistic metadata-format message
+// (~1.5+ KB of curated header values) using RFC 2606 domains for testing
+// compact triage header mode (#299).
+func newTestMessageWithHeavyMetadata(id, threadID, authResults, receivedSPF string) *gmail.Message {
+	longBounce := "<bounces+20240101-abcdef1234567890-recipient=example.com@bounce.updates.example.org>"
+	longUnsub := "<mailto:unsubscribe-1234567890abcdef@updates.example.org?subject=unsubscribe>, <https://updates.example.org/unsubscribe/v2?token=" + strings.Repeat("a1b2c3d4", 20) + ">"
+	longRefs := "<msg-0001@updates.example.org> <msg-0002@updates.example.org> <msg-0003@updates.example.org> <msg-0004@updates.example.org>"
+	longARC := "i=1; mx.example.com; dkim=pass header.i=@updates.example.org header.s=sel2024 header.b=AbCdEfGh; spf=pass (mx.example.com: domain of bounce@updates.example.org designates 192.0.2.42 as permitted sender) smtp.mailfrom=bounce@updates.example.org; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=updates.example.org"
+
+	headers := []*gmail.MessagePartHeader{
+		{Name: "Date", Value: "Mon, 1 Jan 2024 12:34:56 +0000"},
+		{Name: "From", Value: "Example Updates <news@updates.example.org>"},
+		{Name: "To", Value: "recipient@example.com"},
+		{Name: "Subject", Value: "Monthly Release Summary"},
+		{Name: "Reply-To", Value: "support@updates.example.org"},
+		{Name: "List-Id", Value: "Updates Digest <digest.updates.example.org>"},
+		{Name: "Cc", Value: "archive@example.com"},
+		{Name: "Sender", Value: "mailer@updates.example.org"},
+		{Name: "Message-ID", Value: "<20240101123456.98765@updates.example.org>"},
+		{Name: "Return-Path", Value: longBounce},
+		{Name: "Delivered-To", Value: "recipient+updates@example.com"},
+		{Name: "X-Original-To", Value: "recipient@example.com"},
+		{Name: "In-Reply-To", Value: "<msg-0004@updates.example.org>"},
+		{Name: "References", Value: longRefs},
+		{Name: "List-Unsubscribe", Value: longUnsub},
+		{Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click"},
+		{Name: "Auto-Submitted", Value: "auto-generated"},
+		{Name: "Precedence", Value: "bulk"},
+		{Name: "Content-Type", Value: "multipart/alternative; boundary=\"0000000000001234567890abcdef\""},
+		{Name: "DKIM-Signature", Value: "v=1; a=rsa-sha256; d=updates.example.org; s=sel2024; b=" + strings.Repeat("x", 256)},
+		{Name: "ARC-Authentication-Results", Value: longARC},
+		{Name: "ARC-Seal", Value: "i=1; a=rsa-sha256; d=example.com; s=arc2024; b=" + strings.Repeat("y", 256)},
+		{Name: "Received", Value: "from mail1.updates.example.org (192.0.2.42) by mx.example.com with ESMTPS; Mon, 1 Jan 2024 12:34:56 +0000"},
+	}
+	if authResults != "" {
+		headers = append(headers, &gmail.MessagePartHeader{Name: "Authentication-Results", Value: authResults})
+	}
+	if receivedSPF != "" {
+		headers = append(headers, &gmail.MessagePartHeader{Name: "Received-SPF", Value: receivedSPF})
+	}
+
+	return &gmail.Message{
+		Id:           id,
+		ThreadId:     threadID,
+		LabelIds:     []string{"INBOX"},
+		Snippet:      "Monthly release highlights and upcoming schedule.",
+		InternalDate: 1704112496000,
+		Payload: &gmail.MessagePart{
+			Headers: headers,
+		},
+	}
+}
+
+func TestGmailGetMessages_DefaultMetadataUnchanged(t *testing.T) {
+	fixtures := NewGmailTestFixtures()
+
+	authResults := "mx.example.com; " +
+		"dkim=pass header.i=@updates.example.org header.s=sel2024 header.b=AbCdEfGh; " +
+		"spf=pass (mx.example.com: domain of bounce@updates.example.org designates 192.0.2.42 as permitted sender) smtp.mailfrom=bounce@updates.example.org; " +
+		"dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=updates.example.org"
+	receivedSPF := "pass (mx.example.com: domain of bounce@updates.example.org designates 192.0.2.42 as permitted sender) client-ip=192.0.2.42;"
+
+	msg := newTestMessageWithHeavyMetadata("msg-default", "thread-1", authResults, receivedSPF)
+	fixtures.MockService.AddMessage(msg)
+
+	result, err := TestableGmailGetMessages(t.Context(), makeRequest(map[string]any{
+		"message_ids": []any{"msg-default"},
+		"format":      "metadata",
+	}), fixtures.Deps)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("expected success, got error: %v", result.Content)
+	}
+
+	response := extractResponse(t, result)
+	messages := response["messages"].([]any)
+	message := messages[0].(map[string]any)
+
+	if _, hasAuth := message["auth"]; hasAuth {
+		t.Error("expected default metadata mode not to add auth object")
+	}
+	headers := message["headers"].(map[string]any)
+	for _, curatedKey := range []string{"authentication-results", "received-spf", "return-path", "list-unsubscribe", "dkim-signature"} {
+		if _, ok := headers[curatedKey]; !ok {
+			t.Errorf("expected default metadata mode to keep curated header %q", curatedKey)
+		}
+	}
+}
+
+func TestGmailGetMessages_HeadersTriageCompactAndSizeBudget(t *testing.T) {
+	fixtures := NewGmailTestFixtures()
+
+	longAuthResults := "mx.example.com; " +
+		"dkim=pass header.i=@updates.example.org header.s=sel2024 header.b=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789; " +
+		"spf=pass (mx.example.com: domain of bounce+20240101@updates.example.org designates 192.0.2.42 as permitted sender; " +
+		"details=" + strings.Repeat("s", 300) + ") smtp.mailfrom=bounce+20240101@updates.example.org; " +
+		"dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=updates.example.org"
+	longReceivedSPF := "pass (mx.example.com: domain of bounce+20240101@updates.example.org designates 192.0.2.42 as permitted sender; " +
+		strings.Repeat("v", 200) + ") client-ip=192.0.2.42;"
+
+	msg := newTestMessageWithHeavyMetadata("msg-triage", "thread-triage", longAuthResults, longReceivedSPF)
+	fixtures.MockService.AddMessage(msg)
+
+	// Measure default metadata message size for comparison.
+	defaultRes, err := TestableGmailGetMessages(t.Context(), makeRequest(map[string]any{
+		"message_ids": []any{"msg-triage"},
+		"format":      "metadata",
+	}), fixtures.Deps)
+	if err != nil || defaultRes.IsError {
+		t.Fatalf("default call failed: err=%v res=%v", err, defaultRes)
+	}
+	defaultText := common.ResultText(defaultRes)
+
+	// Measure triage metadata response.
+	triageRes, err := TestableGmailGetMessages(t.Context(), makeRequest(map[string]any{
+		"message_ids": []any{"msg-triage"},
+		"format":      "metadata",
+		"headers":     "triage",
+	}), fixtures.Deps)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if triageRes.IsError {
+		t.Fatalf("expected success, got error: %v", triageRes.Content)
+	}
+
+	response := extractResponse(t, triageRes)
+	messages, ok := response["messages"].([]any)
+	if !ok || len(messages) != 1 {
+		t.Fatalf("expected 1 message, got %v", response["messages"])
+	}
+	message := messages[0].(map[string]any)
+
+	if _, hasPayloadHeaders := message["payload_headers"]; hasPayloadHeaders {
+		t.Error("expected payload_headers to be absent in triage mode")
+	}
+
+	headers := message["headers"].(map[string]any)
+	wantHeaders := map[string]string{
+		"from":     "Example Updates <news@updates.example.org>",
+		"to":       "recipient@example.com",
+		"subject":  "Monthly Release Summary",
+		"date":     "Mon, 1 Jan 2024 12:34:56 +0000",
+		"reply-to": "support@updates.example.org",
+		"list-id":  "Updates Digest <digest.updates.example.org>",
+	}
+	if len(headers) != len(wantHeaders) {
+		t.Fatalf("expected %d triage headers, got %d: %v", len(wantHeaders), len(headers), headers)
+	}
+	for k, want := range wantHeaders {
+		if headers[k] != want {
+			t.Errorf("headers[%q] = %v, want %q", k, headers[k], want)
+		}
+	}
+	for _, omitted := range []string{"authentication-results", "received-spf", "return-path", "list-unsubscribe", "list-unsubscribe-post", "dkim-signature", "cc", "sender", "references"} {
+		if _, present := headers[omitted]; present {
+			t.Errorf("expected heavy/non-triage header %q to be omitted", omitted)
+		}
+	}
+
+	auth, ok := message["auth"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected parsed auth object, got %T", message["auth"])
+	}
+	if auth["spf"] != "pass" || auth["dkim"] != "pass" || auth["dmarc"] != "pass" || auth["dkim_domain"] != "updates.example.org" {
+		t.Errorf("unexpected auth verdicts: %v", auth)
+	}
+
+	msgBytes, err := json.Marshal(message)
+	if err != nil {
+		t.Fatalf("failed to marshal triage message: %v", err)
+	}
+	if len(msgBytes) >= 600 {
+		t.Errorf("expected triage message JSON < 600 bytes, got %d bytes: %s", len(msgBytes), string(msgBytes))
+	}
+	if len(defaultText) <= len(msgBytes)*2 {
+		t.Errorf("expected triage message (%d bytes) to be much smaller than default metadata response (%d bytes)", len(msgBytes), len(defaultText))
+	}
+}
+
+func TestGmailGetMessages_HeadersTriageAuthVariants(t *testing.T) {
+	fixtures := NewGmailTestFixtures()
+
+	fixtures.MockService.AddMessage(newTestMessageWithHeavyMetadata(
+		"msg-fail", "t1",
+		"mx.example.com; dkim=fail header.d=spoof.example.com; spf=softfail smtp.mailfrom=spoof.example.com; dmarc=fail header.from=spoof.example.com",
+		"",
+	))
+	fixtures.MockService.AddMessage(newTestMessageWithHeavyMetadata(
+		"msg-multi-dkim", "t2",
+		"mx.example.com; dkim=fail header.d=stale.example.net; dkim=pass header.d=verified.example.org; spf=pass; dmarc=pass",
+		"",
+	))
+	fixtures.MockService.AddMessage(newTestMessageWithHeavyMetadata(
+		"msg-spf-fallback", "t3",
+		"",
+		"pass (mx.example.com: domain of sender@example.net designates 192.0.2.8 as permitted sender) client-ip=192.0.2.8;",
+	))
+	fixtures.MockService.AddMessage(newTestMessageWithHeavyMetadata(
+		"msg-none", "t4",
+		"",
+		"",
+	))
+
+	result, err := TestableGmailGetMessages(t.Context(), makeRequest(map[string]any{
+		"message_ids": []any{"msg-fail", "msg-multi-dkim", "msg-spf-fallback", "msg-none"},
+		"format":      "metadata",
+		"headers":     "triage",
+	}), fixtures.Deps)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("expected success, got error: %v", result.Content)
+	}
+
+	response := extractResponse(t, result)
+	messages := response["messages"].([]any)
+	if len(messages) != 4 {
+		t.Fatalf("expected 4 messages, got %d", len(messages))
+	}
+
+	wantAuth := []struct {
+		id         string
+		spf        string
+		dkim       string
+		dmarc      string
+		dkimDomain string
+	}{
+		{id: "msg-fail", spf: "fail", dkim: "fail", dmarc: "fail", dkimDomain: "spoof.example.com"},
+		{id: "msg-multi-dkim", spf: "pass", dkim: "pass", dmarc: "pass", dkimDomain: "verified.example.org"},
+		{id: "msg-spf-fallback", spf: "pass", dkim: "none", dmarc: "none", dkimDomain: ""},
+		{id: "msg-none", spf: "none", dkim: "none", dmarc: "none", dkimDomain: ""},
+	}
+
+	for i, want := range wantAuth {
+		msg := messages[i].(map[string]any)
+		if msg["id"] != want.id {
+			t.Fatalf("message[%d].id = %v, want %q", i, msg["id"], want.id)
+		}
+		auth := msg["auth"].(map[string]any)
+		if auth["spf"] != want.spf || auth["dkim"] != want.dkim || auth["dmarc"] != want.dmarc {
+			t.Errorf("%s auth = %v, want spf=%s dkim=%s dmarc=%s", want.id, auth, want.spf, want.dkim, want.dmarc)
+		}
+		gotDomain, _ := auth["dkim_domain"].(string)
+		if gotDomain != want.dkimDomain {
+			t.Errorf("%s dkim_domain = %q, want %q", want.id, gotDomain, want.dkimDomain)
+		}
+	}
+}
+
 // === gmail_get_thread tests ===
 
 func TestGmailGetThread_Success(t *testing.T) {
