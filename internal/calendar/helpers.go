@@ -47,6 +47,14 @@ func formatEvent(event *calendar.Event) map[string]any {
 		result["hangout_link"] = event.HangoutLink
 	}
 
+	if len(event.Recurrence) > 0 {
+		result["recurrence"] = event.Recurrence
+	}
+
+	if event.Transparency != "" {
+		result["transparency"] = event.Transparency
+	}
+
 	return result
 }
 
@@ -117,9 +125,6 @@ func formatEventFull(event *calendar.Event) map[string]any {
 
 	if event.RecurringEventId != "" {
 		result["recurring_event_id"] = event.RecurringEventId
-	}
-	if len(event.Recurrence) > 0 {
-		result["recurrence"] = event.Recurrence
 	}
 
 	if event.HangoutLink != "" {

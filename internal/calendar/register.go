@@ -46,6 +46,8 @@ func RegisterTools(s *mcp.Server) {
 		common.WithBoolean("add_conferencing", common.Description("Add Google Meet video conferencing to the event")),
 		common.WithArray("attendees", common.Description("List of attendee email addresses")),
 		common.WithArray("reminders", common.Description("List of reminder times in minutes before event")),
+		common.WithArray("recurrence", common.Description("RFC 5545 recurrence lines (e.g., ['RRULE:FREQ=WEEKLY;BYDAY=MO', 'EXDATE;TZID=America/Los_Angeles:20261228T090000'])"), common.WithStringItems()),
+		common.WithString("transparency", common.Enum("transparent", "opaque"), common.Description("Whether the event blocks time on the calendar: 'transparent' (Free) or 'opaque' (Busy)")),
 		common.WithString("calendar_id", common.Description("Calendar ID (default: 'primary')")),
 		common.WithAccountParam(),
 	), common.Guard(HandleCalendarCreateEvent))
@@ -61,6 +63,8 @@ func RegisterTools(s *mcp.Server) {
 		common.WithString("location", common.Description("Event location")),
 		common.WithString("color_id", common.Description("Event color ID (valid values: 1-11). Omit or leave empty to preserve the existing color.")),
 		common.WithArray("attendees", common.Description("List of attendee email addresses (replaces existing)")),
+		common.WithArray("recurrence", common.Description("RFC 5545 recurrence lines (replaces existing)"), common.WithStringItems()),
+		common.WithString("transparency", common.Enum("transparent", "opaque"), common.Description("Whether the event blocks time on the calendar: 'transparent' (Free) or 'opaque' (Busy)")),
 		common.WithString("calendar_id", common.Description("Calendar ID (default: 'primary')")),
 		common.WithAccountParam(),
 	), common.Guard(HandleCalendarUpdateEvent))
@@ -80,6 +84,15 @@ func RegisterTools(s *mcp.Server) {
 		common.WithDescription("List all calendars the user has access to."),
 		common.WithAccountParam(),
 	), common.Guard(HandleCalendarListCalendars))
+
+	// calendar_create_calendar - Create a secondary calendar
+	s.AddTool(common.NewTool("calendar_create_calendar",
+		common.WithDescription("Create a new secondary calendar."),
+		common.WithString("summary", common.Required(), common.Description("Calendar title")),
+		common.WithString("description", common.Description("Calendar description")),
+		common.WithString("time_zone", common.Description("IANA time zone (e.g., America/Los_Angeles)")),
+		common.WithAccountParam(),
+	), common.Guard(HandleCalendarCreateCalendar))
 
 	// calendar_quick_add - Create event from natural language
 	s.AddTool(common.NewTool("calendar_quick_add",

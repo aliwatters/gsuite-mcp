@@ -50,8 +50,8 @@ For an existing OAuth project, see [Adding Another Workspace Account](docs/ADDIN
 ### Gmail (55 tools)
 Full inbox management: search, read, send, reply, forward, archive, trash, labels, filters, drafts, threads, batch operations, raw `.eml` export, vacation responder, send-as aliases, delegation.
 
-### Calendar (12 tools)
-Complete calendar control: list events, create/update/delete, recurring events, free/busy queries, Google Meet integration.
+### Calendar (13 tools)
+Complete calendar control: list and create secondary calendars, list events, create/update/delete, recurring events (with RFC 5545 `RRULE`/`EXDATE` and `transparency` Free/Busy support), free/busy queries, Google Meet integration.
 
 ### Drive (25 tools)
 File management with shared drive support: search (with friendly file type filter), upload, download, directory sync, list, create folders, move, copy, trash, delete, share, permissions, shareable links, comments & replies, version history (revisions).
@@ -164,10 +164,11 @@ gmail_resolve_web_id(id="thread-f:1821570065795440641")
 |------|-------------|
 | `calendar_list_events` | List events with filtering (supports event_types filter) |
 | `calendar_get_event` | Get event details (includes conference data) |
-| `calendar_create_event` | Create event (with optional Google Meet) |
-| `calendar_update_event` | Update event |
+| `calendar_create_event` | Create event (supports `recurrence`, `transparency`, and optional Google Meet) |
+| `calendar_update_event` | Update event (supports `recurrence` and `transparency`) |
 | `calendar_delete_event` | Delete event |
 | `calendar_list_calendars` | List available calendars |
+| `calendar_create_calendar` | Create a secondary calendar (`summary`, optional `description` and IANA `time_zone`) |
 | `calendar_quick_add` | Create from natural language |
 | `calendar_free_busy` | Query availability across calendars |
 | `calendar_list_instances` | List recurring event instances |
@@ -501,6 +502,31 @@ calendar_create_event({
   "attendees": ["colleague@example.com"],
   "add_conferencing": true
 })
+```
+
+</details>
+
+<details>
+<summary>Create a secondary calendar with recurring free events</summary>
+
+```
+1. calendar_create_calendar({
+     "summary": "Community Reference Schedule",
+     "description": "Weekly informational events",
+     "time_zone": "America/Los_Angeles"
+   })
+2. calendar_create_event({
+     "calendar_id": "<returned-calendar-id>",
+     "summary": "Weekly Office Hours",
+     "start_time": "2026-10-26T09:00:00-07:00",
+     "end_time": "2026-10-26T10:00:00-07:00",
+     "timezone": "America/Los_Angeles",
+     "recurrence": [
+       "RRULE:FREQ=WEEKLY;BYDAY=MO",
+       "EXDATE;TZID=America/Los_Angeles:20261123T090000"
+     ],
+     "transparency": "transparent"
+   })
 ```
 
 </details>

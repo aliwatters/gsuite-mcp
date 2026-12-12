@@ -12,6 +12,7 @@ import (
 type CalendarService interface {
 	// Calendars
 	ListCalendars(ctx context.Context, fields string) (*calendar.CalendarList, error)
+	CreateCalendar(ctx context.Context, cal *calendar.Calendar) (*calendar.Calendar, error)
 
 	// Events
 	ListEvents(ctx context.Context, calendarID string, opts *ListEventsOptions) (*calendar.Events, error)
@@ -69,6 +70,11 @@ func (s *RealCalendarService) ListCalendars(ctx context.Context, fields string) 
 		call = call.Fields(googleapi.Field(fields))
 	}
 	return call.Do()
+}
+
+// CreateCalendar creates a new secondary calendar.
+func (s *RealCalendarService) CreateCalendar(ctx context.Context, cal *calendar.Calendar) (*calendar.Calendar, error) {
+	return s.service.Calendars.Insert(cal).Context(ctx).Do()
 }
 
 // ListEvents lists events from a calendar with optional filters.
