@@ -139,7 +139,7 @@ func TestIsOurDaemon_FallbackStripsPathPrefix(t *testing.T) {
 	origCmd := commandForPID
 	defer func() { commandForPID = origCmd }()
 	commandForPID = func(pid int) (string, error) {
-		return "/Users/ali/.local/bin/gsuite-mcp", nil
+		return "/usr/local/bin/gsuite-mcp", nil
 	}
 
 	if !IsOurDaemon(99999) {
