@@ -12,6 +12,8 @@ const defaultGmailHeaderDescription = "The curated headers map (returned wheneve
 
 const gmailHeaderModeDescription = "Header detail: summary (default) returns only the curated headers map above; raw additionally includes payload_headers, Gmail's full ordered raw MIME header list (every Received/ARC-Seal/DKIM-Signature/X-Gm-* header), preserving repeated headers. Use raw only when debugging SPF/DKIM/ARC — it can be very large on messages with long delivery chains (#199)."
 
+const gmailMessagesHeaderModeDescription = "Header detail: summary (default) returns only the curated headers map above; triage compacts headers to from, to, subject, date, reply-to, and list-id and adds a parsed auth summary (spf, dkim, dmarc, dkim_domain) for high-volume metadata triage; raw additionally includes payload_headers, Gmail's full ordered raw MIME header list (every Received/ARC-Seal/DKIM-Signature/X-Gm-* header), preserving repeated headers. Use raw only when debugging SPF/DKIM/ARC — it can be very large on messages with long delivery chains (#199)."
+
 const gmailAccountParamDescription = "Authenticated account label or email. Selects credentials and that mailbox's send-as settings. This is not the visible From address. Uses the default account when omitted."
 
 const gmailFromParamDescription = "Optional From address. Must be this account's primary address or a send-as alias whose verification status is accepted. Display name and Reply-To are taken from that alias (Gmail Settings > Accounts > Send mail as) and cannot be set here. Omit to use the account default. Does not change the account default. A catch-all recipient is not authorized for outbound mail unless it is a verified send-as alias."
@@ -92,11 +94,11 @@ func registerCoreTools(s *mcp.Server) {
 
 	// gmail_get_messages - Read batch of messages
 	s.AddTool(common.NewTool("gmail_get_messages",
-		common.WithDescription("Get multiple Gmail messages by ID (max 25). Each message includes a curated convenience headers map. "+defaultGmailHeaderDescription),
+		common.WithDescription("Get multiple Gmail messages by ID (max 25). Each message includes a curated convenience headers map (or compact triage headers + parsed auth when headers=\"triage\"). "+defaultGmailHeaderDescription),
 		common.WithArray("message_ids", common.Required(), common.Description("Array of Gmail message IDs (max 25)")),
 		common.WithString("format", common.Description("Response format: full (default, includes body), metadata, minimal")),
 		common.WithString("body_format", common.Description("Body content format: text (default, plain-text body only, no MIME multipart scaffolding), html (full HTML), full (both text and html)")),
-		common.WithString("headers", common.Description(gmailHeaderModeDescription)),
+		common.WithString("headers", common.Enum("summary", "raw", "triage"), common.Description(gmailMessagesHeaderModeDescription)),
 		common.WithAccountParam(),
 	), common.Guard(HandleGmailGetMessages))
 
