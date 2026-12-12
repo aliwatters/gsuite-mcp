@@ -1,0 +1,55 @@
+{
+  "kind": "analyticsData#runRealtimeReport",
+  "dimensionHeaders": [
+    {"name": "unifiedScreenName"},
+    {"name": "country"},
+    {"name": "deviceCategory"}
+  ],
+  "metricHeaders": [
+    {"name": "screenPageViews", "type": "TYPE_INTEGER"},
+    {"name": "activeUsers", "type": "TYPE_INTEGER"}
+  ],
+  "rows": [
+    {
+      "dimensionValues": [
+        {"value": "Home Page"},
+        {"value": "United States"},
+        {"value": "desktop"}
+      ],
+      "metricValues": [
+        {"value": "142"},
+        {"value": "38"}
+      ]
+    },
+    {
+      "dimensionValues": [
+        {"value": "Docs Overview"},
+        {"value": "Canada"},
+        {"value": "mobile"}
+      ],
+      "metricValues": [
+        {"value": "49"},
+        {"value": "17"}
+      ]
+    }
+  ],
+  "totals": [
+    {
+      "dimensionValues": [
+        {"value": "RESERVED_TOTAL"},
+        {"value": ""},
+        {"value": ""}
+      ],
+      "metricValues": [
+        {"value": "191"},
+        {"value": "55"}
+      ]
+    }
+  ],
+  "rowCount": 2,
+  "propertyQuota": {
+    "tokensPerDay": {"consumed": 1, "remaining": 199999},
+    "tokensPerHour": {"consumed": 1, "remaining": 39999},
+    "concurrentRequests": {"consumed": 0, "remaining": 10}
+  }
+}

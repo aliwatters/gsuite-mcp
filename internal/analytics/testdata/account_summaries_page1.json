@@ -1,0 +1,26 @@
+{
+  "accountSummaries": [
+    {
+      "name": "accountSummaries/100001",
+      "account": "accounts/100001",
+      "displayName": "Example Commerce",
+      "propertySummaries": [
+        {
+          "property": "properties/200001",
+          "displayName": "Example Web Storefront",
+          "propertyType": "PROPERTY_TYPE_ORDINARY",
+          "parent": "accounts/100001",
+          "canEdit": true
+        },
+        {
+          "property": "properties/200002",
+          "displayName": "Example Mobile App",
+          "propertyType": "PROPERTY_TYPE_SUBPROPERTY",
+          "parent": "accounts/100001",
+          "canEdit": false
+        }
+      ]
+    }
+  ],
+  "nextPageToken": "page-token-2"
+}

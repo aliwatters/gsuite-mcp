@@ -37,6 +37,7 @@ This document provides AI agents with project-specific context and guidelines fo
 - Google Drive Activity (1 tool) — audit trail queries for Drive files/folders
 - Google Chat (9 tools) — spaces, messages, reactions, members
 - Google Apps Script (3 tools, opt-in) — provision a recipe, read a project, list executions. Registered only when `features.apps_script` is true. `account` is required and is never defaulted
+- Google Analytics 4 (3 tools, opt-in, read-only) — list properties, run realtime reports, run standard reports. Registered only when `features.analytics` is true (`false` by default) and uses `https://www.googleapis.com/auth/analytics.readonly`
 
 ## Architecture
 
@@ -58,6 +59,7 @@ gsuite-mcp/
 │   ├── slides/             # Google Slides tools
 │   ├── forms/              # Google Forms tools
 │   ├── appsscript/         # Apps Script provisioning tools (opt-in)
+│   ├── analytics/          # Google Analytics 4 read-only tools (opt-in)
 │   ├── searchconsole/      # Google Search Console tools
 │   ├── meet/               # Google Meet tools
 │   ├── driveactivity/      # Google Drive Activity tools
@@ -348,6 +350,8 @@ go build ./... && go test ./... && go vet ./...
 - [People API](https://developers.google.com/people/api/rest)
 - [Search Console API](https://developers.google.com/webmaster-tools/v1/api_reference_index)
 - [Apps Script API](https://developers.google.com/apps-script/api/reference/rest)
+- [Google Analytics Data API v1beta](https://developers.google.com/analytics/devguides/reporting/data/v1)
+- [Google Analytics Admin API v1beta](https://developers.google.com/analytics/devguides/config/admin/v1)
 - [Meet REST API](https://developers.google.com/meet/api/reference/rest)
 - [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk)
 - [MCP Specification](https://modelcontextprotocol.io/)

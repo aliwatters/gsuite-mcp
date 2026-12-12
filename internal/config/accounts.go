@@ -52,6 +52,7 @@ var optionalServiceKeys = []string{
 	"meet",
 	"driveactivity",
 	"appsscript",
+	"analytics",
 }
 
 // KnownServices returns a copy of all valid per-account service keys.
@@ -214,6 +215,9 @@ func (c Config) GlobalEnabledServices() []string {
 	}
 	if c.Features.AppsScript {
 		services = append(services, "appsscript")
+	}
+	if c.Features.Analytics {
+		services = append(services, "analytics")
 	}
 	return services
 }

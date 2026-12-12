@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/api/googleapi"
 
+	"github.com/aliwatters/gsuite-mcp/internal/analytics"
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
@@ -220,7 +221,7 @@ func TestClassifySearchConsoleProbeError(t *testing.T) {
 
 func TestBuildAPIChecksOptionalFeatures(t *testing.T) {
 	base := apiCheckNames(buildAPIChecks(config.Config{}))
-	for _, name := range []string{"Google Chat API", "Google Meet API", "Google Drive Activity API", "Google Apps Script API"} {
+	for _, name := range []string{"Google Chat API", "Google Meet API", "Google Drive Activity API", "Google Apps Script API", "Google Analytics Admin API"} {
 		if slices.Contains(base, name) {
 			t.Errorf("default checks include %s", name)
 		}
@@ -242,16 +243,24 @@ func TestBuildAPIChecksOptionalFeatures(t *testing.T) {
 	}
 
 	meetOnly := apiCheckNames(buildAPIChecks(config.Config{Features: &config.Features{Meet: true}}))
-	if !slices.Contains(meetOnly, "Google Meet API") || slices.Contains(meetOnly, "Google Chat API") || slices.Contains(meetOnly, "Google Drive Activity API") || slices.Contains(meetOnly, "Google Apps Script API") {
+	if !slices.Contains(meetOnly, "Google Meet API") || slices.Contains(meetOnly, "Google Chat API") || slices.Contains(meetOnly, "Google Drive Activity API") || slices.Contains(meetOnly, "Google Apps Script API") || slices.Contains(meetOnly, "Google Analytics Admin API") {
 		t.Fatalf("meet-only checks = %v", meetOnly)
 	}
 
 	scriptOnly := apiCheckNames(buildAPIChecks(config.Config{Features: &config.Features{AppsScript: true}}))
-	if !slices.Contains(scriptOnly, "Google Apps Script API") || slices.Contains(scriptOnly, "Google Chat API") {
+	if !slices.Contains(scriptOnly, "Google Apps Script API") || slices.Contains(scriptOnly, "Google Chat API") || slices.Contains(scriptOnly, "Google Analytics Admin API") {
 		t.Fatalf("apps-script checks = %v", scriptOnly)
 	}
 	if len(scriptOnly) != len(base)+1 {
 		t.Fatalf("apps script checks = %d, want %d", len(scriptOnly), len(base)+1)
+	}
+
+	analyticsOnly := apiCheckNames(buildAPIChecks(config.Config{Features: &config.Features{Analytics: true}}))
+	if !slices.Contains(analyticsOnly, "Google Analytics Admin API") || slices.Contains(analyticsOnly, "Google Chat API") || slices.Contains(analyticsOnly, "Google Apps Script API") {
+		t.Fatalf("analytics checks = %v", analyticsOnly)
+	}
+	if len(analyticsOnly) != len(base)+1 {
+		t.Fatalf("analytics checks = %d, want %d", len(analyticsOnly), len(base)+1)
 	}
 }
 
@@ -345,6 +354,105 @@ func TestOptionalScopeCheckAppsScript(t *testing.T) {
 	}
 }
 
+func TestAnalyticsProbeGuidance(t *testing.T) {
+	const email = "analytics-probe@example.com"
+	msg, ok := guidanceForAccessProbe(analyticsAdminAPIID, email)
+	if !ok || !strings.Contains(msg, "analyticsdata.googleapis.com") || !strings.Contains(msg, "gsuite-mcp auth "+email) {
+		t.Fatalf("guidanceForAccessProbe = (%q, %v)", msg, ok)
+	}
+	if _, ok := guidanceForAccessProbe("gmail.googleapis.com", email); ok {
+		t.Fatal("expected guidanceForAccessProbe to return false for gmail")
+	}
+
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := config.EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ClientSecretPath(), []byte(`{"installed":{"client_id":"test-client","client_secret":"test-secret"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigPath(), []byte(`{"features":{"analytics":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeScopeCredential(t, email, slices.Concat(auth.DefaultScopes, auth.AnalyticsScopes))
+
+	disabledErr := &googleapi.Error{
+		Code:    http.StatusForbidden,
+		Message: "Google Analytics Admin API has not been used in project 123456 before or it is disabled.",
+	}
+	deps := checkRunnerDeps{
+		checkConfig: func() (*auth.Manager, string, error) { return &auth.Manager{}, "123456", nil },
+		resolvePort: func() (int, bool, error) { return 38917, false, nil },
+		getClient:   func(context.Context, *auth.Manager, string) (*http.Client, error) { return http.DefaultClient, nil },
+		buildAPIs: func(cfg config.Config, acct string) []apiCheck {
+			return []apiCheck{{
+				name:    "Google Analytics Admin API",
+				service: "analytics",
+				apiID:   analyticsAdminAPIID,
+				checkFunc: func(context.Context, *http.Client) error {
+					return disabledErr
+				},
+			}}
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := runCheckWithDeps([]string{"--json"}, &stdout, &stderr, deps)
+	if code != checkExitStale {
+		t.Fatalf("code = %d, want %d; stderr=%q", code, checkExitStale, stderr.String())
+	}
+	var report checkReport
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, api := range report.Accounts[0].APIs {
+		if api.Name == "Google Analytics Admin API" {
+			found = true
+			if api.OK || !strings.Contains(api.Error, analytics.AccessGuidance(email)) || !strings.Contains(api.HelpURL, analyticsAdminAPIID) {
+				t.Fatalf("unexpected analytics probe result: %+v", api)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("Google Analytics Admin API missing from report: %+v", report.Accounts[0].APIs)
+	}
+}
+
+func TestOptionalScopeCheckAnalytics(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := os.MkdirAll(config.CredentialsDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const email = "analytics-check@example.com"
+	writeScopeCredential(t, email, auth.DefaultScopes)
+	cfg := config.Config{Features: &config.Features{Analytics: true}}
+	res, applicable := optionalScopeCheck(email, cfg)
+	if !applicable || res.OK {
+		t.Fatalf("expected missing analytics scope, got %+v applicable=%v", res, applicable)
+	}
+	if !strings.Contains(res.Error, auth.AnalyticsScopes[0]) {
+		t.Fatalf("error = %q", res.Error)
+	}
+	if strings.Contains(res.Error, auth.ChatScopes[0]) || strings.Contains(res.Error, auth.AppsScriptScopes[0]) {
+		t.Fatalf("disabled feature scope reported: %q", res.Error)
+	}
+	if !strings.Contains(res.Error, "gsuite-mcp auth "+email) {
+		t.Fatalf("error omitted re-auth command: %q", res.Error)
+	}
+
+	granted := slices.Concat(auth.DefaultScopes, auth.AnalyticsScopes)
+	writeScopeCredential(t, email, granted)
+	res, applicable = optionalScopeCheck(email, cfg)
+	if !applicable || !res.OK {
+		t.Fatalf("granted analytics scope failed: ok=%v err=%q", res.OK, res.Error)
+	}
+}
+
 func TestBuildAPIChecksForAccountAndOptionalScopeFiltering(t *testing.T) {
 	previous := config.DefaultConfigDir()
 	config.SetConfigDir(t.TempDir())
@@ -356,14 +464,20 @@ func TestBuildAPIChecksForAccountAndOptionalScopeFiltering(t *testing.T) {
 	cfg := config.Config{
 		Features: &config.Features{Chat: true, AppsScript: true},
 		Accounts: map[string]config.AccountProfile{
-			"cal@example.com":  {Services: []string{"calendar", "tasks"}},
-			"team@example.com": {ExcludeServices: []string{"gmail", "chat"}},
+			"cal@example.com":     {Services: []string{"calendar", "tasks"}},
+			"analyst@example.com": {Services: []string{"analytics"}},
+			"team@example.com":    {ExcludeServices: []string{"gmail", "chat"}},
 		},
 	}
 
 	calChecks := apiCheckNames(buildAPIChecksForAccount(cfg, "cal@example.com"))
 	if !slices.Equal(calChecks, []string{"Google Calendar API", "Google Tasks API"}) {
 		t.Fatalf("calChecks = %v", calChecks)
+	}
+
+	analystChecks := apiCheckNames(buildAPIChecksForAccount(cfg, "analyst@example.com"))
+	if !slices.Equal(analystChecks, []string{"Google Analytics Admin API"}) {
+		t.Fatalf("analystChecks = %v", analystChecks)
 	}
 
 	teamChecks := apiCheckNames(buildAPIChecksForAccount(cfg, "team@example.com"))

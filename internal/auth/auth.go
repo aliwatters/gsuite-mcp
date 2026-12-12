@@ -141,10 +141,18 @@ var AppsScriptScopes = []string{
 	scriptapi.ScriptProcessesScope,
 }
 
+// ScopeAnalyticsReadonly grants read-only access to Google Analytics Data and Admin APIs.
+const ScopeAnalyticsReadonly = "https://www.googleapis.com/auth/analytics.readonly"
+
+// AnalyticsScopes authorizes opt-in read-only Google Analytics 4 tools.
+var AnalyticsScopes = []string{
+	ScopeAnalyticsReadonly,
+}
+
 // ScopesByService documents the OAuth scopes required per Google service.
 // DefaultScopes are requested on every consent. The chat, meet,
-// driveactivity, and appsscript entries are requested only when the matching
-// feature flag is enabled (see ScopesForConfig). gmail.settings.sharing is
+// driveactivity, appsscript, and analytics entries are requested only when the
+// matching feature flag is enabled (see ScopesForConfig). gmail.settings.sharing is
 // documented here and is not part of either consent set. Search Console uses
 // the full webmasters scope, not webmasters.readonly, because sitemap submit
 // is a write.
@@ -169,6 +177,8 @@ var AppsScriptScopes = []string{
 // | Drive Activity | drive.activity.readonly                   | Read the Drive activity record           |
 // | (opt-in)       |                                           |                                          |
 // | Apps Script    | script.projects, script.processes         | Provision a project and list executions  |
+// | (opt-in)       |                                           |                                          |
+// | Analytics      | analytics.readonly                        | Read-only GA4 properties and reports     |
 // | (opt-in)       |                                           |                                          |
 var ScopesByService = map[string][]string{
 	"identity": {
@@ -215,10 +225,11 @@ var ScopesByService = map[string][]string{
 	"meet":          MeetScopes,
 	"driveactivity": DriveActivityScopes,
 	"appsscript":    AppsScriptScopes,
+	"analytics":     AnalyticsScopes,
 }
 
 // DefaultScopes is the OAuth consent set when no optional feature is enabled.
-// Chat, Meet, Drive Activity, and Apps Script scopes are intentionally absent
+// Chat, Meet, Drive Activity, Apps Script, and Analytics scopes are intentionally absent
 // so existing tokens keep working. ScopesForConfig appends those scopes only
 // when the matching feature flag is set. webmasters is included because Search Console
 // tools are registered by default; sitemap submit needs the full scope.
@@ -257,8 +268,8 @@ var DefaultScopes = []string{
 }
 
 // OptionalScopes returns the OAuth scopes for feature flags that are enabled.
-// The order is Chat, then Meet, then Drive Activity, then Apps Script. Nil or
-// all-false features return nil.
+// The order is Chat, then Meet, then Drive Activity, then Apps Script, then Analytics.
+// Nil or all-false features return nil.
 func OptionalScopes(cfg config.Config) []string {
 	if cfg.Features == nil {
 		return nil
@@ -275,6 +286,9 @@ func OptionalScopes(cfg config.Config) []string {
 	}
 	if cfg.Features.AppsScript {
 		scopes = append(scopes, AppsScriptScopes...)
+	}
+	if cfg.Features.Analytics {
+		scopes = append(scopes, AnalyticsScopes...)
 	}
 	return scopes
 }

@@ -948,10 +948,18 @@ func TestOptionalFeatureScopeConstants(t *testing.T) {
 	if !slices.Equal(AppsScriptScopes, wantScript) {
 		t.Fatalf("AppsScriptScopes = %#v", AppsScriptScopes)
 	}
+	wantAnalytics := []string{"https://www.googleapis.com/auth/analytics.readonly"}
+	if ScopeAnalyticsReadonly != wantAnalytics[0] {
+		t.Fatalf("ScopeAnalyticsReadonly = %q, want %q", ScopeAnalyticsReadonly, wantAnalytics[0])
+	}
+	if !slices.Equal(AnalyticsScopes, wantAnalytics) {
+		t.Fatalf("AnalyticsScopes = %#v", AnalyticsScopes)
+	}
 	if !slices.Equal(ScopesByService["chat"], ChatScopes) ||
 		!slices.Equal(ScopesByService["meet"], MeetScopes) ||
 		!slices.Equal(ScopesByService["driveactivity"], DriveActivityScopes) ||
-		!slices.Equal(ScopesByService["appsscript"], AppsScriptScopes) {
+		!slices.Equal(ScopesByService["appsscript"], AppsScriptScopes) ||
+		!slices.Equal(ScopesByService["analytics"], AnalyticsScopes) {
 		t.Fatal("ScopesByService opt-in entries drifted from the consent slices")
 	}
 }
@@ -972,7 +980,7 @@ func TestScopesForConfig(t *testing.T) {
 	if !slices.Equal(off, DefaultScopes) {
 		t.Fatal("explicit false features changed the consent set")
 	}
-	for _, scope := range slices.Concat(ChatScopes, MeetScopes, DriveActivityScopes, AppsScriptScopes) {
+	for _, scope := range slices.Concat(ChatScopes, MeetScopes, DriveActivityScopes, AppsScriptScopes, AnalyticsScopes) {
 		if slices.Contains(DefaultScopes, scope) {
 			t.Errorf("DefaultScopes includes opt-in scope %s", scope)
 		}
@@ -1002,8 +1010,19 @@ func TestScopesForConfig(t *testing.T) {
 	if !slices.Equal(scriptOnly[len(DefaultScopes):], AppsScriptScopes) {
 		t.Fatalf("apps script consent suffix = %#v", scriptOnly[len(DefaultScopes):])
 	}
-	if slices.Contains(scriptOnly, ChatScopes[0]) || slices.Contains(scriptOnly, MeetScopes[0]) || slices.Contains(scriptOnly, DriveActivityScopes[0]) {
+	if slices.Contains(scriptOnly, ChatScopes[0]) || slices.Contains(scriptOnly, MeetScopes[0]) || slices.Contains(scriptOnly, DriveActivityScopes[0]) || slices.Contains(scriptOnly, AnalyticsScopes[0]) {
 		t.Fatal("apps script flag pulled in an unrelated opt-in scope")
+	}
+
+	analyticsOnly := ScopesForConfig(config.Config{Features: &config.Features{Analytics: true}})
+	if !slices.Equal(analyticsOnly[:len(DefaultScopes)], DefaultScopes) {
+		t.Fatal("analytics consent prefix is not DefaultScopes")
+	}
+	if !slices.Equal(analyticsOnly[len(DefaultScopes):], AnalyticsScopes) {
+		t.Fatalf("analytics consent suffix = %#v", analyticsOnly[len(DefaultScopes):])
+	}
+	if slices.Contains(analyticsOnly, ChatScopes[0]) || slices.Contains(analyticsOnly, MeetScopes[0]) || slices.Contains(analyticsOnly, DriveActivityScopes[0]) || slices.Contains(analyticsOnly, AppsScriptScopes[0]) {
+		t.Fatal("analytics flag pulled in an unrelated opt-in scope")
 	}
 
 	allFeatures := config.Config{Features: &config.Features{Chat: true, Meet: true, DriveActivity: true}}
@@ -1012,14 +1031,14 @@ func TestScopesForConfig(t *testing.T) {
 	if !slices.Equal(all, want) {
 		t.Fatalf("ScopesForConfig = %#v, want %#v", all, want)
 	}
-	if slices.Contains(all, AppsScriptScopes[0]) {
-		t.Fatal("apps script scope included while features.apps_script is off")
+	if slices.Contains(all, AppsScriptScopes[0]) || slices.Contains(all, AnalyticsScopes[0]) {
+		t.Fatal("apps script or analytics scope included while disabled")
 	}
-	allFourCfg := config.Config{Features: &config.Features{Chat: true, Meet: true, DriveActivity: true, AppsScript: true}}
-	allFour := ScopesForConfig(allFourCfg)
-	wantFour := slices.Concat(DefaultScopes, ChatScopes, MeetScopes, DriveActivityScopes, AppsScriptScopes)
-	if !slices.Equal(allFour, wantFour) {
-		t.Fatalf("ScopesForConfig with apps script = %#v, want %#v", allFour, wantFour)
+	allFiveCfg := config.Config{Features: &config.Features{Chat: true, Meet: true, DriveActivity: true, AppsScript: true, Analytics: true}}
+	allFive := ScopesForConfig(allFiveCfg)
+	wantFive := slices.Concat(DefaultScopes, ChatScopes, MeetScopes, DriveActivityScopes, AppsScriptScopes, AnalyticsScopes)
+	if !slices.Equal(allFive, wantFive) {
+		t.Fatalf("ScopesForConfig with all five opt-in flags = %#v, want %#v", allFive, wantFive)
 	}
 	missing := MissingScopesForConfig(slices.Clone(DefaultScopes), allFeatures)
 	if !slices.Equal(missing, OptionalScopes(allFeatures)) {
@@ -1054,7 +1073,7 @@ func TestLogMissingGrantedScopesIncludesEnabledFeatureScopes(t *testing.T) {
 	if !strings.Contains(logged, ChatScopes[0]) {
 		t.Fatalf("log omitted enabled chat scope: %s", logged)
 	}
-	if strings.Contains(logged, MeetScopes[0]) || strings.Contains(logged, DriveActivityScopes[0]) || strings.Contains(logged, AppsScriptScopes[0]) {
+	if strings.Contains(logged, MeetScopes[0]) || strings.Contains(logged, DriveActivityScopes[0]) || strings.Contains(logged, AppsScriptScopes[0]) || strings.Contains(logged, AnalyticsScopes[0]) {
 		t.Fatalf("log included a feature that is off: %s", logged)
 	}
 	if !strings.Contains(logged, "gsuite-mcp auth "+account) {
@@ -1384,5 +1403,28 @@ func TestSaveTokenForEmailWithScopes_FallbackPreservesRequestedScopes(t *testing
 	}
 	if stored.ScopeProvenance != ScopeProvenanceRequestedAssumed {
 		t.Fatalf("ScopeProvenance = %q, want %q", stored.ScopeProvenance, ScopeProvenanceRequestedAssumed)
+	}
+}
+
+func TestAnalyticsScopePerAccount(t *testing.T) {
+	cfg := config.Config{
+		Features: &config.Features{Analytics: false},
+		Accounts: map[string]config.AccountProfile{
+			"analyst@example.com": {Services: []string{"analytics"}},
+			"regular@example.com": {Services: []string{"calendar"}},
+		},
+	}
+
+	if got := OptionalScopesForAccount(cfg, "analyst@example.com"); !slices.Equal(got, AnalyticsScopes) {
+		t.Fatalf("OptionalScopesForAccount(analyst) = %#v, want %#v", got, AnalyticsScopes)
+	}
+	if missing := MissingScopesForAccount(slices.Clone(DefaultScopes), cfg, "analyst@example.com"); !slices.Equal(missing, AnalyticsScopes) {
+		t.Fatalf("MissingScopesForAccount(analyst) = %#v, want %#v", missing, AnalyticsScopes)
+	}
+	if got := OptionalScopesForAccount(cfg, "regular@example.com"); len(got) != 0 {
+		t.Fatalf("OptionalScopesForAccount(regular) = %#v, want empty", got)
+	}
+	if got := OptionalScopesForAccount(cfg, "unlisted@example.com"); len(got) != 0 {
+		t.Fatalf("OptionalScopesForAccount(unlisted) = %#v, want empty", got)
 	}
 }

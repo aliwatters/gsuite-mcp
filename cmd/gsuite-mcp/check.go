@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	analyticsadmin "google.golang.org/api/analyticsadmin/v1beta"
 	"google.golang.org/api/calendar/v3"
 	chatapi "google.golang.org/api/chat/v1"
 	"google.golang.org/api/docs/v1"
@@ -26,6 +27,7 @@ import (
 	"google.golang.org/api/sheets/v4"
 	"google.golang.org/api/tasks/v1"
 
+	"github.com/aliwatters/gsuite-mcp/internal/analytics"
 	"github.com/aliwatters/gsuite-mcp/internal/appsscript"
 	"github.com/aliwatters/gsuite-mcp/internal/auth"
 	"github.com/aliwatters/gsuite-mcp/internal/config"
@@ -38,8 +40,9 @@ const (
 	checkExitStale       = 1 // one or more tokens are stale / need re-auth
 	checkExitConfigError = 2 // configuration error (missing client_secret.json, etc.)
 
-	searchConsoleAPIID = "searchconsole.googleapis.com"
-	appsScriptAPIID    = "script.googleapis.com"
+	searchConsoleAPIID  = "searchconsole.googleapis.com"
+	appsScriptAPIID     = "script.googleapis.com"
+	analyticsAdminAPIID = "analyticsadmin.googleapis.com"
 )
 
 const (
@@ -337,11 +340,11 @@ func runCheckWithDeps(args []string, stdout, stderr io.Writer, deps checkRunnerD
 							fmt.Fprintf(stdout, "  ✗ %s — %v\n", check.name, apiErr)
 						}
 					}
-				} else if check.apiID == appsScriptAPIID && (isProbeAuthExpired(apiErr) || isAPIDisabled(apiErr) || isForbidden(apiErr)) {
+				} else if guidance, handled := guidanceForAccessProbe(check.apiID, email); handled && (isProbeAuthExpired(apiErr) || isAPIDisabled(apiErr) || isForbidden(apiErr)) {
 					if isProbeAuthExpired(apiErr) {
 						res.Error = fmt.Sprintf("authentication expired or revoked — run '%s auth %s'", serverName, email)
 					} else {
-						res.Error = appsscript.AccessGuidance(email)
+						res.Error = guidance
 						if isAPIDisabled(apiErr) && projectNumber != "" {
 							res.HelpURL = apiEnableURL(check.apiID, projectNumber)
 						}
@@ -472,6 +475,17 @@ func classifySearchConsoleProbeError(email string, err error) (message, kind str
 		return msg, probeKindMissingScope
 	}
 	return err.Error(), probeKindOther
+}
+
+func guidanceForAccessProbe(apiID, email string) (string, bool) {
+	switch apiID {
+	case appsScriptAPIID:
+		return appsscript.AccessGuidance(email), true
+	case analyticsAdminAPIID:
+		return analytics.AccessGuidance(email), true
+	default:
+		return "", false
+	}
 }
 
 // isProbeAuthExpired reports token expiry or revocation seen while probing an API.
@@ -693,6 +707,15 @@ func buildAllAPIChecks() []apiCheck {
 			apiID:     appsScriptAPIID,
 			checkFunc: appsScriptProbe,
 		},
+
+		makeAPICheck("Google Analytics Admin API", "analytics", analyticsAdminAPIID,
+			func(ctx context.Context, client *http.Client) (*analyticsadmin.Service, error) {
+				return analyticsadmin.NewService(ctx, option.WithHTTPClient(client))
+			},
+			func(ctx context.Context, srv *analyticsadmin.Service) error {
+				_, err := srv.AccountSummaries.List().PageSize(1).Context(ctx).Do()
+				return err
+			}, false),
 	}
 }
 

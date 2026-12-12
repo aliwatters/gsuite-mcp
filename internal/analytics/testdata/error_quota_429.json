@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": 429,
+    "message": "Exhausted property tokens per hour for property properties/200001.",
+    "status": "RESOURCE_EXHAUSTED",
+    "errors": [
+      {
+        "message": "Exhausted property tokens per hour for property properties/200001.",
+        "domain": "global",
+        "reason": "rateLimitExceeded"
+      }
+    ]
+  }
+}
