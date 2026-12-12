@@ -9,10 +9,13 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 const (
@@ -24,8 +27,12 @@ const (
 )
 
 // pendingState tracks a single in-flight OAuth request.
+// scopes is nil when /auth was opened without an account hint; the callback then
+// records the manager's global scope list. A hinted account stores the scopes
+// actually placed on the consent URL.
 type pendingState struct {
 	loginHint string
+	scopes    []string
 	expiresAt time.Time
 }
 
@@ -82,22 +89,34 @@ func (s *AuthServer) Shutdown(ctx context.Context) error {
 }
 
 // handleAuth generates a CSRF state, stores it, and redirects to Google OAuth.
+// A hinted account is refused when it is blocked or disabled, and the consent
+// URL requests only that account's scopes.
 func (s *AuthServer) handleAuth(w http.ResponseWriter, r *http.Request) {
+	loginHint, requestedScopes, err := prepareAuthHint(r.URL.Query().Get("account"))
+	if err != nil {
+		log.Printf("[oauth] /auth refused account=%q: %v", strings.TrimSpace(r.URL.Query().Get("account")), err)
+		sendOAuthError(w, authHintErrorTitle(err), err.Error())
+		return
+	}
+
 	stateBytes := make([]byte, oauthStateTokenSize)
 	if _, err := rand.Read(stateBytes); err != nil {
+		log.Printf("[oauth] /auth failed to generate state: %v", err)
 		sendOAuthError(w, "Server Error", "Failed to generate security token")
 		return
 	}
 	state := hex.EncodeToString(stateBytes)
 
-	loginHint := r.URL.Query().Get("account")
-
 	s.states.Store(state, pendingState{
 		loginHint: loginHint,
+		scopes:    requestedScopes,
 		expiresAt: time.Now().Add(stateExpiry),
 	})
 
 	oauthCfg := s.oauthConfigWithRedirect()
+	if len(requestedScopes) > 0 {
+		oauthCfg.Scopes = requestedScopes
+	}
 
 	opts := []oauth2.AuthCodeOption{
 		oauth2.AccessTypeOffline,
@@ -159,7 +178,18 @@ func (s *AuthServer) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	savedAs, err := s.manager.storeConsentedAccount(ps.loginHint, email, token)
+	if err := refuseBlockedOrDisabledConsent(ps.loginHint, email); err != nil {
+		log.Printf("[oauth] callback refused account=%s: %v", email, err)
+		sendOAuthError(w, "Authentication Error", err.Error())
+		return
+	}
+
+	var savedAs string
+	if len(ps.scopes) == 0 {
+		savedAs, err = s.manager.storeConsentedAccount(ps.loginHint, email, token)
+	} else {
+		savedAs, err = s.manager.storeConsentedAccountWithScopes(ps.loginHint, email, token, ps.scopes)
+	}
 	if err != nil {
 		title := "Authentication Error"
 		if errors.Is(err, ErrWrongAccountConsent) {
@@ -182,6 +212,62 @@ func (s *AuthServer) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		http.Error(w, "Failed to render success page", http.StatusInternalServerError)
 	}
+}
+
+// prepareAuthHint resolves a hinted account before any OAuth state is stored.
+// An empty hint keeps the manager's global scopes. A hinted account must be a
+// valid active mailbox; the returned scopes are the only ones placed on the
+// consent URL and later recorded with the saved token.
+func prepareAuthHint(raw string) (string, []string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil, nil
+	}
+	hint := config.CanonicalEmail(raw)
+	if err := config.ValidateAccount(hint); err != nil {
+		return "", nil, err
+	}
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		return "", nil, fmt.Errorf("loading config: %w", err)
+	}
+	if err := CheckAccountStatus(cfg, hint); err != nil {
+		return "", nil, err
+	}
+	scopes, err := ScopesForAccount(cfg, hint)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolving scopes: %w", err)
+	}
+	return hint, scopes, nil
+}
+
+func authHintErrorTitle(err error) string {
+	var statusErr *AccountStatusError
+	if errors.As(err, &statusErr) {
+		return "Authentication Error"
+	}
+	msg := err.Error()
+	if strings.HasPrefix(msg, "loading config:") || strings.HasPrefix(msg, "resolving scopes:") {
+		return "Server Error"
+	}
+	return "Authentication Error"
+}
+
+// refuseBlockedOrDisabledConsent rejects a token save when the mailbox that
+// would be stored is blocked or disabled. A mismatched consent is left to
+// storeConsentedAccount so the operator sees the wrong-account error.
+func refuseBlockedOrDisabledConsent(requested, actual string) error {
+	requested = strings.TrimSpace(requested)
+	actual = strings.TrimSpace(actual)
+	if actual == "" || (requested != "" && !strings.EqualFold(requested, actual)) {
+		return nil
+	}
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		log.Printf("[oauth] callback could not load config for account=%s: %v", actual, err)
+		return fmt.Errorf("loading config: %w", err)
+	}
+	return CheckAccountStatus(cfg, actual)
 }
 
 // oauthConfigWithRedirect returns a copy of the OAuth config with the redirect URL set to this server.
