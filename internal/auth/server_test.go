@@ -4,11 +4,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/aliwatters/gsuite-mcp/internal/config"
 )
 
 // newTestAuthServer creates an AuthServer with a fake oauth2 config for testing.
@@ -68,9 +72,18 @@ func TestHandleAuth_RedirectsToGoogle(t *testing.T) {
 	if u.Query().Get("login_hint") != "" {
 		t.Error("did not expect login_hint without account param")
 	}
+
+	// Unhinted /auth keeps the manager's scopes rather than the live account profile.
+	if got := u.Query().Get("scope"); got != "openid email" {
+		t.Errorf("scope = %q, want %q", got, "openid email")
+	}
 }
 
 func TestHandleAuth_WithAccountParam(t *testing.T) {
+	prev := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(prev) })
+
 	s := newTestAuthServer()
 
 	req := httptest.NewRequest(http.MethodGet, "/auth?account=user@gmail.com", nil)
@@ -92,6 +105,100 @@ func TestHandleAuth_WithAccountParam(t *testing.T) {
 	if hint := u.Query().Get("login_hint"); hint != "user@gmail.com" {
 		t.Errorf("expected login_hint=user@gmail.com, got %q", hint)
 	}
+}
+
+func pendingStateCount(s *AuthServer) int {
+	n := 0
+	s.states.Range(func(_, _ any) bool {
+		n++
+		return true
+	})
+	return n
+}
+
+func TestHandleAuth_PerAccountScopesAndBlockedRefusal(t *testing.T) {
+	prev := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(prev) })
+
+	cfgJSON := `{
+  "accounts": {
+    "cal@example.com": {"services": ["calendar", "tasks"]},
+    "student@university.example": {"status": "blocked", "reason": "admin_policy_enforced"},
+    "retired@example.com": {"status": "disabled", "reason": "offboarded"}
+  }
+}`
+	if err := os.WriteFile(config.ConfigPath(), []byte(cfgJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		account string
+		want    string
+	}{
+		{account: "student@university.example", want: "blocked"},
+		{account: "retired@example.com", want: "disabled"},
+		{account: "not-an-email", want: "valid email"},
+	} {
+		t.Run(tc.account, func(t *testing.T) {
+			s := newTestAuthServer()
+			req := httptest.NewRequest(http.MethodGet, "/auth?account="+url.QueryEscape(tc.account), nil)
+			w := httptest.NewRecorder()
+			s.handleAuth(w, req)
+
+			resp := w.Result()
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body=%s", resp.StatusCode, w.Body.String())
+			}
+			if loc := resp.Header.Get("Location"); loc != "" {
+				t.Fatalf("Location = %q, want empty", loc)
+			}
+			if pendingStateCount(s) != 0 {
+				t.Fatal("refused /auth stored OAuth state")
+			}
+			if !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatalf("body %q does not contain %q", w.Body.String(), tc.want)
+			}
+		})
+	}
+
+	t.Run("restricted scopes", func(t *testing.T) {
+		s := newTestAuthServer()
+		req := httptest.NewRequest(http.MethodGet, "/auth?account=cal@example.com", nil)
+		w := httptest.NewRecorder()
+		s.handleAuth(w, req)
+
+		resp := w.Result()
+		if resp.StatusCode != http.StatusFound {
+			t.Fatalf("status = %d, want 302; body=%s", resp.StatusCode, w.Body.String())
+		}
+		u, err := url.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := u.Query().Get("scope")
+		if !strings.Contains(scope, "https://www.googleapis.com/auth/calendar") || !strings.Contains(scope, "https://www.googleapis.com/auth/tasks") {
+			t.Fatalf("scope = %q, want calendar and tasks", scope)
+		}
+		if strings.Contains(scope, "gmail.modify") || strings.Contains(scope, "webmasters") {
+			t.Fatalf("scope leaked disallowed services: %q", scope)
+		}
+
+		state := u.Query().Get("state")
+		val, ok := s.states.Load(state)
+		if !ok {
+			t.Fatal("state was not stored")
+		}
+		ps := val.(pendingState)
+		if !slices.Contains(ps.scopes, "https://www.googleapis.com/auth/calendar") || !slices.Contains(ps.scopes, "https://www.googleapis.com/auth/tasks") {
+			t.Fatalf("stored scopes = %v", ps.scopes)
+		}
+		for _, sc := range ps.scopes {
+			if strings.Contains(sc, "gmail") || strings.Contains(sc, "webmasters") {
+				t.Fatalf("stored scopes include %q: %v", sc, ps.scopes)
+			}
+		}
+	})
 }
 
 func TestHandleCallback_UnknownState(t *testing.T) {

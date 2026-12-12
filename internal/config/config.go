@@ -56,16 +56,20 @@ type Config struct {
 	// DefaultAccount is the mailbox used when a call omits account.
 	// Empty means the alphabetically first authenticated account.
 	// auth sets it only to keep that mailbox when a new account is added.
-	DefaultAccount string          `json:"default_account,omitempty"`
-	DriveAccess    *DriveAccess    `json:"drive_access,omitempty"`
-	Features       *Features       `json:"features,omitempty"`
-	Citation       *CitationConfig `json:"citation,omitempty"`
+	DefaultAccount string                    `json:"default_account,omitempty"`
+	DriveAccess    *DriveAccess              `json:"drive_access,omitempty"`
+	Features       *Features                 `json:"features,omitempty"`
+	Citation       *CitationConfig           `json:"citation,omitempty"`
+	Accounts       map[string]AccountProfile `json:"accounts,omitzero"`
 }
 
 // Validate checks the configuration for errors.
 func (c Config) Validate() error {
 	if c.DriveAccess != nil && len(c.DriveAccess.Allowed) > 0 && len(c.DriveAccess.Blocked) > 0 {
 		return fmt.Errorf("drive_access: cannot set both 'allowed' and 'blocked' — choose one mode")
+	}
+	if err := c.validateAccounts(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -100,6 +104,14 @@ func loadConfigFromPath(path string) (Config, error) {
 
 	if fileCfg.OAuthPort == 0 {
 		fileCfg.OAuthPort = DefaultOAuthPort
+	}
+
+	if fileCfg.Accounts != nil {
+		canon, err := canonicalizeAccounts(fileCfg.Accounts)
+		if err != nil {
+			return cfg, fmt.Errorf("invalid config: %w", err)
+		}
+		fileCfg.Accounts = canon
 	}
 
 	if err := fileCfg.Validate(); err != nil {
@@ -284,20 +296,32 @@ func HasCredentialsForEmail(email string) bool {
 }
 
 // GetDefaultEmail returns the account used when a call omits account.
-// A default_account value in config.json wins when that mailbox still has
-// credentials. Otherwise the alphabetically first authenticated email is used.
+// Blocked and disabled accounts are skipped. A default_account value in config.json
+// wins when that mailbox is active and has credentials. Otherwise the alphabetically
+// first active authenticated email is used.
 func GetDefaultEmail() string {
 	emails, err := GetAuthenticatedEmails()
 	if err != nil || len(emails) == 0 {
 		return ""
 	}
 	cfg, err := LoadConfig()
-	if err == nil {
-		if pinned := matchAuthenticatedEmail(cfg.DefaultAccount, emails); pinned != "" {
-			return pinned
+	if err != nil {
+		log.Printf("config: GetDefaultEmail: loading config: %v", err)
+		return ""
+	}
+	activeEmails := make([]string, 0, len(emails))
+	for _, email := range emails {
+		if cfg.IsAccountActive(email) {
+			activeEmails = append(activeEmails, email)
 		}
 	}
-	return emails[0]
+	if len(activeEmails) == 0 {
+		return ""
+	}
+	if pinned := matchAuthenticatedEmail(cfg.DefaultAccount, activeEmails); pinned != "" {
+		return pinned
+	}
+	return activeEmails[0]
 }
 
 // matchAuthenticatedEmail returns the on-disk spelling of want when it matches

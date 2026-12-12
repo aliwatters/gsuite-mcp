@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -1095,5 +1096,293 @@ func TestLoadOAuthConfigUsesFeatureFlags(t *testing.T) {
 	}
 	if _, err := loadOAuthConfig(); err == nil {
 		t.Fatal("invalid config.json was ignored")
+	}
+}
+
+func TestScopesForAccountAndServices(t *testing.T) {
+	for _, svc := range config.KnownServices() {
+		if _, ok := ScopesByService[svc]; !ok {
+			t.Errorf("ScopesByService missing service %q", svc)
+		}
+	}
+	if _, ok := ScopesByService["identity"]; !ok {
+		t.Error("ScopesByService missing identity")
+	}
+
+	unrestricted, err := ScopesForAccount(config.Config{}, "alice@example.com")
+	if err != nil {
+		t.Fatalf("ScopesForAccount unrestricted: %v", err)
+	}
+	if !slices.Equal(unrestricted, DefaultScopes) {
+		t.Fatalf("unrestricted scopes = %#v, want %#v", unrestricted, DefaultScopes)
+	}
+	if slices.Contains(unrestricted, ScopeGmailSettingsSharing) {
+		t.Fatal("unrestricted interactive scopes must exclude gmail.settings.sharing")
+	}
+
+	withFeaturesCfg := config.Config{
+		Features: &config.Features{Chat: true, AppsScript: true},
+	}
+	withFeatures, err := ScopesForAccount(withFeaturesCfg, "alice@example.com")
+	if err != nil {
+		t.Fatalf("ScopesForAccount withFeatures: %v", err)
+	}
+	if want := ScopesForConfig(withFeaturesCfg); !slices.Equal(withFeatures, want) {
+		t.Fatalf("ScopesForAccount(withFeatures) = %#v, want %#v", withFeatures, want)
+	}
+
+	restrictedCfg := config.Config{
+		Features: &config.Features{Chat: true, AppsScript: true},
+		Accounts: map[string]config.AccountProfile{
+			"student@university.example": {
+				Services: []string{"calendar", "tasks"},
+			},
+			"team@workspace.example": {
+				ExcludeServices: []string{"gmail", "chat"},
+			},
+		},
+	}
+
+	studentScopes, err := ScopesForAccount(restrictedCfg, "Student@University.Example")
+	if err != nil {
+		t.Fatalf("ScopesForAccount student: %v", err)
+	}
+	wantStudent := []string{
+		"openid",
+		"https://www.googleapis.com/auth/userinfo.email",
+		"https://www.googleapis.com/auth/calendar",
+		"https://www.googleapis.com/auth/calendar.events",
+		"https://www.googleapis.com/auth/tasks",
+	}
+	if !slices.Equal(studentScopes, wantStudent) {
+		t.Fatalf("student scopes = %#v, want %#v", studentScopes, wantStudent)
+	}
+	if opt := OptionalScopesForAccount(restrictedCfg, "student@university.example"); len(opt) != 0 {
+		t.Fatalf("OptionalScopesForAccount(student) = %#v, want empty", opt)
+	}
+
+	teamScopes, err := ScopesForAccount(restrictedCfg, "team@workspace.example")
+	if err != nil {
+		t.Fatalf("ScopesForAccount team: %v", err)
+	}
+	if slices.Contains(teamScopes, gmailModifyScope) || slices.Contains(teamScopes, ChatScopes[0]) {
+		t.Fatalf("excluded gmail/chat scopes remained: %#v", teamScopes)
+	}
+	if !slices.Contains(teamScopes, AppsScriptScopes[0]) || !slices.Contains(teamScopes, "https://www.googleapis.com/auth/calendar") {
+		t.Fatalf("expected non-excluded default and feature scopes in %#v", teamScopes)
+	}
+}
+
+func TestLogMissingGrantedScopesForAccount_SkipsBlockedAndRespectsSubset(t *testing.T) {
+	dir := t.TempDir()
+	config.SetConfigDir(dir)
+	t.Cleanup(func() { config.SetConfigDir("") })
+	if err := config.EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgJSON := `{
+  "features": {"apps_script": true},
+  "accounts": {
+    "student@university.example": {"status": "blocked", "reason": "Error 400: admin_policy_enforced"},
+    "disabled@example.com": {"status": "disabled", "reason": "offboarded"},
+    "calonly@example.com": {"services": ["calendar", "tasks"]}
+  }
+}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfgJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	writeCred := func(email string, scopes []string) {
+		t.Helper()
+		loggedMissingScopes.Delete(email)
+		t.Cleanup(func() { loggedMissingScopes.Delete(email) })
+		data, err := json.Marshal(map[string]any{
+			"token":            "access-tok",
+			"refresh_token":    "refresh-tok",
+			"token_uri":        "https://oauth2.googleapis.com/token",
+			"client_id":        "client-id",
+			"client_secret":    "client-secret",
+			"scopes":           scopes,
+			"scope_provenance": ScopeProvenanceGranted,
+			"expiry":           time.Now().Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(config.CredentialPathForEmail(email), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeCred("student@university.example", []string{"openid"})
+	writeCred("disabled@example.com", []string{"openid"})
+	writeCred("calonly@example.com", []string{
+		"openid",
+		"https://www.googleapis.com/auth/userinfo.email",
+		"https://www.googleapis.com/auth/calendar",
+		"https://www.googleapis.com/auth/calendar.events",
+		"https://www.googleapis.com/auth/tasks",
+	})
+	writeCred("incomplete@example.com", []string{"openid"})
+
+	var buf bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(origOut) })
+
+	LogMissingScopesForActiveAccounts()
+	LogMissingScopesForStoredAccounts()
+
+	logged := buf.String()
+	for _, suppressed := range []string{"student@university.example", "disabled@example.com", "calonly@example.com"} {
+		if strings.Contains(logged, suppressed) {
+			t.Fatalf("expected zero warnings for %s, got log:\n%s", suppressed, logged)
+		}
+	}
+	if !strings.Contains(logged, `account="incomplete@example.com"`) || !strings.Contains(logged, "missing_scopes=") {
+		t.Fatalf("expected missing_scopes warning for incomplete@example.com, got log:\n%s", logged)
+	}
+}
+
+func TestFailFastPolicyChecksWithoutRefreshOrBrowser(t *testing.T) {
+	dir := t.TempDir()
+	var refreshCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refreshCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"access_token":"fresh-access","token_type":"Bearer","expires_in":3600}`)
+	}))
+	defer srv.Close()
+
+	config.SetConfigDir(dir)
+	t.Cleanup(func() { config.SetConfigDir("") })
+	if err := config.EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+
+	m := &Manager{
+		oauthConfig: &oauth2.Config{
+			ClientID:     "test-client",
+			ClientSecret: "test-secret",
+			Endpoint: oauth2.Endpoint{
+				TokenURL: srv.URL,
+			},
+			Scopes: []string{"openid"},
+		},
+	}
+
+	cfgJSON := `{
+  "accounts": {
+    "student@university.example": {"status": "blocked", "reason": "Error 400: admin_policy_enforced"},
+    "nobrowsertoken@university.example": {"status": "blocked", "reason": "policy"},
+    "retired@example.com": {"status": "disabled", "reason": "archived"},
+    "cal@example.com": {"services": ["calendar", "tasks"]}
+  }
+}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfgJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	expiredTok := (&oauth2.Token{
+		AccessToken:  "old-access",
+		RefreshToken: "refresh-token",
+		Expiry:       time.Now().Add(-time.Hour),
+	}).WithExtra(map[string]any{"scope": "openid"})
+	for _, email := range []string{"student@university.example", "retired@example.com", "cal@example.com"} {
+		if err := m.saveTokenForEmail(email, expiredTok); err != nil {
+			t.Fatalf("saveTokenForEmail(%s): %v", email, err)
+		}
+	}
+
+	if _, err := m.GetClientForEmail(t.Context(), "student@university.example"); !errors.Is(err, ErrAccountBlocked) || !strings.Contains(err.Error(), "admin_policy_enforced") {
+		t.Fatalf("GetClientForEmail(blocked) = %v, want ErrAccountBlocked with reason", err)
+	}
+	if _, err := m.GetClientOrAuthenticate(t.Context(), "student@university.example", false); !errors.Is(err, ErrAccountBlocked) {
+		t.Fatalf("GetClientOrAuthenticate(blocked) = %v, want ErrAccountBlocked", err)
+	}
+	if _, err := m.GetClientOrAuthenticate(t.Context(), "nobrowsertoken@university.example", true); !errors.Is(err, ErrAccountBlocked) {
+		t.Fatalf("GetClientOrAuthenticate(blocked without cred, interactive) = %v, want ErrAccountBlocked without launching OAuth", err)
+	}
+	if _, err := m.GetClientForEmail(t.Context(), "retired@example.com"); !errors.Is(err, ErrAccountDisabled) {
+		t.Fatalf("GetClientForEmail(disabled) = %v, want ErrAccountDisabled", err)
+	}
+	if _, err := m.GetClientForService(t.Context(), "cal@example.com", "gmail"); !errors.Is(err, ErrServiceNotEnabledForAccount) || !strings.Contains(err.Error(), "calendar, tasks") {
+		t.Fatalf("GetClientForService(disallowed gmail) = %v, want ErrServiceNotEnabledForAccount", err)
+	}
+	if _, err := m.GetClientOrAuthenticateForServices(t.Context(), "cal@example.com", []string{"drive"}, false); !errors.Is(err, ErrServiceNotEnabledForAccount) {
+		t.Fatalf("GetClientOrAuthenticateForServices(disallowed drive) = %v, want ErrServiceNotEnabledForAccount", err)
+	}
+
+	if got := refreshCalls.Load(); got != 0 {
+		t.Fatalf("refreshCalls = %d after blocked/disabled/disallowed checks, want 0", got)
+	}
+
+	// Allowed service succeeds and refreshes cleanly.
+	if _, err := m.GetClientForService(t.Context(), "cal@example.com", "calendar"); err != nil {
+		t.Fatalf("GetClientForService(allowed calendar) unexpected error: %v", err)
+	}
+	if got := refreshCalls.Load(); got != 1 {
+		t.Fatalf("refreshCalls = %d after allowed service check, want 1", got)
+	}
+}
+
+func TestGetClientOrAuthenticateDefaultSkipsBlockedAndReportsWhenAllUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	m := newTestManager(t, dir)
+	if err := config.EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+
+	tok := (&oauth2.Token{
+		AccessToken:  "valid-access",
+		RefreshToken: "refresh-token",
+		Expiry:       time.Now().Add(time.Hour),
+	}).WithExtra(map[string]any{"scope": "openid"})
+	if err := m.saveTokenForEmail("student@university.example", tok); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgJSON := `{"accounts":{"student@university.example":{"status":"blocked","reason":"admin_policy_enforced"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfgJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.GetClientOrAuthenticate(t.Context(), "", false); !errors.Is(err, ErrAccountBlocked) || !strings.Contains(err.Error(), "admin_policy_enforced") {
+		t.Fatalf("GetClientOrAuthenticate(default, all blocked) = %v, want ErrAccountBlocked", err)
+	}
+}
+
+func TestSaveTokenForEmailWithScopes_FallbackPreservesRequestedScopes(t *testing.T) {
+	dir := t.TempDir()
+	m := newTestManager(t, dir)
+	requested := []string{
+		"openid",
+		"https://www.googleapis.com/auth/userinfo.email",
+		"https://www.googleapis.com/auth/calendar",
+		"https://www.googleapis.com/auth/tasks",
+	}
+
+	tok := &oauth2.Token{
+		AccessToken:  "access-tok",
+		RefreshToken: "refresh-tok",
+		Expiry:       time.Now().Add(time.Hour),
+	}
+	saved, err := m.storeConsentedAccountWithScopes("student@university.example", "student@university.example", tok, requested)
+	if err != nil {
+		t.Fatalf("storeConsentedAccountWithScopes: %v", err)
+	}
+	if saved != "student@university.example" {
+		t.Fatalf("saved = %q", saved)
+	}
+	stored, err := loadTokenFromFile(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(stored.Scopes, requested) {
+		t.Fatalf("stored.Scopes = %#v, want %#v", stored.Scopes, requested)
+	}
+	if stored.ScopeProvenance != ScopeProvenanceRequestedAssumed {
+		t.Fatalf("ScopeProvenance = %q, want %q", stored.ScopeProvenance, ScopeProvenanceRequestedAssumed)
 	}
 }

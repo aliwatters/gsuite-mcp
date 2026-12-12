@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -340,6 +342,163 @@ func TestOptionalScopeCheckAppsScript(t *testing.T) {
 	}
 	if !strings.Contains(res.Error, "gsuite-mcp auth "+email) {
 		t.Fatalf("error omitted re-auth command: %q", res.Error)
+	}
+}
+
+func TestBuildAPIChecksForAccountAndOptionalScopeFiltering(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	config.SetConfigDir(t.TempDir())
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := config.EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Config{
+		Features: &config.Features{Chat: true, AppsScript: true},
+		Accounts: map[string]config.AccountProfile{
+			"cal@example.com":  {Services: []string{"calendar", "tasks"}},
+			"team@example.com": {ExcludeServices: []string{"gmail", "chat"}},
+		},
+	}
+
+	calChecks := apiCheckNames(buildAPIChecksForAccount(cfg, "cal@example.com"))
+	if !slices.Equal(calChecks, []string{"Google Calendar API", "Google Tasks API"}) {
+		t.Fatalf("calChecks = %v", calChecks)
+	}
+
+	teamChecks := apiCheckNames(buildAPIChecksForAccount(cfg, "team@example.com"))
+	if slices.Contains(teamChecks, "Gmail API") || slices.Contains(teamChecks, "Google Chat API") {
+		t.Fatalf("excluded APIs present: %v", teamChecks)
+	}
+	if !slices.Contains(teamChecks, "Google Apps Script API") {
+		t.Fatalf("expected enabled Apps Script probe for team: %v", teamChecks)
+	}
+
+	// cal@example.com does not have optional features enabled, so optionalScopeCheck must not fail.
+	writeScopeCredential(t, "cal@example.com", []string{
+		"openid",
+		"https://www.googleapis.com/auth/userinfo.email",
+		"https://www.googleapis.com/auth/calendar",
+		"https://www.googleapis.com/auth/calendar.events",
+		"https://www.googleapis.com/auth/tasks",
+	})
+	if _, applicable := optionalScopeCheck("cal@example.com", cfg); applicable {
+		t.Fatal("expected optionalScopeCheck to be non-applicable for calendar/tasks-only account")
+	}
+}
+
+func TestRunCheckSkipsBlockedAndExitsZeroWhenActivePass(t *testing.T) {
+	previous := config.DefaultConfigDir()
+	dir := t.TempDir()
+	config.SetConfigDir(dir)
+	t.Cleanup(func() { config.SetConfigDir(previous) })
+	if err := config.EnsureConfigDir(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(config.ClientSecretPath(), []byte(`{"installed":{"client_id":"test-client","client_secret":"test-secret"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgJSON := `{
+  "features": {"apps_script": true},
+  "accounts": {
+    "cal@example.com": {"services": ["calendar", "tasks"]},
+    "student@university.example": {"status": "blocked", "reason": "Error 400: admin_policy_enforced"},
+    "retired@example.com": {"status": "disabled", "reason": "offboarded"}
+  }
+}`
+	if err := os.WriteFile(config.ConfigPath(), []byte(cfgJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	writeScopeCredential(t, "alice@example.com", slices.Concat(auth.DefaultScopes, auth.AppsScriptScopes))
+	writeScopeCredential(t, "cal@example.com", []string{
+		"openid",
+		"https://www.googleapis.com/auth/userinfo.email",
+		"https://www.googleapis.com/auth/calendar",
+		"https://www.googleapis.com/auth/calendar.events",
+		"https://www.googleapis.com/auth/tasks",
+	})
+
+	var checkedTokens []string
+	probedByEmail := make(map[string][]string)
+
+	deps := checkRunnerDeps{
+		checkConfig: func() (*auth.Manager, string, error) { return &auth.Manager{}, "123456", nil },
+		resolvePort: func() (int, bool, error) { return 38917, false, nil },
+		getClient: func(_ context.Context, _ *auth.Manager, email string) (*http.Client, error) {
+			checkedTokens = append(checkedTokens, email)
+			return http.DefaultClient, nil
+		},
+		buildAPIs: func(cfg config.Config, email string) []apiCheck {
+			realChecks := buildAPIChecksForAccount(cfg, email)
+			mocked := make([]apiCheck, 0, len(realChecks))
+			for _, rc := range realChecks {
+				name := rc.name
+				mocked = append(mocked, apiCheck{
+					name:    name,
+					service: rc.service,
+					apiID:   rc.apiID,
+					checkFunc: func(context.Context, *http.Client) error {
+						probedByEmail[email] = append(probedByEmail[email], name)
+						return nil
+					},
+				})
+			}
+			return mocked
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := runCheckWithDeps(nil, &stdout, &stderr, deps)
+	if code != checkExitOK {
+		t.Fatalf("runCheck text exit=%d, want 0; stdout:\n%s\nstderr:\n%s", code, stdout.String(), stderr.String())
+	}
+
+	if slices.Contains(checkedTokens, "student@university.example") || slices.Contains(checkedTokens, "retired@example.com") {
+		t.Fatalf("blocked/disabled accounts had tokens checked: %v", checkedTokens)
+	}
+	if !slices.Equal(probedByEmail["cal@example.com"], []string{"Google Calendar API", "Google Tasks API"}) {
+		t.Fatalf("cal probes = %v, want Calendar + Tasks only", probedByEmail["cal@example.com"])
+	}
+	if !slices.Contains(probedByEmail["alice@example.com"], "Google Apps Script API") {
+		t.Fatalf("alice should include Apps Script probe: %v", probedByEmail["alice@example.com"])
+	}
+
+	textOut := stdout.String()
+	for _, want := range []string{
+		"student@university.example — [blocked — Error 400: admin_policy_enforced] (skipped)",
+		"retired@example.com — [disabled — offboarded] (skipped)",
+		"All checks passed!",
+	} {
+		if !strings.Contains(textOut, want) {
+			t.Fatalf("check output missing %q:\n%s", want, textOut)
+		}
+	}
+
+	// JSON output mode
+	stdout.Reset()
+	stderr.Reset()
+	code = runCheckWithDeps([]string{"--json"}, &stdout, &stderr, deps)
+	if code != checkExitOK {
+		t.Fatalf("runCheck --json exit=%d, want 0; stderr=%q", code, stderr.String())
+	}
+	var report checkReport
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatalf("unmarshal check --json: %v", err)
+	}
+	if !report.OK || report.Issues != 0 {
+		t.Fatalf("report OK=%v Issues=%d", report.OK, report.Issues)
+	}
+	byEmail := make(map[string]checkAccountResult, len(report.Accounts))
+	for _, acct := range report.Accounts {
+		byEmail[acct.Email] = acct
+	}
+	if !byEmail["student@university.example"].Skipped || byEmail["student@university.example"].PolicyStatus != "blocked" {
+		t.Fatalf("student report = %+v", byEmail["student@university.example"])
+	}
+	if !byEmail["retired@example.com"].Skipped || byEmail["retired@example.com"].PolicyStatus != "disabled" {
+		t.Fatalf("retired report = %+v", byEmail["retired@example.com"])
 	}
 }
 

@@ -80,7 +80,7 @@ If Google does redirect to the callback, the terminal repeats the original `erro
 
 | Callback evidence | What it means |
 | --- | --- |
-| `admin_policy_enforced`, or a description that explicitly identifies an admin restriction | Workspace policy blocked the request. Ask your administrator to review the OAuth client ID and the requested services. |
+| `admin_policy_enforced`, or a description that explicitly identifies an admin restriction | Workspace policy blocked the request. Ask your administrator to review the OAuth client ID and the requested services, or see [section 9](#9-handling-admin_policy_enforced-and-per-account-service-profiles) to authenticate with a reduced service list or mark the account blocked. |
 | `org_internal`, or a description that the app is being tested, is limited to test users, or has not completed verification | Audience or Testing-mode test users. Add the exact email, or switch an Internal client to External if the user is outside that organization. |
 | A description that the user denied or cancelled | Consent was cancelled. No credentials were saved. |
 | `access_denied` with an empty or unrecognized description | The cause is not distinguished. The original text is still printed. Do not treat it as an admin block. |
@@ -175,3 +175,70 @@ Google's refresh-token rules are documented at [OAuth 2.0 token expiration](http
 - Unexpected re-auth, including tokens that died sooner than 7 days, is [#208](https://github.com/aliwatters/gsuite-mcp/issues/208). The Testing-mode note in [GCP_SETUP.md](GCP_SETUP.md#2c-set-user-type) covers the refresh-token behavior fixed in v0.2.3.
 
 `gsuite-mcp accounts` is the status check. Re-auth does not switch the default account.
+
+## 9. Handling `admin_policy_enforced` and per-account service profiles
+
+Some Google Workspace administrators block third-party access to specific APIs (most commonly Gmail) while still permitting others such as Calendar, Tasks, or Drive. When Google returns `Error 400: admin_policy_enforced`, you can either request consent for an allowed subset of services or mark the account blocked so `gsuite-mcp check` and MCP tool calls skip it cleanly.
+
+### Authenticate with a reduced service profile
+
+Use `--services` (allowlist) or `--exclude-services` (denylist) with `gsuite-mcp auth`:
+
+```bash
+# Request only Calendar, Tasks, and Drive scopes for this account
+gsuite-mcp auth student@university.example --services calendar,tasks,drive
+
+# Or include all globally enabled services except Gmail
+gsuite-mcp auth alice@example.com --exclude-services gmail
+```
+
+When consent succeeds, `gsuite-mcp` requests only the OAuth scopes required for those services (base `identity` scopes are always included implicitly) and writes the profile into `~/.config/gsuite-mcp/config.json` (mode `0600`). Valid service keys are `gmail`, `calendar`, `docs`, `tasks`, `drive`, `sheets`, `slides`, `forms`, `contacts`, and `searchconsole` (plus opt-in feature keys `chat`, `meet`, `driveactivity`, and `appsscript` when enabled).
+
+### Mark an account blocked or unblock it later
+
+If an organization blocks all OAuth access, mark the account `blocked` so diagnostics and background checks skip it without failing:
+
+```bash
+gsuite-mcp accounts block student@university.example --reason "Error 400: admin_policy_enforced"
+```
+
+Later, clear the block either with `accounts unblock` or directly during partial-service re-authentication:
+
+```bash
+gsuite-mcp accounts unblock student@university.example
+# Or unblock and save a narrower service allowlist in one command:
+gsuite-mcp auth student@university.example --services calendar,tasks --unblock
+```
+
+### Config file format
+
+Per-account profiles live under `"accounts"` in `~/.config/gsuite-mcp/config.json` (mode `0600`), keyed by lowercase email address:
+
+```json
+{
+  "default_account": "alice@example.com",
+  "accounts": {
+    "student@university.example": {
+      "status": "blocked",
+      "reason": "Error 400: admin_policy_enforced"
+    },
+    "team@workspace.example": {
+      "services": ["calendar", "drive", "docs"]
+    },
+    "alice@example.com": {
+      "exclude_services": ["searchconsole"]
+    }
+  }
+}
+```
+
+- `status` accepts `"active"` (default), `"blocked"`, or `"disabled"`.
+- `services` and `exclude_services` are mutually exclusive for the same account.
+- Accounts omitted from `"accounts"` stay `"active"` with all globally enabled services.
+
+### Runtime and CLI behavior
+
+- `gsuite-mcp accounts` (and `--json`) reports `blocked` / `disabled` accounts with their `reason` and effective services without attempting OAuth token refreshes.
+- `gsuite-mcp check` skips token refresh and API probes for `blocked` / `disabled` accounts, probes only enabled services for subset-scoped `active` accounts, and exits `0` when all `active` accounts pass.
+- Default account selection skips `blocked` and `disabled` accounts.
+- MCP tool calls targeting a `blocked`/`disabled` account or a disabled service fail fast before token refresh with the configured reason or enabled services list.

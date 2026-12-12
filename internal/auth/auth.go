@@ -513,7 +513,32 @@ func (m *Manager) AuthenticateDynamic(ctx context.Context) (string, error) {
 // connected email must match. A different account is not saved and does not
 // change the default account. An empty expectedEmail accepts whichever account
 // the user consents, still without switching the default when other accounts exist.
+// When expectedEmail has a capability profile in config.json, only its enabled scopes
+// are requested.
 func (m *Manager) AuthenticateAccount(ctx context.Context, expectedEmail string) (string, error) {
+	expectedEmail = strings.TrimSpace(expectedEmail)
+	var scopes []string
+	if expectedEmail != "" {
+		if err := config.ValidateAccount(expectedEmail); err != nil {
+			return "", err
+		}
+		cfg, err := config.LoadConfig()
+		if err != nil {
+			return "", fmt.Errorf("loading config: %w", err)
+		}
+		if _, ok := cfg.AccountProfileFor(expectedEmail); ok {
+			scopes, err = ScopesForAccount(cfg, expectedEmail)
+			if err != nil {
+				return "", fmt.Errorf("resolving scopes for %s: %w", expectedEmail, err)
+			}
+		}
+	}
+	return m.AuthenticateAccountWithScopes(ctx, expectedEmail, scopes)
+}
+
+// AuthenticateAccountWithScopes runs the local OAuth callback flow requesting
+// the provided scope list (or m.oauthConfig.Scopes when scopes is empty).
+func (m *Manager) AuthenticateAccountWithScopes(ctx context.Context, expectedEmail string, scopes []string) (string, error) {
 	expectedEmail = strings.TrimSpace(expectedEmail)
 	if expectedEmail != "" {
 		if err := config.ValidateAccount(expectedEmail); err != nil {
@@ -534,6 +559,11 @@ func (m *Manager) AuthenticateAccount(ctx context.Context, expectedEmail string)
 
 	oauthCfg := *m.oauthConfig
 	oauthCfg.RedirectURL = fmt.Sprintf("http://localhost:%d/oauth2callback", oauthPort)
+	requestedScopes := oauthCfg.Scopes
+	if len(scopes) > 0 {
+		requestedScopes = slices.Clone(scopes)
+		oauthCfg.Scopes = requestedScopes
+	}
 
 	stateBytes := make([]byte, oauthStateTokenSize)
 	if _, err := rand.Read(stateBytes); err != nil {
@@ -562,7 +592,7 @@ func (m *Manager) AuthenticateAccount(ctx context.Context, expectedEmail string)
 		fmt.Fprintf(os.Stderr, "warning: couldn't open browser automatically: %v\n", err)
 	}
 
-	return m.waitForAuthResult(ctx, codeCh, errCh, &oauthCfg, resultCh, expectedEmail)
+	return m.waitForAuthResultWithScopes(ctx, codeCh, errCh, &oauthCfg, resultCh, expectedEmail, requestedScopes)
 }
 
 // authCodeOptions builds the OAuth authorize parameters.
@@ -588,7 +618,15 @@ func authCodeOptions(expectedEmail string) []oauth2.AuthCodeOption {
 // GetClientForEmail rebuilds it from the new grant without a restart. Refresh
 // persistence goes through saveTokenWithScopeFallback and must not evict.
 func (m *Manager) saveTokenForEmail(email string, oauth2Token *oauth2.Token) error {
-	if err := m.saveTokenWithScopeFallback(email, oauth2Token, m.oauthConfig.Scopes, ScopeProvenanceRequestedAssumed); err != nil {
+	return m.saveTokenForEmailWithScopes(email, oauth2Token, m.oauthConfig.Scopes)
+}
+
+func (m *Manager) saveTokenForEmailWithScopes(email string, oauth2Token *oauth2.Token, requestedScopes []string) error {
+	fallback := requestedScopes
+	if len(fallback) == 0 {
+		fallback = m.oauthConfig.Scopes
+	}
+	if err := m.saveTokenWithScopeFallback(email, oauth2Token, fallback, ScopeProvenanceRequestedAssumed); err != nil {
 		return err
 	}
 	m.sources.Delete(email)
@@ -679,6 +717,14 @@ func (m *Manager) saveTokenWithScopeFallback(email string, oauth2Token *oauth2.T
 // email serialise through a single underlying refresh (via cachedTokenSource.mu) so
 // only one token-rotation request reaches Google at a time per account.
 func (m *Manager) GetClientForEmail(ctx context.Context, email string) (*http.Client, error) {
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		return nil, fmt.Errorf("loading config: %w", err)
+	}
+	if err := CheckAccountStatus(cfg, email); err != nil {
+		return nil, err
+	}
+
 	token, err := loadTokenForEmail(email)
 	if err != nil {
 		return nil, fmt.Errorf("loading token for %s: %w", email, err)
@@ -880,7 +926,7 @@ func loadTokenFromFile(email string) (*Token, error) {
 		return nil, newCredentialParseError(email, data)
 	}
 
-	logMissingGrantedScopes(email, token.Scopes, token.ScopeProvenance)
+	logMissingGrantedScopesForAccount(email, token.Scopes, token.ScopeProvenance)
 	return &token, nil
 }
 
@@ -901,21 +947,35 @@ func loadTokenForEmail(email string) (*Token, error) {
 }
 
 // GetClientOrAuthenticate returns an authenticated HTTP client for the given email.
-// If no email is specified, uses the first available authenticated account.
+// If no email is specified, uses the first available active authenticated account.
+// If the account is blocked or disabled, fails fast without refreshing or prompting.
 // If no credentials exist and we're in interactive mode, triggers OAuth flow.
 // If no credentials exist and we're in MCP server mode, returns an error with instructions.
 // When the refresh token has expired (ErrAuthExpired), a structured error is returned
 // with a clear re-auth instruction so MCP clients can surface it directly.
 func (m *Manager) GetClientOrAuthenticate(ctx context.Context, email string, interactive bool) (*http.Client, error) {
-	// If email specified, try to get client for that email
+	return m.GetClientOrAuthenticateForServices(ctx, email, nil, interactive)
+}
+
+// GetClientOrAuthenticateForServices verifies account status and service capabilities
+// before returning or authenticating a client for the requested services.
+func (m *Manager) GetClientOrAuthenticateForServices(ctx context.Context, email string, services []string, interactive bool) (*http.Client, error) {
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		return nil, fmt.Errorf("loading config: %w", err)
+	}
+
+	// If email specified, check policy before touching credential files or network
 	if email != "" {
+		if err := CheckAccountServices(cfg, email, services...); err != nil {
+			return nil, err
+		}
 		client, err := m.GetClientForEmail(ctx, email)
 		if err == nil {
 			return client, nil
 		}
-		// ErrAuthExpired is already a fully-formed user-facing error from GetClientForEmail;
-		// propagate it unwrapped so callers can detect it with errors.Is.
-		if errors.Is(err, ErrAuthExpired) {
+		// Surface structured auth/policy errors unwrapped so callers can detect them with errors.Is.
+		if errors.Is(err, ErrAuthExpired) || errors.Is(err, ErrAccountBlocked) || errors.Is(err, ErrAccountDisabled) || errors.Is(err, ErrServiceNotEnabledForAccount) {
 			return nil, err
 		}
 		if !errors.Is(err, ErrNoCredentials) {
@@ -928,10 +988,14 @@ func (m *Manager) GetClientOrAuthenticate(ctx context.Context, email string, int
 			}
 			return nil, fmt.Errorf("no credentials for %s; run 'gsuite-mcp auth %s'", email, email)
 		}
-		// Trigger authentication
+		// Trigger authentication with per-account scopes
 		m.authMu.Lock()
 		defer m.authMu.Unlock()
-		saved, err := m.AuthenticateAccount(ctx, email)
+		scopes, scopeErr := ScopesForAccount(cfg, email)
+		if scopeErr != nil {
+			return nil, fmt.Errorf("resolving scopes for %s: %w", email, scopeErr)
+		}
+		saved, err := m.AuthenticateAccountWithScopes(ctx, email, scopes)
 		if err != nil {
 			return nil, fmt.Errorf("authentication failed: %w", err)
 		}
@@ -939,10 +1003,17 @@ func (m *Manager) GetClientOrAuthenticate(ctx context.Context, email string, int
 		return m.GetClientForEmail(ctx, saved)
 	}
 
-	// No email specified - try to use first available account
+	// No email specified - try to use first active authenticated account
 	defaultEmail := config.GetDefaultEmail()
 	if defaultEmail != "" {
+		if err := CheckAccountServices(cfg, defaultEmail, services...); err != nil {
+			return nil, err
+		}
 		return m.GetClientForEmail(ctx, defaultEmail)
+	}
+
+	if statusErr := CheckStoredAccountsUnavailable(cfg); statusErr != nil {
+		return nil, statusErr
 	}
 
 	// No authenticated accounts
@@ -1130,6 +1201,10 @@ func existingAccountEmail(actual string) string {
 // Adding a new mailbox pins the previous default account first so omitting
 // account on later calls keeps using that mailbox.
 func (m *Manager) storeConsentedAccount(requested, actual string, oauth2Token *oauth2.Token) (string, error) {
+	return m.storeConsentedAccountWithScopes(requested, actual, oauth2Token, m.oauthConfig.Scopes)
+}
+
+func (m *Manager) storeConsentedAccountWithScopes(requested, actual string, oauth2Token *oauth2.Token, requestedScopes []string) (string, error) {
 	saveAs, err := consentSaveEmail(requested, actual)
 	if err != nil {
 		log.Printf("[oauth] wrong-account consent: %s", err.Error())
@@ -1145,7 +1220,7 @@ func (m *Manager) storeConsentedAccount(requested, actual string, oauth2Token *o
 			}
 		}
 	}
-	if err := m.saveTokenForEmail(saveAs, oauth2Token); err != nil {
+	if err := m.saveTokenForEmailWithScopes(saveAs, oauth2Token, requestedScopes); err != nil {
 		return "", fmt.Errorf("failed to save token: %w", err)
 	}
 	return saveAs, nil
@@ -1160,6 +1235,10 @@ func oauthCallbackTimeoutError() error {
 
 // waitForAuthResult waits for the OAuth2 code and exchanges it for a token.
 func (m *Manager) waitForAuthResult(ctx context.Context, codeCh <-chan string, errCh <-chan error, oauthCfg *oauth2.Config, resultCh chan<- authResult, requestedEmail string) (string, error) {
+	return m.waitForAuthResultWithScopes(ctx, codeCh, errCh, oauthCfg, resultCh, requestedEmail, m.oauthConfig.Scopes)
+}
+
+func (m *Manager) waitForAuthResultWithScopes(ctx context.Context, codeCh <-chan string, errCh <-chan error, oauthCfg *oauth2.Config, resultCh chan<- authResult, requestedEmail string, requestedScopes []string) (string, error) {
 	select {
 	case code := <-codeCh:
 		token, err := oauthCfg.Exchange(ctx, code)
@@ -1177,7 +1256,7 @@ func (m *Manager) waitForAuthResult(ctx context.Context, codeCh <-chan string, e
 			return "", emailErr
 		}
 
-		savedAs, err := m.storeConsentedAccount(requestedEmail, actualEmail, token)
+		savedAs, err := m.storeConsentedAccountWithScopes(requestedEmail, actualEmail, token, requestedScopes)
 		if err != nil {
 			resultCh <- authResult{err: err}
 			return "", err

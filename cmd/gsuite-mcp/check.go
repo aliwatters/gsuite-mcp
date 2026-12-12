@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"google.golang.org/api/calendar/v3"
@@ -50,16 +52,21 @@ const (
 // apiCheck defines a single API check to perform.
 type apiCheck struct {
 	name      string
+	service   string
 	apiID     string
 	checkFunc func(ctx context.Context, client *http.Client) error
 }
 
 // checkAccountResult holds the per-account result of a check run.
 type checkAccountResult struct {
-	Email      string           `json:"email"`
-	TokenValid bool             `json:"token_valid"`
-	TokenError string           `json:"token_error,omitempty"`
-	APIs       []checkAPIResult `json:"apis,omitempty"`
+	Email        string           `json:"email"`
+	PolicyStatus string           `json:"policy_status,omitempty"`
+	Reason       string           `json:"reason,omitempty"`
+	Skipped      bool             `json:"skipped,omitempty"`
+	Services     []string         `json:"services,omitempty"`
+	TokenValid   bool             `json:"token_valid"`
+	TokenError   string           `json:"token_error,omitempty"`
+	APIs         []checkAPIResult `json:"apis,omitempty"`
 }
 
 // checkAPIResult holds the per-API result for a single account.
@@ -81,13 +88,43 @@ type checkReport struct {
 	Issues        int                  `json:"issues"`
 }
 
+type checkRunnerDeps struct {
+	checkConfig func() (*auth.Manager, string, error)
+	resolvePort func() (int, bool, error)
+	getClient   func(ctx context.Context, mgr *auth.Manager, email string) (*http.Client, error)
+	buildAPIs   func(cfg config.Config, email string) []apiCheck
+}
+
+func defaultCheckRunnerDeps() checkRunnerDeps {
+	return checkRunnerDeps{
+		checkConfig: checkConfiguration,
+		resolvePort: auth.ResolveOAuthPort,
+		getClient: func(ctx context.Context, mgr *auth.Manager, email string) (*http.Client, error) {
+			return mgr.GetClientForEmail(ctx, email)
+		},
+		buildAPIs: buildAPIChecksForAccount,
+	}
+}
+
 // runCheck performs preflight validation of configuration, accounts, and API access.
 // It checks for --json in os.Args to select output mode.
 func runCheck() {
+	os.Exit(runCheckWithIO(os.Args[2:], os.Stdout, os.Stderr))
+}
+
+func runCheckWithIO(args []string, stdout, stderr io.Writer) int {
+	return runCheckWithDeps(args, stdout, stderr, defaultCheckRunnerDeps())
+}
+
+func runCheckWithDeps(args []string, stdout, stderr io.Writer, deps checkRunnerDeps) int {
 	jsonMode := false
-	for _, arg := range os.Args[2:] {
-		if arg == "--json" {
+	for _, arg := range args {
+		switch arg {
+		case "--json":
 			jsonMode = true
+		default:
+			fmt.Fprintf(stderr, "Error: unknown argument %q\nusage: %s check [--json]\n", arg, serverName)
+			return checkExitConfigError
 		}
 	}
 
@@ -96,35 +133,35 @@ func runCheck() {
 	}
 
 	// Stage 1: Configuration
-	mgr, projectNumber, configErr := checkConfiguration()
+	mgr, projectNumber, configErr := deps.checkConfig()
 	if configErr != nil {
 		report.ConfigOK = false
 		report.ConfigError = configErr.Error()
 		if jsonMode {
-			outputJSON(report)
+			outputJSONTo(stdout, stderr, report)
 		} else {
-			fmt.Fprintf(os.Stderr, "Configuration error: %v\n", configErr)
+			fmt.Fprintf(stderr, "Configuration error: %v\n", configErr)
 		}
-		os.Exit(checkExitConfigError)
+		return checkExitConfigError
 	}
 	report.ConfigOK = true
 	report.ProjectNumber = projectNumber
 
-	port, _, portErr := auth.ResolveOAuthPort()
+	port, _, portErr := deps.resolvePort()
 	if portErr != nil {
 		report.ConfigOK = false
 		report.ConfigError = fmt.Sprintf("OAuth port: %v", portErr)
 		if jsonMode {
-			outputJSON(report)
+			outputJSONTo(stdout, stderr, report)
 		} else {
-			fmt.Println("Checking configuration...")
-			fmt.Printf("  ✓ client_secret.json found\n")
+			fmt.Fprintln(stdout, "Checking configuration...")
+			fmt.Fprintf(stdout, "  ✓ client_secret.json found\n")
 			if projectNumber != "" {
-				fmt.Printf("  ✓ OAuth client ID (project: %s)\n", projectNumber)
+				fmt.Fprintf(stdout, "  ✓ OAuth client ID (project: %s)\n", projectNumber)
 			}
-			fmt.Printf("  ✗ OAuth port: %v\n", portErr)
+			fmt.Fprintf(stdout, "  ✗ OAuth port: %v\n", portErr)
 		}
-		os.Exit(checkExitConfigError)
+		return checkExitConfigError
 	}
 	report.OAuthPort = port
 
@@ -133,115 +170,142 @@ func runCheck() {
 		report.ConfigOK = false
 		report.ConfigError = cfgErr.Error()
 		if jsonMode {
-			outputJSON(report)
+			outputJSONTo(stdout, stderr, report)
 		} else {
-			fmt.Fprintf(os.Stderr, "Configuration error: %v\n", cfgErr)
+			fmt.Fprintf(stderr, "Configuration error: %v\n", cfgErr)
 		}
-		os.Exit(checkExitConfigError)
+		return checkExitConfigError
 	}
 
 	if !jsonMode {
-		fmt.Println("Checking configuration...")
-		fmt.Printf("  ✓ client_secret.json found\n")
+		fmt.Fprintln(stdout, "Checking configuration...")
+		fmt.Fprintf(stdout, "  ✓ client_secret.json found\n")
 		if projectNumber != "" {
-			fmt.Printf("  ✓ OAuth client ID (project: %s)\n", projectNumber)
+			fmt.Fprintf(stdout, "  ✓ OAuth client ID (project: %s)\n", projectNumber)
 		}
-		fmt.Printf("  ✓ OAuth port: %d\n", port)
+		fmt.Fprintf(stdout, "  ✓ OAuth port: %d\n", port)
 	}
 
 	// Stage 2: Accounts
-	emails, err := config.GetAuthenticatedEmails()
+	tokenEmails, err := config.GetAuthenticatedEmails()
 	if err != nil {
 		if jsonMode {
 			report.ConfigError = fmt.Sprintf("reading credentials: %v", err)
-			outputJSON(report)
+			outputJSONTo(stdout, stderr, report)
 		} else {
-			fmt.Fprintf(os.Stderr, "Error reading credentials: %v\n", err)
+			fmt.Fprintf(stderr, "Error reading credentials: %v\n", err)
 		}
-		os.Exit(checkExitConfigError)
+		return checkExitConfigError
 	}
-	if len(emails) == 0 {
+	allEmails := collectKnownAccounts(cfg, tokenEmails)
+	if len(allEmails) == 0 {
 		if jsonMode {
 			report.ConfigError = "no authenticated accounts found"
-			outputJSON(report)
+			outputJSONTo(stdout, stderr, report)
 		} else {
-			fmt.Fprintf(os.Stderr, "No authenticated accounts found.\n")
-			fmt.Fprintf(os.Stderr, "Run 'gsuite-mcp auth' to authenticate a Google account.\n")
+			fmt.Fprintf(stderr, "No authenticated accounts found.\n")
+			fmt.Fprintf(stderr, "Run '%s auth' to authenticate a Google account.\n", serverName)
 		}
-		os.Exit(checkExitStale)
+		return checkExitStale
 	}
 
 	if !jsonMode {
-		fmt.Println("\nChecking accounts...")
+		fmt.Fprintln(stdout, "\nChecking accounts...")
 	}
 
 	ctx := context.Background()
 	var validEmails []string
+	validClients := make(map[string]*http.Client, len(allEmails))
 	staleCount := 0
 	// accountIndex maps email → index in report.Accounts for API result attachment.
-	accountIndex := make(map[string]int, len(emails))
+	accountIndex := make(map[string]int, len(allEmails))
 
-	for _, email := range emails {
-		acct := checkAccountResult{Email: email}
-		_, tokenErr := mgr.GetClientForEmail(ctx, email)
+	for _, email := range allEmails {
+		acctStatus, acctReason := cfg.AccountStatus(email)
+		acct := checkAccountResult{
+			Email:        email,
+			PolicyStatus: acctStatus,
+			Reason:       acctReason,
+			Services:     cfg.EnabledServicesForAccount(email),
+		}
+
+		if acctStatus == config.AccountStatusBlocked || acctStatus == config.AccountStatusDisabled {
+			acct.Skipped = true
+			if !jsonMode {
+				if acctReason != "" {
+					fmt.Fprintf(stdout, "  - %s — [%s — %s] (skipped)\n", email, acctStatus, acctReason)
+				} else {
+					fmt.Fprintf(stdout, "  - %s — [%s] (skipped)\n", email, acctStatus)
+				}
+			}
+			accountIndex[email] = len(report.Accounts)
+			report.Accounts = append(report.Accounts, acct)
+			continue
+		}
+
+		client, tokenErr := deps.getClient(ctx, mgr, email)
 		if tokenErr != nil {
 			acct.TokenValid = false
 			acct.TokenError = tokenErr.Error()
 			staleCount++
 			if !jsonMode {
 				status, guidance := describeTokenCheckError(tokenErr)
-				fmt.Printf("  ✗ %s — %s\n", email, status)
-				fmt.Printf("    %s\n", guidance)
+				fmt.Fprintf(stdout, "  ✗ %s — %s\n", email, status)
+				fmt.Fprintf(stdout, "    %s\n", guidance)
 			}
 		} else {
 			acct.TokenValid = true
 			validEmails = append(validEmails, email)
+			validClients[email] = client
 			if !jsonMode {
-				fmt.Printf("  ✓ %s — token valid\n", email)
+				fmt.Fprintf(stdout, "  ✓ %s — token valid\n", email)
 			}
 		}
 		accountIndex[email] = len(report.Accounts)
 		report.Accounts = append(report.Accounts, acct)
 	}
 
-	// Stage 3: API access
-	apiChecks := buildAPIChecks(cfg)
+	// Stage 3: API access (per-account enabled services only)
 	apiIssues := 0
 
 	for _, email := range validEmails {
 		if !jsonMode {
-			fmt.Printf("\nChecking API access for %s...\n", email)
+			fmt.Fprintf(stdout, "\nChecking API access for %s...\n", email)
 		}
 
 		idx := accountIndex[email]
+		apiChecks := deps.buildAPIs(cfg, email)
 
 		if res, applicable := optionalScopeCheck(email, cfg); applicable {
 			report.Accounts[idx].APIs = append(report.Accounts[idx].APIs, res)
 			if !res.OK {
 				apiIssues++
 				if !jsonMode {
-					fmt.Printf("  ✗ %s — %s\n", res.Name, res.Error)
+					fmt.Fprintf(stdout, "  ✗ %s — %s\n", res.Name, res.Error)
 				}
 			} else if !jsonMode {
-				fmt.Printf("  ✓ %s\n", res.Name)
+				fmt.Fprintf(stdout, "  ✓ %s\n", res.Name)
 			}
 		}
 
-		client, clientErr := mgr.GetClientForEmail(ctx, email)
-		if clientErr != nil {
-			if !jsonMode {
-				fmt.Printf("  ✗ %s — failed to get client: %v\n", email, clientErr)
+		client := validClients[email]
+		if client == nil {
+			var clientErr error
+			client, clientErr = deps.getClient(ctx, mgr, email)
+			if clientErr != nil {
+				if !jsonMode {
+					fmt.Fprintf(stdout, "  ✗ %s — failed to get client: %v\n", email, clientErr)
+				}
+				for _, check := range apiChecks {
+					report.Accounts[idx].APIs = append(report.Accounts[idx].APIs, checkAPIResult{
+						Name:  check.name,
+						OK:    false,
+						Error: clientErr.Error(),
+					})
+				}
+				apiIssues++
+				continue
 			}
-			// Mark all APIs as failed for this account
-			for _, check := range apiChecks {
-				report.Accounts[idx].APIs = append(report.Accounts[idx].APIs, checkAPIResult{
-					Name:  check.name,
-					OK:    false,
-					Error: clientErr.Error(),
-				})
-			}
-			apiIssues++
-			continue
 		}
 
 		for _, check := range apiChecks {
@@ -259,18 +323,18 @@ func runCheck() {
 					if !jsonMode {
 						switch kind {
 						case probeKindAPIDisabled:
-							fmt.Printf("  ✗ %s — not enabled\n", check.name)
+							fmt.Fprintf(stdout, "  ✗ %s — not enabled\n", check.name)
 							if res.HelpURL != "" {
-								fmt.Printf("    Enable at: %s\n", res.HelpURL)
+								fmt.Fprintf(stdout, "    Enable at: %s\n", res.HelpURL)
 							}
 						case probeKindMissingScope:
-							fmt.Printf("  ✗ %s — missing webmasters scope\n", check.name)
-							fmt.Printf("    %s\n", message)
+							fmt.Fprintf(stdout, "  ✗ %s — missing webmasters scope\n", check.name)
+							fmt.Fprintf(stdout, "    %s\n", message)
 						case probeKindAuthExpired:
-							fmt.Printf("  ✗ %s — authentication expired\n", check.name)
-							fmt.Printf("    %s\n", message)
+							fmt.Fprintf(stdout, "  ✗ %s — authentication expired\n", check.name)
+							fmt.Fprintf(stdout, "    %s\n", message)
 						default:
-							fmt.Printf("  ✗ %s — %v\n", check.name, apiErr)
+							fmt.Fprintf(stdout, "  ✗ %s — %v\n", check.name, apiErr)
 						}
 					}
 				} else if check.apiID == appsScriptAPIID && (isProbeAuthExpired(apiErr) || isAPIDisabled(apiErr) || isForbidden(apiErr)) {
@@ -283,9 +347,9 @@ func runCheck() {
 						}
 					}
 					if !jsonMode {
-						fmt.Printf("  ✗ %s — %s\n", check.name, res.Error)
+						fmt.Fprintf(stdout, "  ✗ %s — %s\n", check.name, res.Error)
 						if res.HelpURL != "" {
-							fmt.Printf("    Enable at: %s\n", res.HelpURL)
+							fmt.Fprintf(stdout, "    Enable at: %s\n", res.HelpURL)
 						}
 					}
 				} else if isAPIDisabled(apiErr) {
@@ -294,19 +358,19 @@ func runCheck() {
 						res.HelpURL = apiEnableURL(check.apiID, projectNumber)
 					}
 					if !jsonMode {
-						fmt.Printf("  ✗ %s — not enabled\n", check.name)
+						fmt.Fprintf(stdout, "  ✗ %s — not enabled\n", check.name)
 						if res.HelpURL != "" {
-							fmt.Printf("    Enable at: %s\n", res.HelpURL)
+							fmt.Fprintf(stdout, "    Enable at: %s\n", res.HelpURL)
 						}
 					}
 				} else {
 					res.Error = apiErr.Error()
 					if !jsonMode {
-						fmt.Printf("  ✗ %s — %v\n", check.name, apiErr)
+						fmt.Fprintf(stdout, "  ✗ %s — %v\n", check.name, apiErr)
 					}
 				}
 			} else if !jsonMode {
-				fmt.Printf("  ✓ %s\n", check.name)
+				fmt.Fprintf(stdout, "  ✓ %s\n", check.name)
 			}
 
 			report.Accounts[idx].APIs = append(report.Accounts[idx].APIs, res)
@@ -318,22 +382,20 @@ func runCheck() {
 	report.OK = totalIssues == 0
 
 	if jsonMode {
-		outputJSON(report)
+		outputJSONTo(stdout, stderr, report)
 	} else {
-		fmt.Println()
+		fmt.Fprintln(stdout)
 		if totalIssues == 0 {
-			fmt.Println("All checks passed!")
+			fmt.Fprintln(stdout, "All checks passed!")
 		} else {
-			fmt.Printf("%d issue(s) found.\n", totalIssues)
+			fmt.Fprintf(stdout, "%d issue(s) found.\n", totalIssues)
 		}
 	}
 
-	if staleCount > 0 {
-		os.Exit(checkExitStale)
-	}
 	if totalIssues > 0 {
-		os.Exit(checkExitStale)
+		return checkExitStale
 	}
+	return checkExitOK
 }
 
 // describeTokenCheckError classifies a GetClientForEmail failure for the check command.
@@ -352,12 +414,11 @@ func describeTokenCheckError(tokenErr error) (status, guidance string) {
 		fmt.Sprintf("Retry the check and verify network connectivity first. Run '%s auth' only if this error persists.", serverName)
 }
 
-// outputJSON writes the check report as JSON to stdout.
-func outputJSON(report checkReport) {
-	enc := json.NewEncoder(os.Stdout)
+func outputJSONTo(stdout, stderr io.Writer, report checkReport) {
+	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(report); err != nil {
-		fmt.Fprintf(os.Stderr, "error encoding JSON: %v\n", err)
+		fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
 	}
 }
 
@@ -451,10 +512,11 @@ type apiCheckFunc[S any] func(ctx context.Context, client *http.Client) (S, erro
 // The probe returns an error if the API is unavailable or the call fails.
 // If allowNotFound is true, a 404 response is treated as success (API is enabled,
 // the resource simply doesn't exist).
-func makeAPICheck[S any](name, apiID string, newSrv apiCheckFunc[S], probe func(ctx context.Context, srv S) error, allowNotFound bool) apiCheck {
+func makeAPICheck[S any](name, service, apiID string, newSrv apiCheckFunc[S], probe func(ctx context.Context, srv S) error, allowNotFound bool) apiCheck {
 	return apiCheck{
-		name:  name,
-		apiID: apiID,
+		name:    name,
+		service: service,
+		apiID:   apiID,
 		checkFunc: func(ctx context.Context, client *http.Client) error {
 			srv, err := newSrv(ctx, client)
 			if err != nil {
@@ -472,11 +534,11 @@ func makeAPICheck[S any](name, apiID string, newSrv apiCheckFunc[S], probe func(
 	}
 }
 
-// optionalScopeCheck reports whether an enabled opt-in feature's scopes are
-// present on the stored token. applicable is false when no opt-in feature is
-// enabled. Token values are not included in the result.
+// optionalScopeCheck reports whether an enabled opt-in feature's scopes for email
+// are present on the stored token. applicable is false when no opt-in service is
+// enabled for email. Token values are not included in the result.
 func optionalScopeCheck(email string, cfg config.Config) (checkAPIResult, bool) {
-	if len(auth.OptionalScopes(cfg)) == 0 {
+	if len(auth.OptionalScopesForAccount(cfg, email)) == 0 {
 		return checkAPIResult{}, false
 	}
 	const name = "Optional feature scopes"
@@ -490,7 +552,7 @@ func optionalScopeCheck(email string, cfg config.Config) (checkAPIResult, bool) 
 			Error: fmt.Sprintf("granted scopes are not recorded, so optional feature scopes cannot be verified — run '%s auth %s'", serverName, email),
 		}, true
 	}
-	missing := auth.MissingOptionalScopes(scopes, cfg)
+	missing := auth.MissingOptionalScopesForAccount(scopes, cfg, email)
 	if len(missing) == 0 {
 		return checkAPIResult{Name: name, OK: true}, true
 	}
@@ -500,12 +562,31 @@ func optionalScopeCheck(email string, cfg config.Config) (checkAPIResult, bool) 
 	}, true
 }
 
-// buildAPIChecks returns the list of API checks to perform.
-// Search Console is always probed. Chat, Meet, Drive Activity, and Apps Script
-// probes are included only when that feature is enabled.
+// buildAPIChecks returns the global list of API checks for cfg.
 func buildAPIChecks(cfg config.Config) []apiCheck {
-	checks := []apiCheck{
-		makeAPICheck("Gmail API", "gmail.googleapis.com",
+	return filterAPIChecksByService(cfg.GlobalEnabledServices())
+}
+
+// buildAPIChecksForAccount returns the API checks applicable to email based on
+// cfg.Features and the account's capability profile.
+func buildAPIChecksForAccount(cfg config.Config, email string) []apiCheck {
+	return filterAPIChecksByService(cfg.EnabledServicesForAccount(email))
+}
+
+func filterAPIChecksByService(enabledServices []string) []apiCheck {
+	all := buildAllAPIChecks()
+	out := make([]apiCheck, 0, len(all))
+	for _, check := range all {
+		if slices.Contains(enabledServices, check.service) {
+			out = append(out, check)
+		}
+	}
+	return out
+}
+
+func buildAllAPIChecks() []apiCheck {
+	return []apiCheck{
+		makeAPICheck("Gmail API", "gmail", "gmail.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*gmail.Service, error) {
 				return gmail.NewService(ctx, option.WithHTTPClient(client))
 			},
@@ -514,7 +595,7 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 				return err
 			}, false),
 
-		makeAPICheck("Google Calendar API", "calendar-json.googleapis.com",
+		makeAPICheck("Google Calendar API", "calendar", "calendar-json.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*calendar.Service, error) {
 				return calendar.NewService(ctx, option.WithHTTPClient(client))
 			},
@@ -523,7 +604,7 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 				return err
 			}, false),
 
-		makeAPICheck("Google Drive API", "drive.googleapis.com",
+		makeAPICheck("Google Drive API", "drive", "drive.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*drive.Service, error) {
 				return drive.NewService(ctx, option.WithHTTPClient(client))
 			},
@@ -533,7 +614,7 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 			}, false),
 
 		// 404 means the API is enabled (document doesn't exist, which is expected)
-		makeAPICheck("Google Docs API", "docs.googleapis.com",
+		makeAPICheck("Google Docs API", "docs", "docs.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*docs.Service, error) {
 				return docs.NewService(ctx, option.WithHTTPClient(client))
 			},
@@ -543,7 +624,7 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 			}, true),
 
 		// 404 means the API is enabled (spreadsheet doesn't exist, which is expected)
-		makeAPICheck("Google Sheets API", "sheets.googleapis.com",
+		makeAPICheck("Google Sheets API", "sheets", "sheets.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*sheets.Service, error) {
 				return sheets.NewService(ctx, option.WithHTTPClient(client))
 			},
@@ -552,7 +633,7 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 				return err
 			}, true),
 
-		makeAPICheck("Google Tasks API", "tasks.googleapis.com",
+		makeAPICheck("Google Tasks API", "tasks", "tasks.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*tasks.Service, error) {
 				return tasks.NewService(ctx, option.WithHTTPClient(client))
 			},
@@ -561,7 +642,7 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 				return err
 			}, false),
 
-		makeAPICheck("People API (Contacts)", "people.googleapis.com",
+		makeAPICheck("People API (Contacts)", "contacts", "people.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*people.Service, error) {
 				return people.NewService(ctx, option.WithHTTPClient(client))
 			},
@@ -570,7 +651,7 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 				return err
 			}, false),
 
-		makeAPICheck("Google Search Console API", searchConsoleAPIID,
+		makeAPICheck("Google Search Console API", "searchconsole", searchConsoleAPIID,
 			func(ctx context.Context, client *http.Client) (*searchconsole.Service, error) {
 				return searchconsole.NewService(ctx, option.WithHTTPClient(client))
 			},
@@ -578,48 +659,41 @@ func buildAPIChecks(cfg config.Config) []apiCheck {
 				_, err := srv.Sites.List().Context(ctx).Do()
 				return err
 			}, false),
-	}
-	if cfg.Features == nil {
-		return checks
-	}
-	if cfg.Features.Chat {
-		checks = append(checks, makeAPICheck("Google Chat API", "chat.googleapis.com",
+
+		makeAPICheck("Google Chat API", "chat", "chat.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*chatapi.Service, error) {
 				return chatapi.NewService(ctx, option.WithHTTPClient(client))
 			},
 			func(ctx context.Context, srv *chatapi.Service) error {
 				_, err := srv.Spaces.List().PageSize(1).Context(ctx).Do()
 				return err
-			}, false))
-	}
-	if cfg.Features.Meet {
-		checks = append(checks, makeAPICheck("Google Meet API", "meet.googleapis.com",
+			}, false),
+
+		makeAPICheck("Google Meet API", "meet", "meet.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*meetapi.Service, error) {
 				return meetapi.NewService(ctx, option.WithHTTPClient(client))
 			},
 			func(ctx context.Context, srv *meetapi.Service) error {
 				_, err := srv.ConferenceRecords.List().PageSize(1).Context(ctx).Do()
 				return err
-			}, false))
-	}
-	if cfg.Features.DriveActivity {
-		checks = append(checks, makeAPICheck("Google Drive Activity API", "driveactivity.googleapis.com",
+			}, false),
+
+		makeAPICheck("Google Drive Activity API", "driveactivity", "driveactivity.googleapis.com",
 			func(ctx context.Context, client *http.Client) (*daapi.Service, error) {
 				return daapi.NewService(ctx, option.WithHTTPClient(client))
 			},
 			func(ctx context.Context, srv *daapi.Service) error {
 				_, err := srv.Activity.Query(&daapi.QueryDriveActivityRequest{PageSize: 1}).Context(ctx).Do()
 				return err
-			}, false))
-	}
-	if cfg.Features.AppsScript {
-		checks = append(checks, apiCheck{
+			}, false),
+
+		{
 			name:      "Google Apps Script API",
+			service:   "appsscript",
 			apiID:     appsScriptAPIID,
 			checkFunc: appsScriptProbe,
-		})
+		},
 	}
-	return checks
 }
 
 // appsScriptProbe treats a 404 or 400 for a synthetic project id as success:

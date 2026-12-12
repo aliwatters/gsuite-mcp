@@ -53,6 +53,11 @@ type ServiceConstructor[S any] func(ctx context.Context, client *http.Client) (S
 // and a serviceFactory backed by the provided deps. If deps is nil, the factory
 // falls back to GetDeps() at call time for backward compatibility.
 func NewDefaultHandlerDeps[S any](constructor ServiceConstructor[S], appDeps ...*Deps) *HandlerDeps[S] {
+	return NewServiceHandlerDeps(inferServiceFromType[S](), constructor, appDeps...)
+}
+
+// NewServiceHandlerDeps creates production HandlerDeps tagged with an explicit service name.
+func NewServiceHandlerDeps[S any](serviceName string, constructor ServiceConstructor[S], appDeps ...*Deps) *HandlerDeps[S] {
 	var d *Deps
 	if len(appDeps) > 0 {
 		d = appDeps[0]
@@ -62,6 +67,7 @@ func NewDefaultHandlerDeps[S any](constructor ServiceConstructor[S], appDeps ...
 		ServiceFactory: &explicitServiceFactory[S]{
 			Constructor: constructor,
 			Deps:        d,
+			ServiceName: serviceName,
 		},
 	}
 }
@@ -71,6 +77,7 @@ func NewDefaultHandlerDeps[S any](constructor ServiceConstructor[S], appDeps ...
 type explicitServiceFactory[S any] struct {
 	Constructor ServiceConstructor[S]
 	Deps        *Deps
+	ServiceName string
 }
 
 func (f *explicitServiceFactory[S]) CreateService(ctx context.Context, email string) (S, error) {
@@ -82,7 +89,8 @@ func (f *explicitServiceFactory[S]) CreateService(ctx context.Context, email str
 		var zero S
 		return zero, fmt.Errorf("authentication subsystem not initialized; restart gsuite-mcp and check server startup logs")
 	}
-	client, err := d.AuthManager.GetClientOrAuthenticate(ctx, email, false)
+	requiredServices := RequiredServicesForPackage(f.ServiceName)
+	client, err := d.AuthManager.GetClientOrAuthenticateForServices(ctx, email, requiredServices, false)
 	if err != nil {
 		var zero S
 		return zero, err
