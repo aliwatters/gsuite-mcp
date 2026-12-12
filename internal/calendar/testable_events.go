@@ -76,6 +76,7 @@ func TestableCalendarListEvents(ctx context.Context, request *mcp.CallToolReques
 	}
 
 	result := map[string]any{
+		"calendar_id":     calendarID,
 		"events":          events,
 		"count":           len(events),
 		"next_page_token": resp.NextPageToken,
@@ -104,6 +105,7 @@ func TestableCalendarGetEvent(ctx context.Context, request *mcp.CallToolRequest,
 	}
 
 	result := formatEventFull(event)
+	result["calendar_id"] = calendarID
 
 	return common.MarshalToolResult(result)
 }
@@ -115,49 +117,68 @@ func TestableCalendarCreateEvent(ctx context.Context, request *mcp.CallToolReque
 		return errResult, nil
 	}
 
-	summary, errResult := common.RequireStringArg(common.Args(request), "summary")
+	args := common.Args(request)
+	summary, errResult := common.RequireStringArg(args, "summary")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	calendarID := common.ParseStringArg(common.Args(request), "calendar_id", common.DefaultCalendarID)
+	calendarID := common.ParseStringArg(args, "calendar_id", common.DefaultCalendarID)
+
+	recurrence, _, errResult := parseRecurrence(args)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	transparency, errResult := common.ParseEnumArg(args, "transparency", "", "transparent", "opaque")
+	if errResult != nil {
+		return errResult, nil
+	}
 
 	event := &calendar.Event{
 		Summary: summary,
 	}
 
-	if desc := common.ParseStringArg(common.Args(request), "description", ""); desc != "" {
+	if desc := common.ParseStringArg(args, "description", ""); desc != "" {
 		event.Description = desc
 	}
 
-	if loc := common.ParseStringArg(common.Args(request), "location", ""); loc != "" {
+	if loc := common.ParseStringArg(args, "location", ""); loc != "" {
 		event.Location = loc
 	}
 
-	if colorID := common.ParseStringArg(common.Args(request), "color_id", ""); colorID != "" {
+	if colorID := common.ParseStringArg(args, "color_id", ""); colorID != "" {
 		event.ColorId = colorID
 	}
 
+	if len(recurrence) > 0 {
+		event.Recurrence = recurrence
+	}
+
+	if transparency != "" {
+		event.Transparency = transparency
+	}
+
 	// Set start/end times (required start_time, optional end_time/all_day/timezone)
-	if errResult := setNewEventTimes(event, common.Args(request)); errResult != nil {
+	if errResult := setNewEventTimes(event, args); errResult != nil {
 		return errResult, nil
 	}
 
 	// Attendees
-	if attendees := parseAttendees(common.Args(request)); attendees != nil {
+	if attendees := parseAttendees(args); attendees != nil {
 		event.Attendees = attendees
 	}
 
 	// Reminders
-	if reminders := parseReminders(common.Args(request)); reminders != nil {
+	if reminders := parseReminders(args); reminders != nil {
 		event.Reminders = reminders
 	}
 
 	// Google Meet conferencing
-	addConferencing := common.ParseBoolArg(common.Args(request), "add_conferencing", false)
+	addConferencing := common.ParseBoolArg(args, "add_conferencing", false)
 
 	if addConferencing {
-		startTime := common.ParseStringArg(common.Args(request), "start_time", "")
+		startTime := common.ParseStringArg(args, "start_time", "")
 		event.ConferenceData = buildConferenceData(calendarID, startTime, summary)
 	}
 
@@ -172,6 +193,7 @@ func TestableCalendarCreateEvent(ctx context.Context, request *mcp.CallToolReque
 	}
 
 	result := formatEvent(created)
+	result["calendar_id"] = calendarID
 	result["html_link"] = created.HtmlLink
 
 	// Include Meet link if conferencing was added
@@ -189,12 +211,23 @@ func TestableCalendarUpdateEvent(ctx context.Context, request *mcp.CallToolReque
 		return errResult, nil
 	}
 
-	eventID, errResult := common.RequireStringArg(common.Args(request), "event_id")
+	args := common.Args(request)
+	eventID, errResult := common.RequireStringArg(args, "event_id")
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	calendarID := common.ParseStringArg(common.Args(request), "calendar_id", common.DefaultCalendarID)
+	recurrence, recurrenceProvided, errResult := parseRecurrence(args)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	transparency, errResult := common.ParseEnumArg(args, "transparency", "", "transparent", "opaque")
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	calendarID := common.ParseStringArg(args, "calendar_id", common.DefaultCalendarID)
 
 	// First, get the existing event
 	event, err := srv.GetEvent(ctx, calendarID, eventID, "")
@@ -203,26 +236,32 @@ func TestableCalendarUpdateEvent(ctx context.Context, request *mcp.CallToolReque
 	}
 
 	// Update fields that are provided
-	if summary := common.ParseStringArg(common.Args(request), "summary", ""); summary != "" {
+	if summary := common.ParseStringArg(args, "summary", ""); summary != "" {
 		event.Summary = summary
 	}
-	if val, ok := common.Args(request)["description"].(string); ok {
+	if val, ok := args["description"].(string); ok {
 		event.Description = val
 	}
-	if val, ok := common.Args(request)["location"].(string); ok {
+	if val, ok := args["location"].(string); ok {
 		event.Location = val
 	}
-	if colorID := common.ParseStringArg(common.Args(request), "color_id", ""); colorID != "" {
+	if colorID := common.ParseStringArg(args, "color_id", ""); colorID != "" {
 		event.ColorId = colorID
+	}
+	if recurrenceProvided && len(recurrence) > 0 {
+		event.Recurrence = recurrence
+	}
+	if transparency != "" {
+		event.Transparency = transparency
 	}
 
 	// Update times if provided
-	if errResult := updateEventTimes(event, common.Args(request)); errResult != nil {
+	if errResult := updateEventTimes(event, args); errResult != nil {
 		return errResult, nil
 	}
 
 	// Update attendees if provided
-	if attendees := parseAttendees(common.Args(request)); attendees != nil {
+	if attendees := parseAttendees(args); attendees != nil {
 		event.Attendees = attendees
 	}
 
@@ -232,6 +271,7 @@ func TestableCalendarUpdateEvent(ctx context.Context, request *mcp.CallToolReque
 	}
 
 	result := formatEvent(updated)
+	result["calendar_id"] = calendarID
 	result["html_link"] = updated.HtmlLink
 
 	return common.MarshalToolResult(result)
