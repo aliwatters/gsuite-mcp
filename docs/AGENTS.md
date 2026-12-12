@@ -106,6 +106,15 @@ The `drive_access` config restricts which shared drives are accessible:
 - Read relevant source files before making changes
 - Check [ROADMAP.md](ROADMAP.md) for current priorities
 
+## Zero PII in Public Repository (Mandatory)
+
+`gsuite-mcp` is a public repository. Real personal, work, client, or operator data must **never** appear in tracked source files, tests, documentation, commit messages, pull request titles/bodies, or GitHub issues.
+
+- **Email addresses**: Always use RFC 2606 / RFC 6761 reserved placeholders such as `user@example.com`, `alice@example.org`, `support@example.net`, `admin@workspace.example`, `student@university.example`, or `person@elsewhere.test`. Never commit real mailbox addresses or personal/work/client domains — even inside denylists or negative test cases (construct synthetic violating inputs dynamically in test code).
+- **Google OAuth & GCP identifiers**: Use structural placeholders such as `<client-id>.apps.googleusercontent.com`, `1234567890-exampleclientid.apps.googleusercontent.com`, or `<project-number>`. Never commit real GCP project numbers, OAuth client IDs, or secrets.
+- **Local paths & infrastructure**: Use generic paths (`/usr/local/bin/gsuite-mcp`, `/path/to/gsuite-mcp`, `~/.config/gsuite-mcp/`, or `/Users/example/` / `/home/example/`). Never commit developer-specific `/Users/<username>/` or `/home/<username>/` paths, internal hostnames, or private repository names.
+- **Automated enforcement**: `internal/hygiene` runs as part of `go test ./...` (`TestTrackedFilesZeroPII`) and GitHub Actions CI (`TestMetadataZeroPII` on PR titles, PR bodies, and commit messages).
+
 ## Key Patterns
 
 ### 1. Account Resolution
@@ -177,7 +186,7 @@ if err != nil {
 
 #### HTTP Auth Endpoint
 
-When running as an MCP server, gsuite-mcp starts a persistent HTTP auth server on the OAuth port. If a tool encounters missing credentials, the error message includes a clickable URL (e.g., `http://localhost:38917/auth?account=user@gmail.com`). Agents should surface this URL to the user rather than suggesting CLI commands.
+When running as an MCP server, gsuite-mcp starts a persistent HTTP auth server on the OAuth port. If a tool encounters missing credentials, the error message includes a clickable URL (e.g., `http://localhost:38917/auth?account=user@example.com`). Agents should surface this URL to the user rather than suggesting CLI commands.
 
 ### 4. Error Handling
 
