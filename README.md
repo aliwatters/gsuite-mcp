@@ -47,7 +47,7 @@ For an existing OAuth project, see [Adding Another Workspace Account](docs/ADDIN
 
 ## Tools Overview
 
-### Gmail (55 tools)
+### Gmail (57 tools)
 Full inbox management: search, read, send, reply, forward, archive, trash, labels, filters, drafts, threads, batch operations, raw `.eml` export, vacation responder, send-as aliases, delegation.
 
 ### Calendar (13 tools)
@@ -59,7 +59,7 @@ File management with shared drive support: search (with friendly file type filte
 ### Docs (29 tools)
 Document creation and editing: create, read, structure, append, insert, replace, delete, formatting (bold, italic, headings, format-by-find), lists, tables, images, headers/footers, markdown export, PDF export, import, named ranges, suggested edits.
 
-### Tasks (10 tools)
+### Tasks (12 tools)
 Task management: lists, tasks, subtasks, due dates, completion, reordering.
 
 ### Sheets (16 tools)
