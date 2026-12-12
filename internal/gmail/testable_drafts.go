@@ -154,10 +154,14 @@ func TestableGmailUpdateDraft(ctx context.Context, request *mcp.CallToolRequest,
 	}
 	threadID := linkage.threadID
 	args := common.Args(request)
+	to, cc, bcc, errResult := draftUpdateRecipients(tool, draftID, existing.Message, args)
+	if errResult != nil {
+		return errResult, nil
+	}
 	raw, err := buildEmailMessage(EmailMessage{
-		To:           common.ParseStringArg(args, "to", ""),
-		Cc:           common.ParseStringArg(args, "cc", ""),
-		Bcc:          common.ParseStringArg(args, "bcc", ""),
+		To:           to,
+		Cc:           cc,
+		Bcc:          bcc,
 		From:         sender.FromHeader,
 		ReplyTo:      sender.ReplyTo,
 		Subject:      linkage.subject,
@@ -179,8 +183,74 @@ func TestableGmailUpdateDraft(ctx context.Context, request *mcp.CallToolRequest,
 	if errResult != nil {
 		return errResult, nil
 	}
+	verifyUpdatedRecipients(ctx, svc, draftID, result, to, cc, bcc)
 
 	return common.MarshalToolResult(result)
+}
+
+func draftUpdateRecipients(tool, draftID string, msg *gmail.Message, args map[string]any) (string, string, string, *mcp.CallToolResult) {
+	var out [3]string
+	for i, f := range [3][2]string{{"to", "To"}, {"cc", "Cc"}, {"bcc", "Bcc"}} {
+		v, err := updateRecipient(args, f[0], msg, f[1])
+		if err != nil {
+			log.Printf("gmail: %s refused draft %s: %v", tool, draftID, err)
+			return "", "", "", common.NewToolResultError(fmt.Sprintf("%s refused draft %s: %v", tool, draftID, err))
+		}
+		out[i] = v
+	}
+	return out[0], out[1], out[2], nil
+}
+
+func updateRecipient(args map[string]any, key string, msg *gmail.Message, header string) (string, error) {
+	if raw, ok := args[key]; ok && raw != nil {
+		s, isStr := raw.(string)
+		if !isStr {
+			return "", fmt.Errorf("%s must be a string, got %T", key, raw)
+		}
+		return strings.TrimSpace(s), nil
+	}
+	v, _, err := draftHeaderValue(msg, header)
+	if err != nil {
+		return "", fmt.Errorf("cannot read stored %s: %w", header, err)
+	}
+	return strings.TrimSpace(unfoldRFC5322(v)), nil
+}
+
+func verifyUpdatedRecipients(ctx context.Context, svc GmailService, draftID string, result map[string]any, to, cc, bcc string) {
+	if result["readback_status"] == ReadbackStatusFailed {
+		return
+	}
+	draft, err := svc.GetDraft(ctx, draftID, "full")
+	var problems []string
+	if err != nil || draft == nil || draft.Message == nil {
+		if err == nil {
+			err = fmt.Errorf("updated draft has no message")
+		}
+		problems = []string{err.Error()}
+	} else {
+		for _, c := range []struct {
+			n, w string
+			req  bool
+		}{{"To", to, true}, {"Cc", cc, true}, {"Bcc", bcc, false}} {
+			actual, present, herr := draftHeaderValue(draft.Message, c.n)
+			want, got := strings.TrimSpace(c.w), strings.TrimSpace(actual)
+			switch {
+			case herr != nil:
+				problems = append(problems, fmt.Sprintf("cannot read %s: %v", c.n, herr))
+			case !present && c.req && want != "":
+				problems = append(problems, fmt.Sprintf("%s lost (expected %q)", c.n, want))
+			case present && !strings.EqualFold(want, got):
+				problems = append(problems, fmt.Sprintf("%s mismatch: expected %q, got %q", c.n, want, got))
+			}
+		}
+	}
+	if len(problems) == 0 {
+		return
+	}
+	detail := strings.Join(problems, "; ")
+	log.Printf("gmail_update_draft readback mismatch for draft %s: %s", draftID, detail)
+	result["readback_status"] = ReadbackStatusFailed
+	result["mismatch"] = detail
 }
 
 // TestableGmailDeleteDraft deletes a draft.
