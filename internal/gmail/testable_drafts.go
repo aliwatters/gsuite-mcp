@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/mail"
 	"net/textproto"
-	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -217,59 +216,41 @@ func updateRecipient(args map[string]any, key string, msg *gmail.Message, header
 	return strings.TrimSpace(unfoldRFC5322(v)), nil
 }
 
-// verifyUpdatedRecipients marks readback failed when To or Cc differs from the
-// headers written by this update. Bcc is checked only if readback returns it.
 func verifyUpdatedRecipients(ctx context.Context, svc GmailService, draftID string, result map[string]any, to, cc, bcc string) {
 	if result["readback_status"] == ReadbackStatusFailed {
 		return
 	}
 	draft, err := svc.GetDraft(ctx, draftID, "full")
-	problems := recipientReadbackProblems(draft, err, to, cc, bcc)
+	var problems []string
+	if err != nil || draft == nil || draft.Message == nil {
+		if err == nil {
+			err = fmt.Errorf("updated draft has no message")
+		}
+		problems = []string{err.Error()}
+	} else {
+		for _, c := range []struct {
+			n, w string
+			req  bool
+		}{{"To", to, true}, {"Cc", cc, true}, {"Bcc", bcc, false}} {
+			actual, present, herr := draftHeaderValue(draft.Message, c.n)
+			want, got := strings.TrimSpace(c.w), strings.TrimSpace(actual)
+			switch {
+			case herr != nil:
+				problems = append(problems, fmt.Sprintf("cannot read %s: %v", c.n, herr))
+			case !present && c.req && want != "":
+				problems = append(problems, fmt.Sprintf("%s lost (expected %q)", c.n, want))
+			case present && !strings.EqualFold(want, got):
+				problems = append(problems, fmt.Sprintf("%s mismatch: expected %q, got %q", c.n, want, got))
+			}
+		}
+	}
 	if len(problems) == 0 {
 		return
 	}
 	detail := strings.Join(problems, "; ")
 	log.Printf("gmail_update_draft readback mismatch for draft %s: %s", draftID, detail)
 	result["readback_status"] = ReadbackStatusFailed
-	if prev, _ := result["mismatch"].(string); prev != "" {
-		detail = prev + "; " + detail
-	}
 	result["mismatch"] = detail
-}
-
-func recipientReadbackProblems(draft *gmail.Draft, err error, to, cc, bcc string) []string {
-	if err != nil || draft == nil || draft.Message == nil {
-		if err == nil {
-			err = fmt.Errorf("updated draft has no message")
-		}
-		return []string{err.Error()}
-	}
-	var problems []string
-	for _, c := range []struct {
-		n, w string
-		req  bool
-	}{{"To", to, true}, {"Cc", cc, true}, {"Bcc", bcc, false}} {
-		actual, present, herr := draftHeaderValue(draft.Message, c.n)
-		want, got := strings.TrimSpace(c.w), strings.TrimSpace(actual)
-		switch {
-		case herr != nil:
-			problems = append(problems, fmt.Sprintf("cannot read %s: %v", c.n, herr))
-		case !present && c.req && want != "":
-			problems = append(problems, fmt.Sprintf("%s lost (expected %q)", c.n, want))
-		case present && !recipientsMatch(want, got):
-			problems = append(problems, fmt.Sprintf("%s mismatch: expected %q, got %q", c.n, want, got))
-		}
-	}
-	return problems
-}
-
-func recipientsMatch(expected, actual string) bool {
-	if strings.EqualFold(expected, actual) {
-		return true
-	}
-	want, e1 := mailboxesFromHeaderList(expected)
-	got, e2 := mailboxesFromHeaderList(actual)
-	return e1 == nil && e2 == nil && len(want) > 0 && slices.EqualFunc(want, got, strings.EqualFold)
 }
 
 // TestableGmailDeleteDraft deletes a draft.
