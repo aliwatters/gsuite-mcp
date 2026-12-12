@@ -201,8 +201,8 @@ func registerManagementTools(s *mcp.Server) {
 		common.WithDescription("Modify Gmail message labels (archive, mark read/unread, star, trash). Refuses remove_labels SPAM combined with add_labels TRASH in one call: use gmail_not_spam first, then trash separately."),
 		common.WithString("message_id", common.Required(), common.Description("Gmail message ID")),
 		common.WithAccountParam(),
-		common.WithArray("add_labels", common.Description("Labels to add (e.g., STARRED, TRASH)")),
-		common.WithArray("remove_labels", common.Description("Labels to remove (e.g., UNREAD, INBOX)")),
+		common.WithArray("add_labels", common.Description("Label IDs or exact label names to add (e.g., STARRED, TRASH, or a user label name). Every label is validated before modifying; an unknown or ambiguous name refuses the call.")),
+		common.WithArray("remove_labels", common.Description("Label IDs or exact label names to remove (e.g., UNREAD, INBOX, or a user label name). Every label is validated before modifying; an unknown or ambiguous name refuses the call.")),
 	), common.Guard(HandleGmailModifyMessage))
 
 	// gmail_batch_modify - Batch modify multiple messages
@@ -210,8 +210,8 @@ func registerManagementTools(s *mcp.Server) {
 		common.WithDescription("Batch modify labels on multiple Gmail messages. Refuses remove_labels SPAM combined with add_labels TRASH in one call: use gmail_not_spam first, then trash separately."),
 		common.WithAccountParam(),
 		common.WithArray("message_ids", common.Required(), common.Description("List of Gmail message IDs")),
-		common.WithArray("add_labels", common.Description("Labels to add to all messages")),
-		common.WithArray("remove_labels", common.Description("Labels to remove from all messages")),
+		common.WithArray("add_labels", common.Description("Label IDs or exact label names to add to all messages. Every label is validated before modifying; an unknown or ambiguous name refuses the call.")),
+		common.WithArray("remove_labels", common.Description("Label IDs or exact label names to remove from all messages. Every label is validated before modifying; an unknown or ambiguous name refuses the call.")),
 	), common.Guard(HandleGmailBatchModify))
 
 	// Simple message-ID tools (table-driven)
@@ -303,8 +303,8 @@ func registerExtendedTools(s *mcp.Server) {
 		common.WithString("subject", common.Description("Match messages with this subject")),
 		common.WithString("query", common.Description("Gmail search query to match")),
 		common.WithBoolean("has_attachment", common.Description("Match messages with attachments")),
-		common.WithArray("add_label_ids", common.Description("Labels to add to matching messages")),
-		common.WithArray("remove_label_ids", common.Description("Labels to remove from matching messages")),
+		common.WithArray("add_label_ids", common.Description("Label IDs or exact label names to add to matching messages. Every label is validated before creating the filter; an unknown or ambiguous name refuses the call.")),
+		common.WithArray("remove_label_ids", common.Description("Label IDs or exact label names to remove from matching messages. Every label is validated before creating the filter; an unknown or ambiguous name refuses the call.")),
 		common.WithString("forward", common.Description("Email address to forward matching messages to")),
 		common.WithAccountParam(),
 	), common.Guard(HandleGmailCreateFilter))
@@ -412,8 +412,8 @@ func registerExtendedTools(s *mcp.Server) {
 	s.AddTool(common.NewTool("gmail_modify_thread",
 		common.WithDescription("Modify labels on entire conversation. Refuses remove_labels SPAM combined with add_labels TRASH in one call: use gmail_not_spam first, then trash separately."),
 		common.WithString("thread_id", common.Required(), common.Description("Thread ID to modify")),
-		common.WithArray("add_labels", common.Description("Labels to add to all messages")),
-		common.WithArray("remove_labels", common.Description("Labels to remove from all messages")),
+		common.WithArray("add_labels", common.Description("Label IDs or exact label names to add to all messages. Every label is validated before modifying; an unknown or ambiguous name refuses the call.")),
+		common.WithArray("remove_labels", common.Description("Label IDs or exact label names to remove from all messages. Every label is validated before modifying; an unknown or ambiguous name refuses the call.")),
 		common.WithAccountParam(),
 	), common.Guard(HandleGmailModifyThread))
 

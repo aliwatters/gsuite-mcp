@@ -3,6 +3,7 @@ package gmail
 import (
 	"context"
 	"fmt"
+	"log"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
@@ -75,8 +76,20 @@ func TestableGmailListFilters(ctx context.Context, request *mcp.CallToolRequest,
 
 // TestableGmailCreateFilter creates a new filter.
 func TestableGmailCreateFilter(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps) (*mcp.CallToolResult, error) {
+	args := common.Args(request)
+	addLabels, removeLabels, errResult := parseAddRemoveLabels(args, "add_label_ids", "remove_label_ids")
+	if errResult != nil {
+		log.Printf("gmail_create_filter: rejecting label arguments: %s", toolResultText(errResult))
+		return errResult, nil
+	}
+
 	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
 	if !ok {
+		return errResult, nil
+	}
+
+	resolvedAdd, resolvedRemove, errResult := resolveAddRemoveLabels(ctx, svc, "gmail_create_filter", "add_label_ids", addLabels, "remove_label_ids", removeLabels)
+	if errResult != nil {
 		return errResult, nil
 	}
 
@@ -86,38 +99,26 @@ func TestableGmailCreateFilter(ctx context.Context, request *mcp.CallToolRequest
 	}
 
 	// Criteria
-	if val := common.ParseStringArg(common.Args(request), "from", ""); val != "" {
+	if val := common.ParseStringArg(args, "from", ""); val != "" {
 		filter.Criteria.From = val
 	}
-	if val := common.ParseStringArg(common.Args(request), "to", ""); val != "" {
+	if val := common.ParseStringArg(args, "to", ""); val != "" {
 		filter.Criteria.To = val
 	}
-	if val := common.ParseStringArg(common.Args(request), "subject", ""); val != "" {
+	if val := common.ParseStringArg(args, "subject", ""); val != "" {
 		filter.Criteria.Subject = val
 	}
-	if val := common.ParseStringArg(common.Args(request), "query", ""); val != "" {
+	if val := common.ParseStringArg(args, "query", ""); val != "" {
 		filter.Criteria.Query = val
 	}
-	if val := common.ParseBoolArg(common.Args(request), "has_attachment", false); val {
+	if val := common.ParseBoolArg(args, "has_attachment", false); val {
 		filter.Criteria.HasAttachment = true
 	}
 
 	// Action
-	if add, ok := common.Args(request)["add_label_ids"].([]any); ok {
-		for _, l := range add {
-			if s, ok := l.(string); ok {
-				filter.Action.AddLabelIds = append(filter.Action.AddLabelIds, s)
-			}
-		}
-	}
-	if remove, ok := common.Args(request)["remove_label_ids"].([]any); ok {
-		for _, l := range remove {
-			if s, ok := l.(string); ok {
-				filter.Action.RemoveLabelIds = append(filter.Action.RemoveLabelIds, s)
-			}
-		}
-	}
-	if val := common.ParseStringArg(common.Args(request), "forward", ""); val != "" {
+	filter.Action.AddLabelIds = resolvedAdd
+	filter.Action.RemoveLabelIds = resolvedRemove
+	if val := common.ParseStringArg(args, "forward", ""); val != "" {
 		filter.Action.Forward = val
 	}
 
