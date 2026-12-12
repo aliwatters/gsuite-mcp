@@ -23,20 +23,28 @@ This document provides AI agents with project-specific context and guidelines fo
 - Full inbox management: archive, trash, labels, batch operations
 
 ### Services Supported
-- Gmail (45 tools)
-- Google Calendar (12 tools)
-- Google Drive (23 tools) — includes shared drive support, comments, revisions
+
+When adding or removing tools, update this list and the [expected tool counts](../internal/mcptest/mcptest.go).
+
+These services are enabled by default:
+
+- Gmail (57 tools)
+- Google Calendar (13 tools)
+- Google Drive (25 tools) — includes shared drive support, comments, revisions
 - Google Docs (29 tools)
-- Google Tasks (10 tools)
+- Google Tasks (12 tools)
 - Google Sheets (16 tools)
 - Google Slides (5 tools) — read presentations, get slides, thumbnails, create, batch update
 - Google Forms (5 tools) — get form structure, create forms, batch update, list/get responses
 - Google Contacts (12 tools)
 - Google Search Console (5 tools) — sites, sitemaps, search analytics, URL inspection
-- Google Meet (6 tools) — conference records, participants, transcripts, transcript entries
-- Google Drive Activity (1 tool) — audit trail queries for Drive files/folders
-- Google Chat (9 tools) — spaces, messages, reactions, members
-- Google Apps Script (3 tools, opt-in) — provision a recipe, read a project, list executions. Registered only when `features.apps_script` is true. `account` is required and is never defaulted
+
+These services register tools only when their feature flag is enabled:
+
+- Google Meet (6 tools, `features.meet`) — conference records, participants, transcripts, transcript entries
+- Google Drive Activity (1 tool, `features.drive_activity`) — audit trail queries for Drive files/folders
+- Google Chat (9 tools, `features.chat`) — spaces, messages, reactions, members
+- Google Apps Script (3 tools, `features.apps_script`) — provision a recipe, read a project, list executions. `account` is required and is never defaulted
 
 ## Architecture
 
