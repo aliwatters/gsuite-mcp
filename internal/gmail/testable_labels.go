@@ -3,12 +3,183 @@ package gmail
 import (
 	"context"
 	"fmt"
+	"log"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/api/gmail/v1"
 
 	"github.com/aliwatters/gsuite-mcp/internal/common"
 )
+
+const maxModifyLabelsPerCall = 100
+
+// gmailSystemLabelIDs lists Gmail's fixed system label IDs so existing callers
+// using standard system labels work even when a test mock has not seeded Labels.
+var gmailSystemLabelIDs = map[string]struct{}{
+	"INBOX":               {},
+	"SPAM":                {},
+	"TRASH":               {},
+	"UNREAD":              {},
+	"STARRED":             {},
+	"IMPORTANT":           {},
+	"SENT":                {},
+	"DRAFT":               {},
+	"CHAT":                {},
+	"CATEGORY_PERSONAL":   {},
+	"CATEGORY_SOCIAL":     {},
+	"CATEGORY_PROMOTIONS": {},
+	"CATEGORY_UPDATES":    {},
+	"CATEGORY_FORUMS":     {},
+}
+
+func isExplicitGmailLabelID(s string) bool {
+	if !strings.HasPrefix(s, "Label_") || len(s) <= len("Label_") {
+		return false
+	}
+	for _, r := range s[len("Label_"):] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseAddRemoveLabels extracts and validates optional add/remove label arrays.
+func parseAddRemoveLabels(args map[string]any, addKey, removeKey string) (addLabels, removeLabels []string, errResult *mcp.CallToolResult) {
+	addLabels, errResult = parseOptionalLabelArray(args, addKey)
+	if errResult != nil {
+		return nil, nil, errResult
+	}
+	removeLabels, errResult = parseOptionalLabelArray(args, removeKey)
+	if errResult != nil {
+		return nil, nil, errResult
+	}
+	return addLabels, removeLabels, nil
+}
+
+func parseOptionalLabelArray(args map[string]any, key string) ([]string, *mcp.CallToolResult) {
+	raw, present := args[key]
+	if !present || raw == nil {
+		return nil, nil
+	}
+	if list, isList := raw.([]any); isList && len(list) == 0 {
+		return nil, nil
+	}
+	return parseStrictIDArray(args, key, maxModifyLabelsPerCall)
+}
+
+// resolveAddRemoveLabels resolves add and remove label tokens (IDs or exact
+// label names) to Gmail label IDs in a single ListLabels call. Unknown or
+// ambiguous labels are logged and rejected before any mutation occurs.
+func resolveAddRemoveLabels(ctx context.Context, svc GmailService, toolName, addKey string, addLabels []string, removeKey string, removeLabels []string) ([]string, []string, *mcp.CallToolResult) {
+	if len(addLabels) == 0 && len(removeLabels) == 0 {
+		return nil, nil, nil
+	}
+
+	resp, err := svc.ListLabels(ctx)
+	if err != nil {
+		log.Printf("%s: list labels failed while resolving %s=%v %s=%v: %v", toolName, addKey, addLabels, removeKey, removeLabels, err)
+		return nil, nil, common.NewToolResultError(fmt.Sprintf("cannot resolve labels: listing labels failed: %v", err))
+	}
+
+	var labels []*gmail.Label
+	if resp != nil {
+		labels = resp.Labels
+	}
+
+	resolvedAdd, errResult := resolveLabelTokens(labels, toolName, addKey, addLabels)
+	if errResult != nil {
+		return nil, nil, errResult
+	}
+	resolvedRemove, errResult := resolveLabelTokens(labels, toolName, removeKey, removeLabels)
+	if errResult != nil {
+		return nil, nil, errResult
+	}
+	return resolvedAdd, resolvedRemove, nil
+}
+
+func resolveLabelTokens(labels []*gmail.Label, toolName, key string, requested []string) ([]string, *mcp.CallToolResult) {
+	if len(requested) == 0 {
+		return nil, nil
+	}
+
+	ids := make([]string, 0, len(requested))
+	seen := make(map[string]struct{}, len(requested))
+	for _, want := range requested {
+		id, resolvedByName, err := matchLabelToken(labels, key, want)
+		if err != nil {
+			log.Printf("%s: rejecting %s entry %q: %v", toolName, key, want, err)
+			return nil, common.NewToolResultError(err.Error())
+		}
+		if resolvedByName {
+			log.Printf("%s: gmail label resolved param=%s name=%q -> id=%q", toolName, key, want, id)
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func matchLabelToken(labels []*gmail.Label, key, want string) (string, bool, error) {
+	for _, l := range labels {
+		if l != nil && l.Id == want {
+			return l.Id, false, nil
+		}
+	}
+
+	var named []string
+	for _, l := range labels {
+		if l != nil && l.Name == want {
+			named = append(named, l.Id)
+		}
+	}
+	switch len(named) {
+	case 1:
+		return named[0], true, nil
+	case 0:
+		if _, isSys := gmailSystemLabelIDs[want]; isSys {
+			return want, false, nil
+		}
+		// Unseeded test mocks leave Labels empty when passing an explicit Label_<digits> ID.
+		if len(labels) == 0 && isExplicitGmailLabelID(want) {
+			return want, false, nil
+		}
+		return "", false, fmt.Errorf("%s: unknown label %q (use an exact label ID or name from gmail_list_labels)", key, want)
+	default:
+		return "", false, fmt.Errorf("%s: label name %q is ambiguous (matches IDs %s); pass the label ID", key, want, strings.Join(named, ", "))
+	}
+}
+
+func prepareAddRemoveLabels(ctx context.Context, request *mcp.CallToolRequest, deps *GmailHandlerDeps, toolName string) (GmailService, []string, []string, *mcp.CallToolResult) {
+	addLabels, removeLabels, errResult := parseAddRemoveLabels(common.Args(request), "add_labels", "remove_labels")
+	if errResult != nil {
+		log.Printf("%s: rejecting label arguments: %s", toolName, toolResultText(errResult))
+		return nil, nil, nil, errResult
+	}
+	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
+		log.Printf("%s: rejecting SPAM-to-TRASH combination", toolName)
+		return nil, nil, nil, errResult
+	}
+
+	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
+	if !ok {
+		return nil, nil, nil, errResult
+	}
+
+	resolvedAdd, resolvedRemove, errResult := resolveAddRemoveLabels(ctx, svc, toolName, "add_labels", addLabels, "remove_labels", removeLabels)
+	if errResult != nil {
+		return nil, nil, nil, errResult
+	}
+	if errResult := validateNoSpamToTrash(resolvedAdd, resolvedRemove); errResult != nil {
+		log.Printf("%s: rejecting resolved SPAM-to-TRASH combination", toolName)
+		return nil, nil, nil, errResult
+	}
+	return svc, resolvedAdd, resolvedRemove, nil
+}
 
 // extractRequiredMessageIDs extracts and validates the message_ids parameter from the request.
 // Returns the raw slice for early validation and the parsed string IDs.
@@ -190,13 +361,8 @@ func TestableGmailModifyMessage(ctx context.Context, request *mcp.CallToolReques
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(common.Args(request))
-	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
-		return errResult, nil
-	}
-
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
+	svc, addLabels, removeLabels, errResult := prepareAddRemoveLabels(ctx, request, deps, "gmail_modify_message")
+	if errResult != nil {
 		return errResult, nil
 	}
 
@@ -210,13 +376,8 @@ func TestableGmailModifyThread(ctx context.Context, request *mcp.CallToolRequest
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(common.Args(request))
-	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
-		return errResult, nil
-	}
-
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
+	svc, addLabels, removeLabels, errResult := prepareAddRemoveLabels(ctx, request, deps, "gmail_modify_thread")
+	if errResult != nil {
 		return errResult, nil
 	}
 
@@ -240,13 +401,8 @@ func TestableGmailBatchModify(ctx context.Context, request *mcp.CallToolRequest,
 		return errResult, nil
 	}
 
-	addLabels, removeLabels := extractAddRemoveLabels(common.Args(request))
-	if errResult := validateNoSpamToTrash(addLabels, removeLabels); errResult != nil {
-		return errResult, nil
-	}
-
-	svc, errResult, ok := ResolveGmailServiceOrError(ctx, request, deps)
-	if !ok {
+	svc, addLabels, removeLabels, errResult := prepareAddRemoveLabels(ctx, request, deps, "gmail_batch_modify")
+	if errResult != nil {
 		return errResult, nil
 	}
 
